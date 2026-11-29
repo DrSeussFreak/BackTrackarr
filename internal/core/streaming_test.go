@@ -243,7 +243,7 @@ func TestWhereToWatchAndOnlyMine(t *testing.T) {
 		AnthropicKey: "k", AnthropicURL: ai.URL, AnthropicModel: "m"}
 	eng, st, _ := testEngine(t, newFakePlex("srvA"), cfg)
 	ctx := context.Background()
-	if err := eng.Recommend(ctx, RecRequest{Provider: "claude", Count: 5, OnlyMine: true}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{Provider: "claude", AllowClaude: true, Count: 5, OnlyMine: true}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := st.RecRuns(ctx, 1)

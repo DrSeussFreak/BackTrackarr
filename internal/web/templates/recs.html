@@ -6,21 +6,24 @@
   {{if not .Providers}}
     <p class="warn">Set <code>ANTHROPIC_API_KEY</code> (Claude) and/or <code>GEMINI_API_KEY</code> (Gemini) to get recommendations.</p>
   {{else}}
-  <form method="post" action="/recs">
+  <form method="post" action="/recs" id="rec-form">
     <div class="row">
       <select name="user" title="Whose taste" onchange="location.href='/recs?user='+encodeURIComponent(this.value)">
         <option value="">Everyone</option>
         {{$d := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{.Name}}</option>{{end}}
       </select>
-      <select name="provider">
-        {{if gt (len .Providers) 1}}<option value="both">Claude + Gemini</option>{{end}}
-        {{range .Providers}}<option value="{{.}}">{{.}}</option>{{end}}
+<select name="provider" title="Which AI service to ask">
+        {{if .HasGemini}}<option value="auto">Gemini first</option>{{end}}
+        {{if .HasGemini}}<option value="gemini">Gemini only</option>{{end}}
+        {{if .HasClaude}}<option value="claude">Claude only</option>{{end}}
+        {{if and .HasGemini .HasClaude}}<option value="both">Gemini and Claude</option>{{end}}
       </select>
       <select name="kind"><option value="any">Movies &amp; shows</option><option value="movie">Movies</option><option value="show">Shows</option></select>
       <input name="count" type="number" min="5" max="50" value="20" style="width:5em" title="How many">
       <input name="note" placeholder="Optional: “something light”, “80s sci-fi”…" style="flex:1;min-width:200px">
       <label class="small"><input type="checkbox" name="adult" value="1" {{if .Cfg.AIIncludeAdult}}checked{{end}}> include adult</label>
       {{if .Cfg.MyServices}}<label class="small" title="In Plex or on {{range $i, $s := .Cfg.MyServices}}{{if $i}}, {{end}}{{$s}}{{end}}"><input type="checkbox" name="mine" value="1"> only what I can watch</label>{{end}}
+      {{if .HasClaude}}<label class="small" title="Claude is only used when this is ticked"><input type="checkbox" name="allow_claude" value="1"> Allow Claude</label>{{end}}
       <button>Recommend</button>
     </div>
     <div class="row rec-models">
@@ -45,7 +48,7 @@
       <p class="muted small">Your choice is saved when you press Recommend. Adult sources start unchecked. Nothing adult is recommended unless you tick one, or tick “include adult”. With an adult source ticked, results follow that source's style.</p>
     </details>
   </form>
-  <p class="muted small">Each service uses its newest model unless you pick another. If a model fails, the next one is tried, and if a service fails, the other one is used. Your titles and ratings are sent to the service you pick. Providers may still decline explicit titles.</p>
+  <p class="muted small">Gemini is asked first. <b>Claude is never used unless you tick “Allow Claude”</b> for that request, and the automatic refresh never uses it. Each service uses its newest model unless you pick another; if a model fails, the next one is tried. Your titles and ratings are sent to the service that's asked.</p>
   <p class="muted small">{{if .LastRun}}Last refreshed {{ts .LastRun}}.{{else}}No recommendations yet. Press Recommend to get the first set.{{end}}
     {{if .RefreshHours}}{{if .NextRun}} Refreshes on its own every {{.RefreshHours}} hours; next after {{ts .NextRun}}.{{else}} After the first set, they refresh on their own every {{.RefreshHours}} hours.{{end}}{{else}} Automatic refresh is off.{{end}}</p>
   {{end}}
@@ -58,8 +61,8 @@
   <h2>{{.Provider}} · {{.Model}} <span class="more muted">{{ts .CreatedAt}}{{if .User}} · for {{.User}}{{end}}</span></h2>
   {{if .Error}}
     <p class="bad small">{{.Error}}</p>
-    {{if .ErrorDetail}}<details class="small muted"><summary>Technical details</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}
   {{end}}
+  {{if .ErrorDetail}}<details class="small muted"><summary>{{if .Error}}Technical details{{else}}Models that were tried first{{end}}</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}
   {{if or .Recs (not .Error)}}
   <table class="recs">
     <tbody>
@@ -82,6 +85,7 @@
             <button class="ghost">Add</button>
           </form>
           {{end}}
+          <form method="post" action="/recs/{{.ID}}/watched" class="inline"><button class="ghost" title="{{if eq .Kind "movie"}}Record it as watched now, and never recommend it again{{else}}Never recommend it again, and treat it as watched{{end}}">Already watched</button></form>
           <form method="post" action="/recs/{{.ID}}/ignore" class="inline"><button class="ghost" title="Never recommend this again">Ignore</button></form>
         </td>
       </tr>
@@ -95,12 +99,12 @@
 {{if .Ignored}}
 <section class="panel" id="ignored">
   <details>
-    <summary><b>Ignored</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} that won't be recommended{{if .User}} to {{.User}}{{end}}</span></summary>
+    <summary><b>Set aside</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} ignored or already watched, which won't be recommended{{if .User}} to {{.User}}{{end}}</span></summary>
     <table>
       <tbody>
       {{range .Ignored}}
         <tr>
-          <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{.Title}}{{if .Year}} ({{.Year}}){{end}} <span class="muted small">ignored {{ts .At}}</span></td>
+          <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{.Title}}{{if .Year}} ({{.Year}}){{end}} <span class="muted small">{{if .Watched}}already watched{{else}}ignored{{end}} {{ts .At}}</span></td>
           <td class="nowrap"><form method="post" action="/recs/unignore" class="inline">
             <input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="norm" value="{{.Norm}}">
             <button class="ghost">Restore</button></form></td>
@@ -112,4 +116,5 @@
 </section>
 {{end}}
 {{if .Runs}}<p class="muted small">Where-to-watch data comes from JustWatch, through TMDB. Each badge searches that service for the title.</p>{{end}}
+<script src="{{asset "recs.js"}}" defer></script>
 {{end}}

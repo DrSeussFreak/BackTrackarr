@@ -256,6 +256,7 @@ CREATE TABLE IF NOT EXISTS rec_ignores (
   title       TEXT    NOT NULL,
   year        INTEGER,
   created_at  INTEGER NOT NULL,
+  reason      TEXT,
   PRIMARY KEY (user, kind, norm)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS recs (

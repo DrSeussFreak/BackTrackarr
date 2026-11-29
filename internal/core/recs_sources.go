@@ -163,6 +163,7 @@ func (e *Engine) resolveRecSources(ctx context.Context, req RecRequest) recSelec
 // the same way. A one-off note isn't repeated.
 func (e *Engine) saveLastRecRequest(ctx context.Context, req RecRequest) {
 	req.Note, req.Sources = "", nil
+	req.AllowClaude = false // an OK covers one request, never the automatic ones
 	if b, err := json.Marshal(req); err == nil {
 		_ = e.st.SetKV(ctx, recLastKey+req.User, string(b))
 	}
@@ -175,13 +176,17 @@ func (e *Engine) lastRecRequest(ctx context.Context, user string) (RecRequest, b
 		return RecRequest{}, false
 	}
 	req.User = user
+	req.AllowClaude = false
+	if req.Provider == "claude" || req.Provider == "both" {
+		req.Provider = "auto" // automatic runs use Gemini only
+	}
 	return req, true
 }
 
 // RefreshRecs starts a new run for one person with their last choices.
 func (e *Engine) RefreshRecs(user string) bool {
-	if len(e.AIProviders()) == 0 {
-		return false
+	if e.cfg.GeminiKey == "" {
+		return false // automatic runs never use Claude
 	}
 	req, ok := e.lastRecRequest(e.ctx, user)
 	if !ok {
@@ -207,7 +212,7 @@ func (e *Engine) RunRecRefresh(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		if len(e.AIProviders()) == 0 || e.Jobs.AnyRunning() {
+		if e.cfg.GeminiKey == "" || e.Jobs.AnyRunning() {
 			continue
 		}
 		users, err := e.st.RecUsers(ctx)

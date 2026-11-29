@@ -22,7 +22,7 @@ import (
 //	   only, created by schema.sql
 //	7: import_extras (watchlists, lists and more from imports); new table only
 //	8: sessions.player and source (Now Playing), auto-delete tables
-const schemaVersion = 9
+const schemaVersion = 10
 
 func hasTable(db *sql.DB, name string) (bool, error) {
 	var n int
@@ -77,6 +77,11 @@ func migrate(db *sql.DB) error {
 	if ver < 9 {
 		if err := addColumn(db, "rec_runs", "error_detail", "TEXT"); err != nil {
 			return fmt.Errorf("to version 9: %w", err)
+		}
+	}
+	if ver < 10 {
+		if err := addColumn(db, "rec_ignores", "reason", "TEXT"); err != nil {
+			return fmt.Errorf("to version 10: %w", err)
 		}
 	}
 	return nil

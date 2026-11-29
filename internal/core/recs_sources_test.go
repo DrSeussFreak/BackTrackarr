@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,7 @@ type aiFake struct {
 	mu           sync.Mutex
 	claudeBodies []string
 	claudeModels []string
+	geminiBodies []string
 	geminiModels []string
 	claudeReply  func(n int) any
 	claudeStatus func(model, body string) (int, string) // non-zero status fails that call
@@ -110,6 +112,7 @@ func (f *aiFake) server(t *testing.T) *httptest.Server {
 		case strings.Contains(r.URL.Path, ":generateContent"):
 			m := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1beta/models/"), ":generateContent")
 			f.geminiModels = append(f.geminiModels, m)
+			f.geminiBodies = append(f.geminiBodies, string(b))
 			if f.quotaGemini != "" && strings.Contains(m, f.quotaGemini) {
 				w.WriteHeader(http.StatusTooManyRequests)
 				io.WriteString(w, `{"error":{"code":429,"message":"You exceeded your current quota","status":"RESOURCE_EXHAUSTED"}}`)
@@ -143,7 +146,7 @@ func TestClaudeIsAskedForStructuredOutput(t *testing.T) {
 	f := &aiFake{}
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(f.claudeBodies[0], `"output_config"`) || !strings.Contains(f.claudeBodies[0], `"json_schema"`) ||
@@ -167,7 +170,7 @@ func TestUnreadableReplyIsRetriedOnce(t *testing.T) {
 	}
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.claudeBodies) != 2 || !strings.Contains(f.claudeBodies[1], "only the JSON") {
@@ -187,7 +190,7 @@ func TestOneProviderFailingKeepsTheOther(t *testing.T) {
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
 	var said []string
-	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", Count: 5}, func(s string) { said = append(said, s) })
+	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", AllowClaude: true, Count: 5}, func(s string) { said = append(said, s) })
 	if err != nil {
 		t.Fatalf("one failure must not fail the run: %v", err)
 	}
@@ -248,7 +251,7 @@ func TestAsksAgainWhenMostSuggestionsAreOwned(t *testing.T) {
 	if _, err := st.DB.Exec(`INSERT INTO arr_items(instance,arr_id,kind,title,year,hash,seen_at) VALUES('radarr',1,'movie','Ronin',1998,'h',1)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 4}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 4}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := st.RecRuns(ctx, 1)
@@ -286,7 +289,7 @@ func TestNewestModelIsTheDefault(t *testing.T) {
 	eng, st := recEngine(t, f)
 	eng.cfg.AnthropicModel, eng.cfg.GeminiModel = ModelAuto, ModelAuto
 	ctx := context.Background()
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	// Newest full-size Claude: not the small haiku, not restricted mythos.
@@ -316,7 +319,7 @@ func TestNewestModelIsTheDefault(t *testing.T) {
 
 	// A model picked on the page wins over automatic.
 	f.claudeModels = nil
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5, ClaudeModel: "claude-mid-8"}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5, ClaudeModel: "claude-mid-8"}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := st.RecRuns(ctx, 1)
@@ -332,7 +335,7 @@ func TestServiceFallsBackToTheOtherOne(t *testing.T) {
 	eng.cfg.AnthropicModel = ModelAuto
 	ctx := context.Background()
 	var said []string
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, func(s string) { said = append(said, s) }); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, func(s string) { said = append(said, s) }); err != nil {
 		t.Fatalf("the other service should have covered it: %v", err)
 	}
 	// Two Claude models were tried before moving to Gemini.
@@ -353,7 +356,7 @@ func TestBadKeyDoesNotTryOtherModels(t *testing.T) {
 	f.claudeStatus = func(string, string) (int, string) { return 401, `{"error":{"message":"invalid x-api-key"}}` }
 	eng, _ := recEngine(t, f)
 	eng.cfg.AnthropicModel, eng.cfg.GeminiKey = ModelAuto, ""
-	err := eng.Recommend(context.Background(), RecRequest{User: "me", Provider: "claude", Count: 5}, noReport)
+	err := eng.Recommend(context.Background(), RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport)
 	if err == nil || err.Error() != "Claude rejected the API key. Check it in Settings." {
 		t.Fatalf("err: %v", err)
 	}
@@ -372,7 +375,7 @@ func TestOlderClaudeModelWithoutStructuredOutput(t *testing.T) {
 	}
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := st.RecRuns(ctx, 1)
@@ -388,7 +391,7 @@ func TestIgnoredTitlesNeverComeBack(t *testing.T) {
 	if err := st.IgnoreRec(ctx, "me", "movie", "Thief", 1981); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := st.RecRuns(ctx, 5)
@@ -401,7 +404,7 @@ func TestIgnoredTitlesNeverComeBack(t *testing.T) {
 		t.Fatalf("recs %+v", runs[0].Recs)
 	}
 	// Someone else's ignore list doesn't apply.
-	if err := eng.Recommend(ctx, RecRequest{User: "other", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "other", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ = st.RecRuns(ctx, 5)
@@ -449,7 +452,7 @@ func TestAdultFollowsTheChosenSources(t *testing.T) {
 	if !adultOff || adultOn {
 		t.Fatal("radarr should start checked and radarr2 (adult) unchecked")
 	}
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	p := f.claudeBodies[0]
@@ -464,7 +467,7 @@ func TestAdultFollowsTheChosenSources(t *testing.T) {
 	}
 
 	// Choosing only the adult instance makes results follow it.
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5, Sources: []string{"arr:radarr2"}}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5, Sources: []string{"arr:radarr2"}}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	p = f.claudeBodies[1]
@@ -477,7 +480,7 @@ func TestAdultFollowsTheChosenSources(t *testing.T) {
 	if err := eng.SaveRecSources(ctx, "me", []string{"plays:trakt"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	p = f.claudeBodies[2]
@@ -486,18 +489,18 @@ func TestAdultFollowsTheChosenSources(t *testing.T) {
 	}
 }
 
-func TestRefreshUsesLastChoicesWithoutTheNote(t *testing.T) {
+func TestRefreshUsesLastChoicesWithoutTheNoteOrClaude(t *testing.T) {
 	f := &aiFake{}
 	eng, _ := recEngine(t, f)
 	ctx := context.Background()
 	if eng.RefreshRecs("me") {
 		t.Fatal("nobody asked yet, so nothing should refresh")
 	}
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Kind: "movie", Count: 7, Note: "one-off mood"}, noReport); err != nil {
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Kind: "movie", Count: 7, Note: "one-off mood"}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	req, ok := eng.lastRecRequest(ctx, "me")
-	if !ok || req.Kind != "movie" || req.Count != 7 || req.Provider != "claude" || req.Note != "" {
+	if !ok || req.Kind != "movie" || req.Count != 7 || req.Provider != "auto" || req.Note != "" || req.AllowClaude {
 		t.Fatalf("saved request: %+v %v", req, ok)
 	}
 	if !eng.RefreshRecs("me") {
@@ -511,7 +514,114 @@ func TestRefreshUsesLastChoicesWithoutTheNote(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.claudeBodies) != 2 || strings.Contains(f.claudeBodies[1], "one-off mood") || !strings.Contains(f.claudeBodies[1], "movies only") {
-		t.Fatalf("refresh request wrong (%d calls)", len(f.claudeBodies))
+	if len(f.claudeBodies) != 1 || len(f.geminiModels) != 1 {
+		t.Fatalf("an automatic refresh must use Gemini and never Claude: claude=%d gemini=%d", len(f.claudeBodies), len(f.geminiModels))
+	}
+}
+
+func TestClaudeIsNeverUsedWithoutAnOK(t *testing.T) {
+	f := &aiFake{quotaGemini: "gemini"}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	// Asking for Claude without the OK sends nothing.
+	for _, p := range []string{"claude"} {
+		if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: p, Count: 5}, noReport); !errors.Is(err, ErrClaudeNeedsOK) {
+			t.Fatalf("%s without OK: %v", p, err)
+		}
+	}
+	// Gemini first; when it fails, Claude is not a silent fallback.
+	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 5}, noReport)
+	if err == nil || !strings.Contains(err.Error(), "Allow Claude") {
+		t.Fatalf("expected a prompt to allow Claude, got %v", err)
+	}
+	// "Both" without the OK is Gemini only.
+	_ = eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", Count: 5}, noReport)
+	if len(f.claudeBodies) != 0 {
+		t.Fatalf("Claude was called %d times without an OK", len(f.claudeBodies))
+	}
+	// With the OK, Claude covers for Gemini.
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 5, AllowClaude: true}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := st.RecRuns(ctx, 1)
+	if len(f.claudeBodies) != 1 || runs[0].Provider != "claude" || len(runs[0].Recs) != 3 {
+		t.Fatalf("fallback with OK: %d claude calls, run %+v", len(f.claudeBodies), runs[0])
+	}
+}
+
+func TestGeminiGoesFirstByDefault(t *testing.T) {
+	f := &aiFake{}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Count: 5, AllowClaude: true}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := st.RecRuns(ctx, 5)
+	if len(runs) != 1 || runs[0].Provider != "gemini" || len(f.claudeBodies) != 0 {
+		t.Fatalf("default should ask Gemini only: %d runs, %d claude calls", len(runs), len(f.claudeBodies))
+	}
+}
+
+func TestEveryFailedModelIsKept(t *testing.T) {
+	f := &aiFake{quotaGemini: "-pro"}
+	eng, st := recEngine(t, f)
+	eng.cfg.GeminiModel = ModelAuto
+	ctx := context.Background()
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 5}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := st.RecRuns(ctx, 1)
+	d := runs[0].ErrorDetail
+	if runs[0].Error != "" || !strings.Contains(d, "gemini-9.0-pro-preview: 429") || !strings.Contains(d, "gemini-8.5-pro: 429") {
+		t.Fatalf("detail should name each failed model: %q", d)
+	}
+}
+
+func TestAlreadyWatchedRecommendation(t *testing.T) {
+	f := &aiFake{}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 5}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := st.RecRuns(ctx, 1)
+	var movie, show int64
+	for _, c := range runs[0].Recs {
+		if c.Title == "Thief" {
+			movie = c.ID
+		}
+		if c.Title == "Crime Story" {
+			show = c.ID
+		}
+	}
+	title, recorded, err := eng.RecWatched(ctx, movie)
+	if err != nil || !recorded || title != "Thief" {
+		t.Fatalf("movie: %q %v %v", title, recorded, err)
+	}
+	if _, recorded, err = eng.RecWatched(ctx, show); err != nil || recorded {
+		t.Fatalf("a show is set aside, not recorded as one play: %v %v", recorded, err)
+	}
+	if s, _ := st.Stats(ctx, "me"); s.Movies != 1 || s.Episodes != 0 {
+		t.Fatalf("plays: %+v", s)
+	}
+	rows, _ := st.History(ctx, store.HistoryQuery{User: "me", Limit: 5})
+	if len(rows) != 1 || rows[0].Source != "manual" || time.Since(time.Unix(rows[0].WatchedAt, 0)) > time.Minute {
+		t.Fatalf("the play should be recorded at press time: %+v", rows)
+	}
+	aside, _ := st.IgnoredRecs(ctx, "me")
+	if len(aside) != 2 || !aside[0].Watched || !aside[1].Watched {
+		t.Fatalf("set aside: %+v", aside)
+	}
+	// Neither comes back, and the service is told they were watched.
+	f.geminiBodies = nil
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 5}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ = st.RecRuns(ctx, 1)
+	if len(runs[0].Recs) != 1 || runs[0].Recs[0].Title != "Ronin" {
+		t.Fatalf("after marking watched: %+v", runs[0].Recs)
+	}
+	if !strings.Contains(f.geminiBodies[0], "Also already watched (elsewhere)") || !strings.Contains(f.geminiBodies[0], "Crime Story") {
+		t.Fatal("the prompt should list titles marked as already watched")
 	}
 }

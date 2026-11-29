@@ -15,15 +15,27 @@ type IgnoredRec struct {
 	Norm  string
 	Year  int
 	At    int64
+	// Watched: set aside because it was already watched elsewhere, not because
+	// it was unwanted.
+	Watched bool
 }
 
 // RecKey identifies a recommended title regardless of spelling or year.
 func RecKey(kind, title string) string { return kind + "|" + NormTitle(title) }
 
 func (s *Store) IgnoreRec(ctx context.Context, user, kind, title string, year int) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO rec_ignores(user,kind,norm,title,year,created_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(user,kind,norm) DO UPDATE SET title=excluded.title, year=excluded.year, created_at=excluded.created_at`,
-		user, kind, NormTitle(title), strings.TrimSpace(title), ni(year), time.Now().Unix())
+	return s.setRecAside(ctx, user, kind, title, year, "ignore")
+}
+
+// MarkRecWatched sets a recommendation aside as already watched.
+func (s *Store) MarkRecWatched(ctx context.Context, user, kind, title string, year int) error {
+	return s.setRecAside(ctx, user, kind, title, year, "watched")
+}
+
+func (s *Store) setRecAside(ctx context.Context, user, kind, title string, year int, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO rec_ignores(user,kind,norm,title,year,created_at,reason) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(user,kind,norm) DO UPDATE SET title=excluded.title, year=excluded.year, created_at=excluded.created_at, reason=excluded.reason`,
+		user, kind, NormTitle(title), strings.TrimSpace(title), ni(year), time.Now().Unix(), reason)
 	return err
 }
 
@@ -33,7 +45,7 @@ func (s *Store) UnignoreRec(ctx context.Context, user, kind, norm string) error 
 }
 
 func (s *Store) IgnoredRecs(ctx context.Context, user string) ([]IgnoredRec, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT kind, title, norm, COALESCE(year,0), created_at FROM rec_ignores
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind, title, norm, COALESCE(year,0), created_at, COALESCE(reason,'')='watched' FROM rec_ignores
 		WHERE user=? ORDER BY created_at DESC`, user)
 	if err != nil {
 		return nil, err
@@ -42,7 +54,7 @@ func (s *Store) IgnoredRecs(ctx context.Context, user string) ([]IgnoredRec, err
 	var out []IgnoredRec
 	for rows.Next() {
 		var r IgnoredRec
-		if err := rows.Scan(&r.Kind, &r.Title, &r.Norm, &r.Year, &r.At); err != nil {
+		if err := rows.Scan(&r.Kind, &r.Title, &r.Norm, &r.Year, &r.At, &r.Watched); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

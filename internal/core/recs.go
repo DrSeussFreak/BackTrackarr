@@ -31,7 +31,13 @@ type RecRequest struct {
 	Sources      []string // RecSource ids; nil means the saved or default choice
 	ClaudeModel  string   // "" = the setting, which defaults to the newest model
 	GeminiModel  string
+	// AllowClaude: the person agreed, for this request, to use Claude. Without
+	// it Claude is never called, whether chosen or as a fallback.
+	AllowClaude bool
 }
+
+// ErrClaudeNeedsOK means the request could only continue by using Claude.
+var ErrClaudeNeedsOK = errors.New("this needs your OK to use Claude. Tick \"Allow Claude\" and press Recommend")
 
 func (e *Engine) AIProviders() []string {
 	var out []string
@@ -152,13 +158,21 @@ func (e *Engine) buildPrompt(ctx context.Context, req RecRequest, sel recSelecti
 			fmt.Fprintf(&b, "\nIn the viewer's %s collection (%s), already owned:\n%s", in.Kind, label, fmtRated(lib, false))
 		}
 	}
-	if ign, err := e.st.IgnoredRecs(ctx, req.User); err == nil && len(ign) > 0 {
-		b.WriteString("\nThe viewer said they're not interested in these; don't suggest them or anything too similar:\n")
-		for i, r := range ign {
-			if i == 60 {
-				break
+	if aside, err := e.st.IgnoredRecs(ctx, req.User); err == nil && len(aside) > 0 {
+		var watched, unwanted []string
+		for _, r := range aside {
+			line := fmt.Sprintf("- %s [%s]\n", r.Title, r.Kind)
+			if r.Watched && len(watched) < 100 {
+				watched = append(watched, line)
+			} else if !r.Watched && len(unwanted) < 60 {
+				unwanted = append(unwanted, line)
 			}
-			fmt.Fprintf(&b, "- %s [%s]\n", r.Title, r.Kind)
+		}
+		if len(watched) > 0 {
+			b.WriteString("\nAlso already watched (elsewhere):\n" + strings.Join(watched, ""))
+		}
+		if len(unwanted) > 0 {
+			b.WriteString("\nThe viewer said they're not interested in these; don't suggest them or anything too similar:\n" + strings.Join(unwanted, ""))
 		}
 	}
 	b.WriteString("\nEverything listed above has already been watched or is owned; don't recommend it.\n")
@@ -220,12 +234,9 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	if req.Count <= 0 || req.Count > 50 {
 		req.Count = 20
 	}
-	providers := []string{req.Provider}
-	if req.Provider == "both" || req.Provider == "" {
-		providers = e.AIProviders()
-	}
-	if len(providers) == 0 {
-		return fmt.Errorf("set ANTHROPIC_API_KEY and/or GEMINI_API_KEY")
+	providers, err := e.recProviders(req)
+	if err != nil {
+		return err
 	}
 	if req.Sources == nil {
 		req.Sources = e.SavedRecSources(ctx, req.User)
@@ -260,6 +271,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		var text string
 		var recs []aiRec
 		var err error
+		var attempts []string // every model's failure, not just the last
 		for i, model := range e.modelChain(ctx, p, choice) {
 			if i > 0 {
 				// A second model is worth trying unless the key itself is the problem.
@@ -284,6 +296,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 			if err == nil {
 				break
 			}
+			attempts = append(attempts, model+": "+err.Error())
 		}
 		problem := ""
 		if err == nil {
@@ -313,12 +326,12 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 			}
 		} else {
 			run.Error = friendlyAIError(p, err)
-			run.ErrorDetail = err.Error()
 			if errors.Is(err, errUnreadableReply) {
-				run.ErrorDetail += "\n\nStart of the reply:\n" + truncate(run.Response, 600)
+				attempts = append(attempts, "Start of the reply:\n"+truncate(run.Response, 600))
 			}
 			problem = run.Error
 		}
+		run.ErrorDetail = strings.Join(attempts, "\n\n") // also kept when a later model worked
 		if serr := e.st.SaveRecRun(ctx, run); serr != nil {
 			return serr.Error()
 		}
@@ -334,10 +347,14 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		}
 	}
 	// Asked for one service and it failed: use the other one if it's set up.
+	// Claude is only ever a fallback when the person agreed to it.
 	if len(providers) == 1 && len(errs) == 1 {
 		for _, other := range e.AIProviders() {
 			if other == providers[0] {
 				continue
+			}
+			if other == "claude" && !req.AllowClaude {
+				return fmt.Errorf("%s To use Claude instead, tick \"Allow Claude\" and press Recommend", errs[0])
 			}
 			report(fmt.Sprintf("%s failed, using %s instead…", providers[0], other))
 			if problem := run(other); problem == "" {
@@ -356,6 +373,52 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		report("done, with a problem: " + strings.Join(errs, " "))
 	}
 	return nil
+}
+
+// CheckRecRequest reports, before a job starts, why a request can't run as
+// asked (for example, it would need Claude and that wasn't allowed).
+func (e *Engine) CheckRecRequest(req RecRequest) error {
+	_, err := e.recProviders(req)
+	return err
+}
+
+// recProviders decides which services a request may ask. Gemini goes first by
+// default, and Claude is left out unless the person allowed it.
+func (e *Engine) recProviders(req RecRequest) ([]string, error) {
+	has := map[string]bool{}
+	for _, p := range e.AIProviders() {
+		has[p] = true
+	}
+	if len(has) == 0 {
+		return nil, fmt.Errorf("set GEMINI_API_KEY and/or ANTHROPIC_API_KEY")
+	}
+	var want []string
+	switch req.Provider {
+	case "gemini", "claude":
+		want = []string{req.Provider}
+	case "both":
+		want = []string{"gemini", "claude"}
+	default: // "auto": Gemini first; Claude only stands in when there's no Gemini key
+		want = []string{"gemini"}
+		if !has["gemini"] {
+			want = []string{"claude"}
+		}
+	}
+	var out []string
+	for _, p := range want {
+		if has[p] && (p != "claude" || req.AllowClaude) {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		for _, p := range want {
+			if p == "claude" && has[p] {
+				return nil, ErrClaudeNeedsOK
+			}
+		}
+		return nil, fmt.Errorf("no key is set for %s", strings.Join(want, " or "))
+	}
+	return out, nil
 }
 
 func (e *Engine) askProvider(ctx context.Context, p, model, prompt string) (string, error) {

@@ -52,6 +52,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		`href="https://www.justwatch.com/us/search?q=Paths&#43;of&#43;Glory"`,
 		`+ 2 more`, `/recs/` + strconv.FormatInt(run.Recs[0].ID, 10) + `/ignore`,
 		"Gemini is busy right now.", "Technical details", "Sources used: 3 of 4",
+		`name="allow_claude"`, `<option value="claude">Claude only</option>`, `/watched" class="inline"><button`, "Claude is never used unless you tick",
 		`<select name="claude_model">`, `<option value="">From Settings (m)</option>`, `<option value="claude-mid-8" >Claude Mid 8 (claude-mid-8)</option>`,
 		`value="arr:radarr" checked`, `value="arr:radarr2" >`, "Refreshes on its own every 24 hours",
 	} {
@@ -68,7 +69,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		t.Fatalf("ignore: %d", w.Code)
 	}
 	body = c.get("/recs").Body.String()
-	if strings.Contains(body, "Kubrick") || !strings.Contains(body, "Red Dwarf") || !strings.Contains(body, "1 title that won't be recommended") {
+	if strings.Contains(body, "Kubrick") || !strings.Contains(body, "Red Dwarf") || !strings.Contains(body, "1 title ignored or already watched, which won't be recommended") {
 		t.Fatal("an ignored title should leave the list and appear under Ignored")
 	}
 	w = c.form("/recs/unignore", url.Values{"user": {""}, "kind": {"movie"}, "norm": {store.NormTitle("Paths of Glory")}})
@@ -77,6 +78,27 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 	}
 	if body = c.get("/recs").Body.String(); !strings.Contains(body, "Kubrick") {
 		t.Fatal("a restored title should show again")
+	}
+
+	// Claude needs an explicit OK: without it nothing starts.
+	w = c.form("/recs", url.Values{"user": {""}, "provider": {"claude"}})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("claude without OK: %d", w.Code)
+	}
+	if body = c.get("/recs").Body.String(); !strings.Contains(body, "Nothing was sent") {
+		t.Fatal("asking for Claude without the OK should explain and send nothing")
+	}
+	if runs, _ := st.RecRuns(ctx, 10); len(runs) != 2 {
+		t.Fatalf("a request without the OK must not run: %d runs", len(runs))
+	}
+
+	// Already watched sets a show aside without recording a single play.
+	w = c.form("/recs/"+strconv.FormatInt(run.Recs[1].ID, 10)+"/watched", nil)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("watched: %d", w.Code)
+	}
+	if body = c.get("/recs").Body.String(); strings.Contains(body, "Sci-fi") || !strings.Contains(body, "already watched 20") {
+		t.Fatal("an already-watched title should leave the list and show under Set aside")
 	}
 
 	// Each person sees only their own runs.

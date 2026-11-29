@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +18,7 @@ func (s *Server) routesRecs(admin *http.ServeMux) {
 	admin.HandleFunc("POST /recs", s.recsRun)
 	admin.HandleFunc("POST /recs/{id}/arr", s.recToArr)
 	admin.HandleFunc("POST /recs/{id}/ignore", s.recIgnore)
+	admin.HandleFunc("POST /recs/{id}/watched", s.recWatched)
 	admin.HandleFunc("POST /recs/unignore", s.recUnignore)
 }
 
@@ -65,6 +67,11 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hide := map[string]bool{}
+	var hasClaude, hasGemini bool
+	for _, p := range s.eng.AIProviders() {
+		hasClaude = hasClaude || p == "claude"
+		hasGemini = hasGemini || p == "gemini"
+	}
 	for _, g := range ignored {
 		hide[g.Kind+"|"+g.Norm] = true
 	}
@@ -145,7 +152,7 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		"Providers": s.eng.AIProviders(), "Arr": arr, "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "Cfg": s.cfg,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r),
 		"SourceGroups": groups, "SourcesChecked": checked, "SourcesTotal": len(sources), "Ignored": ignored,
-		"HasMovieArr": movieArr, "HasShowArr": showArr, "Pickers": pickers, "LastRun": last, "RefreshHours": int(every.Hours())}
+		"HasMovieArr": movieArr, "HasShowArr": showArr, "Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "LastRun": last, "RefreshHours": int(every.Hours())}
 	if last > 0 && every > 0 {
 		data["NextRun"] = time.Unix(last, 0).Add(every).Unix()
 	}
@@ -161,7 +168,11 @@ func (s *Server) recsRun(w http.ResponseWriter, r *http.Request) {
 	user := r.FormValue("user")
 	req := core.RecRequest{User: user, Provider: r.FormValue("provider"), Kind: r.FormValue("kind"), Count: n,
 		IncludeAdult: r.FormValue("adult") == "1", Note: r.FormValue("note"), OnlyMine: r.FormValue("mine") == "1",
-		ClaudeModel: cleanModel(r.FormValue("claude_model")), GeminiModel: cleanModel(r.FormValue("gemini_model"))}
+		ClaudeModel: cleanModel(r.FormValue("claude_model")), GeminiModel: cleanModel(r.FormValue("gemini_model")),
+		AllowClaude: r.FormValue("allow_claude") == "1"}
+	if req.Provider == "" {
+		req.Provider = "auto"
+	}
 	for p, m := range map[string]string{"claude": req.ClaudeModel, "gemini": req.GeminiModel} {
 		if _, sent := r.PostForm[p+"_model"]; sent {
 			if err := s.eng.SetAIModelChoice(r.Context(), p, m); err != nil {
@@ -182,10 +193,46 @@ func (s *Server) recsRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.eng.CheckRecRequest(req); err != nil {
+		msg := err.Error()
+		if errors.Is(err, core.ErrClaudeNeedsOK) {
+			msg = "Nothing was sent. That choice uses Claude, which needs your OK: tick \"Allow Claude\" and press Recommend again."
+		}
+		s.flash(w, r, recsURL(user), msg)
+		return
+	}
 	s.eng.Jobs.Start(s.eng.Context(), "recommendations", func(ctx context.Context, report func(string)) error {
 		return s.eng.Recommend(ctx, req, report)
 	})
 	back(w, r, recsURL(user))
+}
+
+func (s *Server) recWatched(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	rec, err := s.st.GetRec(ctx, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if rec == nil {
+		http.NotFound(w, r)
+		return
+	}
+	user, _ := s.st.RecRunUser(ctx, rec.RunID)
+	title, recorded, err := s.eng.RecWatched(ctx, id)
+	if err != nil {
+		s.flash(w, r, recsURL(user), "Couldn't mark it watched: "+err.Error())
+		return
+	}
+	msg := "Marked " + title + " as already watched. It won't be recommended again."
+	if recorded {
+		msg = "Marked " + title + " as watched just now, and it won't be recommended again."
+	}
+	if left, err := s.st.VisibleRecCount(ctx, user); err == nil && left < recTopUpBelow && s.eng.RefreshRecs(user) {
+		msg += " Getting more recommendations."
+	}
+	s.flash(w, r, recsURL(user), msg)
 }
 
 func (s *Server) recToArr(w http.ResponseWriter, r *http.Request) {
