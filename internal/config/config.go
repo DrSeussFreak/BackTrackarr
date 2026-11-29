@@ -14,6 +14,7 @@ type Config struct {
 	Listen        string
 	DataDir       string
 	BaseURL       string
+	PrivateURL    string // how apps on the network reach this app; blank = BaseURL
 	AdminUser     string
 	AdminPassword string
 	WebhookToken  string
@@ -195,6 +196,7 @@ func Load() *Config {
 		Listen:            env("LISTEN", ":8787"),
 		DataDir:           env("DATA_DIR", "./data"),
 		BaseURL:           strings.TrimRight(env("BASE_URL", ""), "/"),
+		PrivateURL:        strings.TrimRight(env("PRIVATE_URL", ""), "/"),
 		AdminUser:         env("ADMIN_USER", "admin"),
 		AdminPassword:     env("ADMIN_PASSWORD", ""),
 		WebhookToken:      env("WEBHOOK_TOKEN", ""),

@@ -154,6 +154,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("POST /webhook/plex/{token}", s.plexWebhook)
+	root.HandleFunc("POST /webhook/arr/{instance}/{token}", s.arrWebhook)
 	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.st.DB.PingContext(r.Context()); err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -393,14 +394,7 @@ func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(missing)
 	users, _ := s.st.Users(ctx)
-	base := s.cfg.BaseURL
-	if base == "" {
-		scheme := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			scheme = "https"
-		}
-		base = scheme + "://" + r.Host
-	}
+	base := s.privateURL(r)
 	jobs := s.eng.Jobs.List()
 	s.render(w, "sync", M{"Title": "Sync", "Nav": "sync", "Sinks": rows, "Missing": missing, "Users": users,
 		"DefaultUser": s.defaultUser(users), "Jobs": jobs, "HasPlex": s.eng.HasPlex(),

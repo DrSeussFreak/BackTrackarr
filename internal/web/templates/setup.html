@@ -47,7 +47,11 @@
   <p class="muted small">Already filled in from your browser. Change anything that's wrong.</p>
   <form method="post" action="/settings" class="fields">
     <input type="hidden" name="next" value="/setup">
-    <label>Address of this site <input name="BASE_URL" value="{{.BaseURL}}" required></label>
+    <label>Public address <input name="BASE_URL" value="{{.BaseURL}}" required>
+      <span class="muted small">What you open in a browser.</span></label>
+    <label>Private address <input name="PRIVATE_URL" id="private-url" value="{{.PrivateURL}}" placeholder="http://localhost:8787">
+      <span class="muted small">How Plex, Sonarr and other apps on your network reach this site.{{if not .PrivateSaved}}{{if .PrivateURL}} This is a suggestion, not saved yet.{{end}}{{end}} Leave blank to use the public address.</span></label>
+    <div class="row"><button type="button" class="ghost" id="test-private">Test private address</button> <span id="test-private-status" class="small" role="status"></span></div>
     <label>Time zone <input name="TZ" id="tz" value="{{.TZ}}" placeholder="America/Chicago"></label>
     <label>Country for streaming <input name="STREAMING_REGION" id="region" value="{{.Region}}" maxlength="2"></label>
     <input type="hidden" name="TRUST_PROXY" value="{{if .BehindProxy}}true{{else}}false{{end}}">
@@ -70,6 +74,11 @@
     <button class="ghost" id="add-app" type="button">Add</button>
   </div>
   <div id="manual-apps"></div>
+  {{if .HasArr}}
+  <h3>Instant updates from Sonarr and Radarr</h3>
+  <p class="small">Each app tells BackTrackarr the moment something is added, imported, renamed or deleted. Turning it on adds a connection named <b>BackTrackarr</b> under Settings, Connect in that app, and nothing else there changes. The regular scan keeps running as a backup.</p>
+  <div id="arr-hooks" data-loading="1"><p class="muted small">Checking…</p></div>
+  {{end}}
 </section>
 
 <section class="panel step">

@@ -197,8 +197,9 @@ stack**. The container restarts with the new values.
 
 - **Logs:** Containers → `backtrackarr` → **Logs**. It prints which
   services were found and any errors.
-- **Webhook not arriving.** Plex must be able to reach `BASE_URL`. Test by
-  opening the webhook URL's address from the Plex machine.
+- **Webhook not arriving.** Plex must be able to reach the address in the
+  webhook URL. That is the private address from Setup (`PRIVATE_URL`), or
+  `BASE_URL` when none is set. Test by opening it from the Plex machine.
 - **"Sign in required" from a script.** Two-step sign-in is on; use an API
   token from the Security page.
 - **Locked out of two-step sign-in.** Add `AUTH_RESET=true`, update the

@@ -207,7 +207,8 @@ func buildSettings() {
 	g := "General"
 	add(g, "ADMIN_USER", "Sign-in username", "text", "admin", "Can't change while two-step sign-in or passkeys are on. API tokens stop working if it changes.")
 	add(g, "TZ", "Time zone", "tz", "", "A name like America/Chicago. Blank uses the system's.")
-	add(g, "BASE_URL", "Address of this app", "url", "", "Used for webhook links and passkeys.")
+	add(g, "BASE_URL", "Public address", "url", "", "What you open in a browser. Used for sign-in and passkeys.")
+	add(g, "PRIVATE_URL", "Private address", "url", "", "How apps on your network reach this app. Used for webhook links. Blank uses the public address.")
 	add(g, "TRUST_PROXY", "Behind a reverse proxy", "bool", "false", "Turn on only if every request passes through your proxy.")
 	add(g, "SESSION_DAYS", "Sign-in lasts (days)", "number", "30", "")
 	add(g, "WEBHOOK_TOKEN", "Webhook token", "secret", "", "Changing it breaks webhook URLs already pasted into other apps.")

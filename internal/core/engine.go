@@ -38,6 +38,7 @@ type Engine struct {
 	usersAt  time.Time
 
 	drive driveState
+	hooks arrHooks
 }
 
 func New(ctx context.Context, cfg *config.Config, st *store.Store, px *plex.Client, all []sinks.Sink, log *slog.Logger) *Engine {

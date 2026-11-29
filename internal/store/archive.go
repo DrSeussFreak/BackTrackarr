@@ -675,6 +675,13 @@ func (s *Store) MarkArrDeleted(ctx context.Context, instance string, notSeenSinc
 	return res.RowsAffected()
 }
 
+// MarkArrItemDeleted records that one series or movie left an instance.
+func (s *Store) MarkArrItemDeleted(ctx context.Context, instance string, arrID int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND arr_id=? AND deleted_at IS NULL`,
+		time.Now().Unix(), instance, arrID)
+	return err
+}
+
 // SaveArrConfig keeps a new copy of a settings document (quality profiles,
 // root folders, tags...) whenever it changes.
 func (s *Store) SaveArrConfig(ctx context.Context, instance, name string, data []byte) (bool, error) {

@@ -54,6 +54,14 @@ use to reach it? Include `http://` or `https://`, and no trailing slash.
 - Behind a reverse proxy, e.g. `https://backtrackarr.example.com`.
   Passkeys need this HTTPS form.
 
+**`PRIVATE_URL`**: How do other apps on your network reach BackTrackarr?
+Optional. Use it when the address above is a public one behind a reverse
+proxy: webhooks from Plex, Jellyfin, Emby, Sonarr and Radarr then stay on
+your network instead of going out and back in.
+- e.g. `http://<server IP>:8787`, or `http://backtrackarr:8787` when the apps
+  share a Docker network.
+- Blank uses `BASE_URL`. Setup suggests a value and can test it.
+
 **`TRUST_PROXY`**: Is BackTrackarr behind a reverse proxy (Caddy, Nginx
 Proxy Manager, Traefik, a Cloudflare tunnel) that every request goes
 through? `true` or `false`. Default `false`.
@@ -221,6 +229,15 @@ Per instance, optional (use the same prefix, e.g. `RADARR_2_`):
 
 **`ARR_ARCHIVE_HOURS`**: How often should their libraries and settings be
 backed up? In hours. Default `12`.
+
+**Instant updates.** Each instance can also tell BackTrackarr the moment a
+title is added, imported, renamed or deleted, so nothing waits for the next
+scan. On the **Setup** page, under *Instant updates from Sonarr and Radarr*,
+press **Turn on** for an instance. That adds a connection named
+`BackTrackarr` in that app (Settings → Connect) and changes nothing else
+there. The app tests the address before saving, so set `PRIVATE_URL` first
+if it can't reach `BASE_URL`. To add it by hand, create a Webhook connection
+with the address Setup shows. The scheduled scan keeps running as a backup.
 
 ---
 

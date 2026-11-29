@@ -119,8 +119,8 @@ func (s *Server) streamingPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "streaming", M{"Title": "Streaming", "Nav": "streaming", "Services": core.Services, "Sources": sources,
 		"Users": users, "Cfg": s.cfg, "CanResolve": s.eng.CanResolve(), "Base": base,
 		"ScrobbleURL": base + "/api/scrobble/" + s.cfg.WebhookToken,
-		"JellyfinURL": base + "/webhook/jellyfin/" + s.cfg.WebhookToken,
-		"EmbyURL":     base + "/webhook/emby/" + s.cfg.WebhookToken,
+		"JellyfinURL": s.privateURL(r) + "/webhook/jellyfin/" + s.cfg.WebhookToken,
+		"EmbyURL":     s.privateURL(r) + "/webhook/emby/" + s.cfg.WebhookToken,
 		"TraktPull":   atoi64(traktPull), "SimklPull": atoi64(simklPull),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }

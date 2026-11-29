@@ -139,23 +139,7 @@ func (e *Engine) ArchiveArr(ctx context.Context, report func(string)) error {
 		}
 		changed := 0
 		for _, it := range items {
-			for _, k := range arrVolatile {
-				delete(it, k)
-			}
-			data, _ := json.Marshal(it)
-			var f struct {
-				ID        int64  `json:"id"`
-				Title     string `json:"title"`
-				Year      int    `json:"year"`
-				TVDB      int    `json:"tvdbId"`
-				TMDB      int    `json:"tmdbId"`
-				IMDB      string `json:"imdbId"`
-				Monitored bool   `json:"monitored"`
-				Path      string `json:"path"`
-			}
-			_ = json.Unmarshal(data, &f)
-			c, err := e.st.SaveArrItem(ctx, store.ArrItem{Instance: in.Name, ArrID: f.ID, Kind: kind, Title: f.Title, Year: f.Year,
-				TVDB: f.TVDB, TMDB: f.TMDB, IMDB: f.IMDB, Monitored: f.Monitored, Path: f.Path, Data: data})
+			c, err := e.saveArrItem(ctx, in.Name, kind, it)
 			if err != nil {
 				return err
 			}
@@ -181,6 +165,27 @@ func (e *Engine) ArchiveArr(ctx context.Context, report func(string)) error {
 		return errors.New(strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// saveArrItem keeps one series or movie as an instance reported it.
+func (e *Engine) saveArrItem(ctx context.Context, instance, kind string, it map[string]json.RawMessage) (bool, error) {
+	for _, k := range arrVolatile {
+		delete(it, k)
+	}
+	data, _ := json.Marshal(it)
+	var f struct {
+		ID        int64  `json:"id"`
+		Title     string `json:"title"`
+		Year      int    `json:"year"`
+		TVDB      int    `json:"tvdbId"`
+		TMDB      int    `json:"tmdbId"`
+		IMDB      string `json:"imdbId"`
+		Monitored bool   `json:"monitored"`
+		Path      string `json:"path"`
+	}
+	_ = json.Unmarshal(data, &f)
+	return e.st.SaveArrItem(ctx, store.ArrItem{Instance: instance, ArrID: f.ID, Kind: kind, Title: f.Title, Year: f.Year,
+		TVDB: f.TVDB, TMDB: f.TMDB, IMDB: f.IMDB, Monitored: f.Monitored, Path: f.Path, Data: data})
 }
 
 // AddToArr adds a recommendation to an instance: looks it up by id (or

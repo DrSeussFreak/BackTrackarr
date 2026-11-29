@@ -20,10 +20,10 @@ func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	users, _ := s.st.Users(ctx)
 	extras, _ := s.st.ImportExtraCounts(ctx)
-	base := s.baseURL(r)
+	base, hooks := s.baseURL(r), s.privateURL(r)
 	s.render(w, "import", M{"Title": "Import", "Nav": "import", "Users": users, "DefaultUser": s.defaultUser(users), "Extras": extras, "Sources": s.eng.HistorySources(ctx),
-		"PlexURL": base + "/webhook/plex/" + s.cfg.WebhookToken, "JellyfinURL": base + "/webhook/jellyfin/" + s.cfg.WebhookToken,
-		"EmbyURL": base + "/webhook/emby/" + s.cfg.WebhookToken, "ScrobbleURL": base + "/api/scrobble/" + s.cfg.WebhookToken,
+		"PlexURL": hooks + "/webhook/plex/" + s.cfg.WebhookToken, "JellyfinURL": hooks + "/webhook/jellyfin/" + s.cfg.WebhookToken,
+		"EmbyURL": hooks + "/webhook/emby/" + s.cfg.WebhookToken, "ScrobbleURL": base + "/api/scrobble/" + s.cfg.WebhookToken,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }
 

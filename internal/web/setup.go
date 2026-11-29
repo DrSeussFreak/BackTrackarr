@@ -45,6 +45,9 @@ func (s *Server) routesSetup(admin *http.ServeMux) {
 	admin.HandleFunc("POST /setup/app/options", s.setupAppOptions)
 	admin.HandleFunc("POST /setup/app", s.setupApp)
 	admin.HandleFunc("POST /setup/streaming", s.setupStreaming)
+	admin.HandleFunc("POST /setup/address/test", s.setupAddressTest)
+	admin.HandleFunc("GET /setup/arr/hooks", s.setupArrHooks)
+	admin.HandleFunc("POST /setup/arr/hooks", s.setupArrHookOn)
 	admin.HandleFunc("POST /recs/{id}/seerr", s.recToSeerr)
 }
 
@@ -130,6 +133,11 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.BaseURL == "" {
 		data["BaseURL"] = s.baseURL(r)
 	}
+	data["PrivateURL"], data["PrivateSaved"] = s.cfg.PrivateURL, s.cfg.PrivateURL != ""
+	if s.cfg.PrivateURL == "" {
+		data["PrivateURL"] = s.guessPrivateURL(r)
+	}
+	data["HasArr"] = len(s.cfg.Arr) > 0
 	behindProxy := s.cfg.TrustProxy || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != ""
 	data["BehindProxy"] = behindProxy
 	if data["PlexConnected"] == true {

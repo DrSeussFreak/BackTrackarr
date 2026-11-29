@@ -32,6 +32,89 @@
   const region = $("region");
   if (region && !region.value) { const m = (navigator.language || "").match(/-([A-Za-z]{2})$/); if (m) region.value = m[1].toUpperCase(); }
 
+  // ---------- Private address ----------
+  const testPrivate = $("test-private");
+  if (testPrivate) testPrivate.onclick = async () => {
+    const out = $("test-private-status");
+    const url = $("private-url").value.trim();
+    out.className = "small"; out.textContent = "Checking…";
+    testPrivate.disabled = true;
+    try {
+      await post("/setup/address/test", { url });
+      out.className = "small ok"; out.textContent = "✓ It answers. Save to use it.";
+    } catch (e) { out.className = "small bad"; out.textContent = e.message; }
+    testPrivate.disabled = false;
+  };
+
+  // ---------- Instant updates from Sonarr and Radarr ----------
+  const hooks = $("arr-hooks");
+
+  function ago(unix) {
+    const m = Math.max(0, Math.round((Date.now() / 1000 - unix) / 60));
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    if (m < 1440) return Math.round(m / 60) + " h ago";
+    return Math.round(m / 1440) + " days ago";
+  }
+
+  function hookRow(h) {
+    const row = document.createElement("div");
+    row.className = "found";
+    const top = document.createElement("div"); top.className = "row";
+    const name = document.createElement("b"); name.textContent = h.instance;
+    const state = document.createElement("span"); state.className = "small";
+    const msg = document.createElement("span"); msg.className = "small"; msg.setAttribute("role", "status");
+    top.append(name, state);
+    let label = "";
+    if (h.state === "on") {
+      state.className = "small ok";
+      state.textContent = "✓ On" + (h.last_seen ? ", last update " + ago(h.last_seen) : "");
+    } else if (h.state === "moved") {
+      state.className = "small bad"; state.textContent = "Set up for an older address";
+      label = "Update it";
+    } else if (h.state === "error") {
+      state.className = "small bad"; state.textContent = h.problem;
+    } else {
+      state.className = "small muted"; state.textContent = "Off";
+      label = "Turn on";
+    }
+    if (label) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+      b.onclick = async () => {
+        b.disabled = true; msg.className = "small"; msg.textContent = "Adding it in " + h.instance + "…";
+        try { await post("/setup/arr/hooks", { instance: h.instance }); await loadHooks(); }
+        catch (e) { msg.className = "small bad"; msg.textContent = e.message; b.disabled = false; }
+      };
+      top.append(b, msg);
+    }
+    row.append(top);
+    if (h.state !== "on") {
+      const d = document.createElement("details"); d.className = "small";
+      const s = document.createElement("summary"); s.textContent = "Add it by hand instead";
+      const p = document.createElement("p");
+      const code = document.createElement("code"); code.className = "copy"; code.textContent = h.url;
+      p.append("In " + h.instance + ": Settings, Connect, add a Webhook with this address. ", code);
+      d.append(s, p);
+      row.append(d);
+    }
+    return row;
+  }
+
+  async function loadHooks() {
+    try {
+      const res = await fetch("/setup/arr/hooks", { credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) throw new Error("Couldn't check. Reload to try again.");
+      const data = await res.json();
+      const note = document.createElement("p"); note.className = "muted small";
+      note.append("They will call ", Object.assign(document.createElement("span"), { className: "mono", textContent: data.address }), ". Change that under Private address above.");
+      hooks.replaceChildren(...data.hooks.map(hookRow), note);
+    } catch (e) {
+      const p = document.createElement("p"); p.className = "small bad"; p.textContent = e.message;
+      hooks.replaceChildren(p);
+    }
+  }
+  if (hooks) loadHooks();
+
   // ---------- Sign in with Plex ----------
   const signin = $("plex-signin");
   const status = $("plex-status");
