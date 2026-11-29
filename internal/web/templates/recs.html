@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>For you</h1></div>
-<p class="muted">Recommendations from your ratings, rewatches and recent plays, by Claude and Gemini. Titles you've watched, already have or ignored are left out; ones already in Plex are marked.</p>
+<p class="muted">One running list of recommendations from your ratings, rewatches and recent plays. Titles you've watched, already have or ignored are left out; ones already in Plex are marked.</p>
 
 <section class="panel">
   {{if not .Providers}}
@@ -19,7 +19,7 @@
         {{if and .HasGemini .HasClaude}}<option value="both">Gemini and Claude</option>{{end}}
       </select>
       <select name="kind"><option value="any">Movies &amp; shows</option><option value="movie">Movies</option><option value="show">Shows</option></select>
-      <input name="count" type="number" min="5" max="50" value="20" style="width:5em" title="How many">
+      <label class="small" title="How many new titles to add to your list (up to {{.RecMax}})">Add <input name="count" id="rec-count" type="number" min="5" max="{{.RecMax}}" value="{{.LastCount}}" style="width:5.5em"> titles</label>
       <input name="note" placeholder="Optional: “something light”, “80s sci-fi”…" style="flex:1;min-width:200px">
       <label class="small"><input type="checkbox" name="adult" value="1" {{if .Cfg.AIIncludeAdult}}checked{{end}}> include adult</label>
       {{if .Cfg.MyServices}}<label class="small" title="In Plex or on {{range $i, $s := .Cfg.MyServices}}{{if $i}}, {{end}}{{$s}}{{end}}"><input type="checkbox" name="mine" value="1"> only what I can watch</label>{{end}}
@@ -48,51 +48,134 @@
       <p class="muted small">Your choice is saved when you press Recommend. Adult sources start unchecked. Nothing adult is recommended unless you tick one, or tick “include adult”. With an adult source ticked, results follow that source's style.</p>
     </details>
   </form>
+  <p class="muted small" id="rec-estimate" data-batch="20">A long list is built over several requests, about one for every 20 titles, and keeps filling in the background. New titles appear below as they arrive.</p>
   <p class="muted small">Gemini is asked first. <b>Claude is never used unless you tick “Allow Claude”</b> for that request, and the automatic refresh never uses it. Each service uses its newest model unless you pick another; if a model fails, the next one is tried. Your titles and ratings are sent to the service that's asked.</p>
-  <p class="muted small">{{if .LastRun}}Last refreshed {{ts .LastRun}}.{{else}}No recommendations yet. Press Recommend to get the first set.{{end}}
-    {{if .RefreshHours}}{{if .NextRun}} Refreshes on its own every {{.RefreshHours}} hours; next after {{ts .NextRun}}.{{else}} After the first set, they refresh on their own every {{.RefreshHours}} hours.{{end}}{{else}} Automatic refresh is off.{{end}}</p>
+  <p class="muted small">{{if .LastRun}}Last added to {{ts .LastRun}}.{{else}}No recommendations yet. Press Recommend to get the first set.{{end}}
+    {{if .RefreshHours}}{{if .NextRun}} Refreshes on its own every {{.RefreshHours}} hours, adding up to 25 titles; next after {{ts .NextRun}}.{{else}} After the first set, they refresh on their own every {{.RefreshHours}} hours.{{end}}{{else}} Automatic refresh is off.{{end}}</p>
   {{end}}
 </section>
 
 {{template "jobs" .Jobs}}
 
-{{range .Runs}}
+{{with .Problem}}
 <section class="panel">
-  <h2>{{.Provider}} · {{.Model}} <span class="more muted">{{ts .CreatedAt}}{{if .User}} · for {{.User}}{{end}}</span></h2>
-  {{if .Error}}
-    <p class="bad small">{{.Error}}</p>
+  <p class="bad small"><b>The last request didn't work.</b> {{.Error}} <span class="muted">{{.Provider}} · {{.Model}} · {{ts .CreatedAt}}</span></p>
+  {{if .ErrorDetail}}<details class="small muted"><summary>Technical details</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}
+</section>
+{{end}}
+
+{{if or .Total .LastRun}}
+<section class="panel" id="list">
+  <h2>Your list <span class="more muted">{{if eq .Matching .Total}}{{.Total}} {{if eq .Total 1}}title{{else}}titles{{end}}{{else}}{{.Matching}} of {{.Total}} titles{{end}}</span></h2>
+  <form method="get" action="/recs#list" class="row rec-view">
+    <input type="hidden" name="user" value="{{.User}}">
+    <label class="small">Show
+      <select name="kind" onchange="this.form.submit()">
+        <option value="">Movies &amp; shows</option>
+        <option value="movie" {{if eq .View.Kind "movie"}}selected{{end}}>Movies</option>
+        <option value="show" {{if eq .View.Kind "show"}}selected{{end}}>Shows</option>
+      </select></label>
+    <label class="small">Where
+      <select name="where" onchange="this.form.submit()">
+        <option value="">Anywhere</option>
+        <option value="mine" {{if eq .View.Where "mine"}}selected{{end}}>What I can watch now</option>
+        <option value="plex" {{if eq .View.Where "plex"}}selected{{end}}>In Plex</option>
+        <option value="notplex" {{if eq .View.Where "notplex"}}selected{{end}}>Not in Plex</option>
+      </select></label>
+    <label class="small">Sort by
+      <select name="sort" onchange="this.form.submit()">
+        <option value="">Newest added</option>
+        <option value="rating" {{if eq .View.Sort "rating"}}selected{{end}}>Highest rated</option>
+        <option value="year" {{if eq .View.Sort "year"}}selected{{end}}>Newest release</option>
+        <option value="title" {{if eq .View.Sort "title"}}selected{{end}}>Title</option>
+      </select></label>
+    <noscript><button class="ghost">Apply</button></noscript>
+  </form>
+
+  {{if .Recs}}
+  <form method="post" action="/recs/bulk" id="rec-bulk" class="row rec-bulk">
+    <input type="hidden" name="user" value="{{.User}}">
+    <label class="small"><input type="checkbox" id="rec-all"> Select all on this page</label>
+    {{if .MovieTo}}<label class="small">Movies go to
+      <select name="movie_instance" class="rec-default">{{range .MovieTo}}<option>{{.}}</option>{{end}}</select></label>{{end}}
+    {{if .ShowTo}}<label class="small">Shows go to
+      <select name="show_instance" class="rec-default">{{range .ShowTo}}<option>{{.}}</option>{{end}}</select></label>{{end}}
+    {{if or .MovieTo .ShowTo}}<button name="do" value="add" class="ghost">Add selected</button>{{end}}
+    <button name="do" value="watched" class="ghost">Already watched</button>
+    <button name="do" value="ignore" class="ghost">Ignore selected</button>
+    <span class="muted small" id="rec-picked"></span>
+  </form>
+  {{if or .MovieTo .ShowTo}}<p class="muted small">Your choice of where movies and shows go is remembered, and each title's Add button starts on it.</p>{{end}}
   {{end}}
-  {{if .ErrorDetail}}<details class="small muted"><summary>{{if .Error}}Technical details{{else}}Models that were tried first{{end}}</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}
-  {{if or .Recs (not .Error)}}
+
   <table class="recs">
     <tbody>
     {{range .Recs}}
       <tr>
+        <td class="rec-pick"><input type="checkbox" name="id" value="{{.ID}}" form="rec-bulk" aria-label="Select {{.Title}}"></td>
         <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span><b>{{.Title}}</b>{{if .Year}} ({{.Year}}){{end}}
           {{if .InPlex}}<span class="tag" title="Already in your Plex library">in Plex</span>{{end}}
           {{$t := .Title}}{{$b := badges .Providers}}
           {{range $b.Show}}<a class="tag {{if mine .}}ok{{end}}" href="{{watchlink . $t}}" target="_blank" rel="noopener" title="Find it on {{.}}">{{.}}</a>{{end}}
           {{if $b.More}}<details class="more-tags"><summary>+ {{len $b.More}} more</summary>{{range $b.More}}<a class="tag" href="{{watchlink . $t}}" target="_blank" rel="noopener" title="Find it on {{.}}">{{.}}</a>{{end}}</details>{{end}}
-          {{if .IMDB}}<a class="small" href="https://www.imdb.com/title/{{.IMDB}}/" target="_blank" rel="noopener">IMDb</a>{{end}}
-          <div class="muted small">{{.Reason}}</div></td>
+          <div class="rec-ratings small">
+            {{if .IMDBRating}}<span class="nowrap"><a href="https://www.imdb.com/title/{{.IMDB}}/ratings/" target="_blank" rel="noopener" title="How IMDb's rating breaks down"><b>IMDb {{score .IMDBRating}}</b></a> <span class="muted">{{votes .IMDBVotes}}</span></span>
+            {{else if .IMDB}}<a href="https://www.imdb.com/title/{{.IMDB}}/" target="_blank" rel="noopener">IMDb page</a>{{end}}
+            {{if .RT}}<span class="nowrap"><b>Rotten Tomatoes {{.RT}}</b></span>{{end}}
+            {{if .TMDBRating}}<span class="nowrap"><a href="https://www.themoviedb.org/{{if eq .Kind "movie"}}movie{{else}}tv{{end}}/{{.TMDB}}" target="_blank" rel="noopener"><b>TMDB {{score .TMDBRating}}</b></a> <span class="muted">{{votes .TMDBVotes}}</span></span>{{end}}
+            {{if and .Detailed (not .IMDBRating) (not .TMDBRating)}}<span class="muted">No ratings yet</span>{{end}}
+          </div>
+          {{if .Overview}}<p class="rec-plot small">{{.Overview}}</p>{{end}}
+          <div class="rec-why small"><b>Why:</b> {{.Reason}}
+            {{if .Because}}<span class="muted">Based on</span> {{range $i, $w := .Because}}{{if $i}}, {{end}}<a href="{{if $w.IMDB}}https://www.imdb.com/title/{{$w.IMDB}}/{{else}}{{imdbfind $w.Title}}{{end}}" target="_blank" rel="noopener">{{$w.Title}}</a>{{end}}{{end}}
+          </div></td>
         <td class="nowrap rec-actions">
           {{if .AddedTo}}<span class="ok small">added to {{.AddedTo}}</span>{{end}}
           {{if and $.HasSeerr (not .InPlex)}}<form method="post" action="/recs/{{.ID}}/seerr" class="inline"><button class="ghost">Request</button></form>{{end}}
-          {{if and (not .InPlex) (or (and (eq .Kind "movie") $.HasMovieArr) (and (eq .Kind "show") $.HasShowArr))}}
+          {{if and (not .InPlex) .Instances}}
           <form method="post" action="/recs/{{.ID}}/arr" class="inline">
             <input type="hidden" name="user" value="{{$.User}}">
-            <select name="instance">{{$k := .Kind}}{{range $.Arr}}{{if or (and (eq $k "movie") (or (eq .Kind "radarr") (eq .Kind "whisparr"))) (and (eq $k "show") (or (eq .Kind "sonarr") (eq .Kind "whisparr")))}}<option>{{.Name}}</option>{{end}}{{end}}</select>
-            <button class="ghost">Add</button>
+            {{if eq (len .Instances) 1}}<input type="hidden" name="instance" value="{{index .Instances 0}}"><button class="ghost">Add to {{index .Instances 0}}</button>
+            {{else}}<select name="instance" class="rec-to" data-kind="{{.Kind}}" title="Which instance to add it to">{{range .Instances}}<option>{{.}}</option>{{end}}</select>
+            <button class="ghost">Add</button>{{end}}
           </form>
           {{end}}
           <form method="post" action="/recs/{{.ID}}/watched" class="inline"><button class="ghost" title="{{if eq .Kind "movie"}}Record it as watched now, and never recommend it again{{else}}Never recommend it again, and treat it as watched{{end}}">Already watched</button></form>
           <form method="post" action="/recs/{{.ID}}/ignore" class="inline"><button class="ghost" title="Never recommend this again">Ignore</button></form>
         </td>
       </tr>
-    {{else}}<tr><td class="muted">Nothing left in this set.</td></tr>{{end}}
+    {{else}}<tr><td class="muted">{{if .Total}}Nothing on your list matches. Change “Show” or “Where” above.{{else}}Nothing left on your list. Press Recommend to add more.{{end}}</td></tr>{{end}}
     </tbody>
   </table>
+  {{if gt .Pages 1}}
+  <p class="pager">
+    <span class="muted small">{{.From}} to {{.To}} of {{.Matching}} · page {{.View.Page}} of {{.Pages}}</span>
+    {{if .PrevURL}}<a class="btn ghost" href="{{.PrevURL}}">← Back</a>{{end}}
+    {{if .NextURL}}<a class="btn" href="{{.NextURL}}">More →</a>{{end}}
+  </p>
   {{end}}
+  {{if and .HasTMDB (not .HasOMDb)}}<p class="muted small">Ratings shown are TMDB's. To add IMDb and Rotten Tomatoes ratings, put a free OMDb key in <a href="/settings">Settings</a>, under Streaming.</p>{{end}}
+  {{if not .HasTMDB}}<p class="muted small">Add a TMDB key in <a href="/settings">Settings</a> to see each title's plot, ratings and where to watch it.</p>{{end}}
+</section>
+{{end}}
+
+{{if .Runs}}
+<section class="panel">
+  <details>
+    <summary><b>Recent requests</b> <span class="muted small">which service and model answered, and any problems</span></summary>
+    <table>
+      <tbody>
+      {{range .Runs}}
+        <tr>
+          <td>{{ts .CreatedAt}}</td>
+          <td>{{.Provider}} · {{.Model}}</td>
+          <td>{{if .Error}}<span class="bad">{{.Error}}</span>{{else}}{{.Count}} added{{end}}
+            {{if .ErrorDetail}}<details class="small muted"><summary>{{if .Error}}Technical details{{else}}Notes{{end}}</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </details>
 </section>
 {{end}}
 
@@ -115,6 +198,6 @@
   </details>
 </section>
 {{end}}
-{{if .Runs}}<p class="muted small">Where-to-watch data comes from JustWatch, through TMDB. Each badge searches that service for the title.</p>{{end}}
+{{if .Total}}<p class="muted small">Where-to-watch data comes from JustWatch, through TMDB. Each badge searches that service for the title.</p>{{end}}
 <script src="{{asset "recs.js"}}" defer></script>
 {{end}}

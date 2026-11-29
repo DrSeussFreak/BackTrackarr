@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,8 @@ func (s *Server) routesRecs(admin *http.ServeMux) {
 	admin.HandleFunc("POST /recs/{id}/ignore", s.recIgnore)
 	admin.HandleFunc("POST /recs/{id}/watched", s.recWatched)
 	admin.HandleFunc("POST /recs/unignore", s.recUnignore)
+	admin.HandleFunc("POST /recs/bulk", s.recBulk)
+	admin.HandleFunc("POST /recs/defaults", s.recDefaults)
 }
 
 // A person's page keeps at least this many titles; ignoring below it asks for more.
@@ -52,11 +55,52 @@ func recsURL(user string) string {
 	return "/recs?user=" + url.QueryEscape(user)
 }
 
+// recsPerPage is how many titles one page of the list shows.
+const recsPerPage = 50
+
+// recRow is one title on the list, with where it can be added.
+type recRow struct {
+	store.Rec
+	Instances []string // the default one first
+}
+
+// recView is how the list is filtered and sorted, kept in the address.
+type recView struct {
+	User, Kind, Where, Sort string
+	Page                    int
+}
+
+func (v recView) url(page int) string {
+	q := url.Values{"user": {v.User}}
+	for k, val := range map[string]string{"kind": v.Kind, "where": v.Where, "sort": v.Sort} {
+		if val != "" {
+			q.Set(k, val)
+		}
+	}
+	if page > 1 {
+		q.Set("page", strconv.Itoa(page))
+	}
+	return "/recs?" + q.Encode() + "#list"
+}
+
+func pick(v string, allowed ...string) string {
+	for _, a := range allowed {
+		if v == a {
+			return v
+		}
+	}
+	return ""
+}
+
 func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	users, _ := s.st.Users(ctx)
 	user := s.recsUser(r, users)
-	all, err := s.st.RecRuns(ctx, 30)
+	q := r.URL.Query()
+	view := recView{User: user, Kind: pick(q.Get("kind"), "movie", "show"), Where: pick(q.Get("where"), "plex", "notplex", "mine"),
+		Sort: pick(q.Get("sort"), "rating", "year", "title")}
+	view.Page, _ = strconv.Atoi(q.Get("page"))
+	list, err := s.eng.RecList(ctx, user)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -66,42 +110,65 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	hide := map[string]bool{}
+	runs, err := s.st.RecentRecRuns(ctx, user, 8)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var last int64
+	var problem *store.RecRun // the newest request, if it failed
+	if len(runs) > 0 {
+		last = runs[0].CreatedAt
+		if runs[0].Error != "" {
+			problem = runs[0]
+		}
+	}
 	var hasClaude, hasGemini bool
 	for _, p := range s.eng.AIProviders() {
 		hasClaude = hasClaude || p == "claude"
 		hasGemini = hasGemini || p == "gemini"
 	}
-	for _, g := range ignored {
-		hide[g.Kind+"|"+g.Norm] = true
-	}
-	// This person's runs, newest first. A failed run is shown only while it's
-	// the newest from that provider, so the last good list stays on screen.
-	var runs []*store.RecRun
-	newest := map[string]bool{}
-	var last int64
-	for _, run := range all {
-		if run.User != user {
+	total := len(list)
+	shown := list[:0:0]
+	for _, c := range list {
+		if view.Kind != "" && c.Kind != view.Kind {
 			continue
 		}
-		if run.CreatedAt > last {
-			last = run.CreatedAt
-		}
-		first := !newest[run.Provider]
-		newest[run.Provider] = true
-		if run.Error != "" && !first {
-			continue
-		}
-		kept := run.Recs[:0:0]
-		for _, c := range run.Recs {
-			if !hide[store.RecKey(c.Kind, c.Title)] {
-				kept = append(kept, c)
+		switch view.Where {
+		case "plex":
+			if !c.InPlex {
+				continue
+			}
+		case "notplex":
+			if c.InPlex {
+				continue
+			}
+		case "mine":
+			mine := c.InPlex
+			for _, p := range c.Providers {
+				mine = mine || s.eng.IsMyService(p)
+			}
+			if !mine {
+				continue
 			}
 		}
-		run.Recs = kept
-		if len(runs) < 8 {
-			runs = append(runs, run)
-		}
+		shown = append(shown, c)
+	}
+	switch view.Sort { // the list arrives newest first
+	case "rating":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Rating() > shown[j].Rating() })
+	case "year":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Year > shown[j].Year })
+	case "title":
+		sort.SliceStable(shown, func(i, j int) bool { return strings.ToLower(shown[i].Title) < strings.ToLower(shown[j].Title) })
+	}
+	pages := max((len(shown)+recsPerPage-1)/recsPerPage, 1)
+	view.Page = min(max(view.Page, 1), pages)
+	from := (view.Page - 1) * recsPerPage
+	inst := map[string][]string{"movie": s.eng.ArrFor(ctx, "movie"), "show": s.eng.ArrFor(ctx, "show")}
+	var rows []recRow
+	for _, c := range shown[from:min(from+recsPerPage, len(shown))] {
+		rows = append(rows, recRow{Rec: c, Instances: inst[c.Kind]})
 	}
 
 	var groups []recSourceGroup
@@ -118,14 +185,6 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	type arrOpt struct{ Name, Kind string }
-	var arr []arrOpt
-	var movieArr, showArr bool
-	for _, a := range s.eng.ArrInstances() {
-		arr = append(arr, arrOpt{a.Name, a.Kind})
-		movieArr = movieArr || a.Kind == "radarr" || a.Kind == "whisparr"
-		showArr = showArr || a.Kind == "sonarr" || a.Kind == "whisparr"
-	}
 	var pickers []modelPicker
 	for _, p := range s.eng.AIProviders() {
 		mp := modelPicker{Provider: p, Label: map[string]string{"claude": "Claude", "gemini": "Gemini"}[p],
@@ -148,11 +207,21 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		pickers = append(pickers, mp)
 	}
 	every := s.eng.RecRefreshEvery()
-	data := M{"Title": "Recommendations", "Nav": "recs", "Runs": runs, "Users": users, "User": user,
-		"Providers": s.eng.AIProviders(), "Arr": arr, "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "Cfg": s.cfg,
+	data := M{"Title": "Recommendations", "Nav": "recs", "Users": users, "User": user,
+		"Providers": s.eng.AIProviders(), "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "Cfg": s.cfg,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r),
 		"SourceGroups": groups, "SourcesChecked": checked, "SourcesTotal": len(sources), "Ignored": ignored,
-		"HasMovieArr": movieArr, "HasShowArr": showArr, "Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "LastRun": last, "RefreshHours": int(every.Hours())}
+		"Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "LastRun": last, "RefreshHours": int(every.Hours()),
+		"Recs": rows, "Total": total, "Matching": len(shown), "From": from + 1, "To": from + len(rows), "View": view, "Pages": pages,
+		"MovieTo": inst["movie"], "ShowTo": inst["show"], "Runs": runs, "Problem": problem,
+		"HasOMDb": s.cfg.OMDBKey != "", "HasTMDB": s.cfg.TMDBKey != "", "RecMax": core.RecMax,
+		"LastCount": s.eng.LastRecCount(ctx, user), "PerRequest": core.RecRequestsFor(20)}
+	if view.Page > 1 {
+		data["PrevURL"] = view.url(view.Page - 1)
+	}
+	if view.Page < pages {
+		data["NextURL"] = view.url(view.Page + 1)
+	}
 	if last > 0 && every > 0 {
 		data["NextRun"] = time.Unix(last, 0).Add(every).Unix()
 	}
@@ -232,7 +301,7 @@ func (s *Server) recWatched(w http.ResponseWriter, r *http.Request) {
 	if left, err := s.st.VisibleRecCount(ctx, user); err == nil && left < recTopUpBelow && s.eng.RefreshRecs(user) {
 		msg += " Getting more recommendations."
 	}
-	s.flash(w, r, recsURL(user), msg)
+	s.flash(w, r, s.recBack(r, user), msg)
 }
 
 func (s *Server) recToArr(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +310,90 @@ func (s *Server) recToArr(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		msg = "Could not add: " + err.Error()
 	}
-	s.flash(w, r, recsURL(r.FormValue("user")), msg)
+	s.flash(w, r, s.recBack(r, r.FormValue("user")), msg)
+}
+
+// recBack returns to the page of the list the person was on.
+func (s *Server) recBack(r *http.Request, user string) string {
+	if ref, err := url.Parse(r.Referer()); err == nil && ref.Path == "/recs" {
+		ref.Scheme, ref.Host, ref.Fragment = "", "", "list"
+		return ref.String()
+	}
+	return recsURL(user)
+}
+
+// recBulk acts on every ticked title: add them to the chosen instances, or
+// set them aside.
+func (s *Server) recBulk(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/recs", "Couldn't read the form.")
+		return
+	}
+	user := r.PostForm.Get("user")
+	backTo := s.recBack(r, user)
+	var ids []int64
+	for _, v := range r.PostForm["id"] {
+		if id, err := strconv.ParseInt(v, 10, 64); err == nil && len(ids) < 500 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		s.flash(w, r, backTo, "Tick at least one title first.")
+		return
+	}
+	movieTo, showTo := r.PostForm.Get("movie_instance"), r.PostForm.Get("show_instance")
+	s.saveArrDefaults(ctx, movieTo, showTo)
+	switch r.PostForm.Get("do") {
+	case "add":
+		s.eng.Jobs.Start(s.eng.Context(), "add to library", func(ctx context.Context, report func(string)) error {
+			sum, err := s.eng.AddRecsToArr(ctx, ids, movieTo, showTo, report)
+			if err == nil {
+				report(sum)
+			}
+			return err
+		})
+		s.flash(w, r, backTo, "Adding "+strconv.Itoa(len(ids))+" titles. Progress shows above the list.")
+	case "ignore", "watched":
+		done := 0
+		for _, id := range ids {
+			rec, err := s.st.GetRec(ctx, id)
+			if err != nil || rec == nil {
+				continue
+			}
+			if r.PostForm.Get("do") == "watched" {
+				if _, _, err := s.eng.RecWatched(ctx, id); err == nil {
+					done++
+				}
+				continue
+			}
+			if owner, err := s.st.RecRunUser(ctx, rec.RunID); err == nil && s.st.IgnoreRec(ctx, owner, rec.Kind, rec.Title, rec.Year) == nil {
+				done++
+			}
+		}
+		msg := "Ignored " + strconv.Itoa(done) + " titles. They won't be recommended again."
+		if r.PostForm.Get("do") == "watched" {
+			msg = "Marked " + strconv.Itoa(done) + " titles as already watched. They won't be recommended again."
+		}
+		s.flash(w, r, backTo, msg)
+	default:
+		s.flash(w, r, backTo, "Choose what to do with the ticked titles.")
+	}
+}
+
+func (s *Server) saveArrDefaults(ctx context.Context, movieTo, showTo string) {
+	if movieTo != "" {
+		_ = s.eng.SetArrDefault(ctx, "movie", movieTo)
+	}
+	if showTo != "" {
+		_ = s.eng.SetArrDefault(ctx, "show", showTo)
+	}
+}
+
+// recDefaults saves where movies and shows are added by default.
+func (s *Server) recDefaults(w http.ResponseWriter, r *http.Request) {
+	s.saveArrDefaults(r.Context(), r.FormValue("movie_instance"), r.FormValue("show_instance"))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) recIgnore(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +421,7 @@ func (s *Server) recIgnore(w http.ResponseWriter, r *http.Request) {
 	if left, err := s.st.VisibleRecCount(ctx, user); err == nil && left < recTopUpBelow && s.eng.RefreshRecs(user) {
 		msg += " Getting more recommendations."
 	}
-	s.flash(w, r, recsURL(user), msg)
+	s.flash(w, r, s.recBack(r, user), msg)
 }
 
 func (s *Server) recUnignore(w http.ResponseWriter, r *http.Request) {

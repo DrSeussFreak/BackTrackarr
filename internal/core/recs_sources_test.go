@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,7 @@ type aiFake struct {
 	deadGemini   string                                 // this model answers 404, like a retired one
 	followUps    bool                                   // let "asking for more" requests through; otherwise they get an empty list
 	quotaGemini  string                                 // models containing this answer 429, like a free-tier limit
+	geminiReply  func(n int, body string) (int, string) // overrides Gemini's answer: status and reply text
 }
 
 func (f *aiFake) server(t *testing.T) *httptest.Server {
@@ -64,7 +66,7 @@ func (f *aiFake) server(t *testing.T) *httptest.Server {
 		switch {
 		case r.URL.Path == "/v1/messages" && !f.followUps && strings.Contains(string(b), "You already suggested these"):
 			json.NewEncoder(w).Encode(map[string]any{"stop_reason": "end_turn", "content": []any{map[string]any{"type": "text", "text": "[]"}}})
-		case strings.Contains(r.URL.Path, ":generateContent") && !f.followUps && strings.Contains(string(b), "You already suggested these"):
+		case strings.Contains(r.URL.Path, ":generateContent") && !f.followUps && f.geminiReply == nil && strings.Contains(string(b), "You already suggested these"):
 			json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": "[]"}}}}}})
 		case r.URL.Path == "/v1/messages":
 			f.claudeBodies = append(f.claudeBodies, string(b))
@@ -124,6 +126,15 @@ func (f *aiFake) server(t *testing.T) *httptest.Server {
 				return
 			}
 			txt, _ := json.Marshal(recs)
+			if f.geminiReply != nil {
+				code, text := f.geminiReply(len(f.geminiBodies), string(b))
+				if code != 0 {
+					w.WriteHeader(code)
+					io.WriteString(w, text)
+					return
+				}
+				txt = []byte(text)
+			}
 			json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": string(txt)}}}}}})
 		default:
 			http.NotFound(w, r)
@@ -618,10 +629,201 @@ func TestAlreadyWatchedRecommendation(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs, _ = st.RecRuns(ctx, 1)
-	if len(runs[0].Recs) != 1 || runs[0].Recs[0].Title != "Ronin" {
+	if len(runs[0].Recs) != 0 { // Ronin is already on the list; the other two were watched
 		t.Fatalf("after marking watched: %+v", runs[0].Recs)
+	}
+	if list, _ := eng.RecList(ctx, "me"); len(list) != 1 || list[0].Title != "Ronin" {
+		t.Fatalf("the list should hold only what's left to watch: %+v", list)
 	}
 	if !strings.Contains(f.geminiBodies[0], "Also already watched (elsewhere)") || !strings.Contains(f.geminiBodies[0], "Crime Story") {
 		t.Fatal("the prompt should list titles marked as already watched")
+	}
+}
+
+// numbered answers each call with the next `per` made-up movies.
+func numbered(per int) func(int, string) (int, string) {
+	return func(n int, _ string) (int, string) {
+		var list []map[string]any
+		for i := 0; i < per; i++ {
+			list = append(list, map[string]any{"kind": "movie", "title": fmt.Sprintf("Film %04d", (n-1)*per+i), "year": 1990, "reason": "r",
+				"because": []string{"Heat (1995)", "Unknown Film"}})
+		}
+		b, _ := json.Marshal(list)
+		return 0, string(b)
+	}
+}
+
+func TestHundredsAreBuiltOverManyRequests(t *testing.T) {
+	f := &aiFake{geminiReply: numbered(30)}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	m := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995}
+	m.IDs.IMDB = "tt0113277"
+	if err := st.UpsertMedia(ctx, &m); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 100}, func(s string) { said = append(said, s) }); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := eng.RecList(ctx, "me")
+	if len(list) != 100 {
+		t.Fatalf("list has %d titles, want 100", len(list))
+	}
+	if len(f.geminiBodies) != 4 { // 30 a call
+		t.Fatalf("calls: %d", len(f.geminiBodies))
+	}
+	if !strings.Contains(f.geminiBodies[0], "Recommend 40 titles") || !strings.Contains(f.geminiBodies[3], "Recommend 15 titles") ||
+		!strings.Contains(f.geminiBodies[3], "- Film 0089") {
+		t.Fatal("each call should ask for a batch and name what was already offered")
+	}
+	if runs, _ := st.RecentRecRuns(ctx, "me", 5); len(runs) != 1 || runs[0].Count != 100 || runs[0].Error != "" {
+		t.Fatalf("one request is one entry: %+v", runs[0])
+	}
+	// The titles that led to a pick link to IMDb when the viewer has played them.
+	why := list[0].Because
+	if len(why) != 2 || why[0].Title != "Heat" || why[0].IMDB != "tt0113277" || why[1].Title != "Unknown Film" || why[1].IMDB != "" {
+		t.Fatalf("because: %+v", why)
+	}
+	// Asking again adds to the same list, tells the service what's on it, and never repeats.
+	f.geminiBodies = nil
+	f.geminiReply = func(n int, body string) (int, string) {
+		if n == 1 {
+			return numbered(30)(1, body) // the same 30 again
+		}
+		return numbered(30)(n+10, body)
+	}
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 10}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.geminiBodies[0], "Already on the viewer's recommendation list") || !strings.Contains(f.geminiBodies[0], "- Film 0042") {
+		t.Fatal("the service should be told what's already listed")
+	}
+	list, _ = eng.RecList(ctx, "me")
+	seen := map[string]bool{}
+	for _, c := range list {
+		if seen[c.Title] {
+			t.Fatalf("%s is on the list twice", c.Title)
+		}
+		seen[c.Title] = true
+	}
+	if len(list) != 110 {
+		t.Fatalf("list has %d titles, want 110", len(list))
+	}
+	if n := RecRequestsFor(300); n != 15 {
+		t.Fatalf("estimate for 300: %d", n)
+	}
+}
+
+func TestLongListKeepsWhatItHasWhenTheServiceStops(t *testing.T) {
+	f := &aiFake{}
+	f.geminiReply = func(n int, body string) (int, string) {
+		if n > 2 {
+			return 429, `{"error":{"code":429,"message":"You exceeded your current quota"}}`
+		}
+		return numbered(30)(n, body)
+	}
+	old := recRatePause
+	recRatePause = time.Millisecond
+	t.Cleanup(func() { recRatePause = old })
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 200}, noReport); err != nil {
+		t.Fatalf("a stop partway is not a failure: %v", err)
+	}
+	if list, _ := eng.RecList(ctx, "me"); len(list) != 60 {
+		t.Fatalf("kept %d, want 60", len(list))
+	}
+	if len(f.geminiBodies) != 4 { // two good, one refused, one retry after waiting
+		t.Fatalf("calls: %d", len(f.geminiBodies))
+	}
+	runs, _ := st.RecentRecRuns(ctx, "me", 1)
+	if runs[0].Error != "" || !strings.Contains(runs[0].ErrorDetail, "Stopped at 60 of 200") {
+		t.Fatalf("run: %+v", runs[0])
+	}
+	if len(f.claudeBodies) != 0 {
+		t.Fatal("Claude must not step in")
+	}
+}
+
+func TestRecommendationsCarryPlotAndRatings(t *testing.T) {
+	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/3/search/movie":
+			json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"id": 11, "title": r.URL.Query().Get("query"), "release_date": "1981-03-27"}}})
+		case r.URL.Path == "/3/search/tv":
+			json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{}})
+		case r.URL.Path == "/3/movie/11/external_ids":
+			json.NewEncoder(w).Encode(map[string]any{"imdb_id": "tt0083190"})
+		case r.URL.Path == "/3/movie/11":
+			json.NewEncoder(w).Encode(map[string]any{"imdb_id": "tt0083190", "overview": "A safecracker wants out.", "vote_average": 7.2, "vote_count": 1234})
+		case r.URL.Path == "/3/movie/11/watch/providers":
+			json.NewEncoder(w).Encode(map[string]any{"results": map[string]any{}})
+		case r.URL.Path == "/" && r.URL.Query().Get("apikey") == "ok" && r.URL.Query().Get("i") == "tt0083190":
+			json.NewEncoder(w).Encode(map[string]any{"Response": "True", "imdbRating": "7.4", "imdbVotes": "112,345",
+				"Ratings": []map[string]string{{"Source": "Rotten Tomatoes", "Value": "80%"}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(meta.Close)
+	f := &aiFake{}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	// A recommendation made before plots and ratings existed is filled in later.
+	legacy := &store.RecRun{User: "me", Provider: "gemini", Model: "g", Prompt: "p", Recs: []store.Rec{{Kind: "movie", Title: "Thief", Year: 1981}}}
+	if err := st.SaveRecRun(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	eng.cfg.TMDBKey, eng.cfg.TMDBURL, eng.cfg.OMDBKey, eng.cfg.OMDBURL, eng.cfg.StreamingRegion = "k", meta.URL, "ok", meta.URL, "US"
+	if n := eng.FillMissingRecDetails(ctx); n != 1 {
+		t.Fatalf("filled %d", n)
+	}
+	list, _ := eng.RecList(ctx, "me")
+	c := list[0]
+	if c.Overview != "A safecracker wants out." || c.TMDBRating != 7.2 || c.TMDBVotes != 1234 || c.IMDBRating != 7.4 || c.IMDBVotes != 112345 ||
+		c.RT != "80%" || c.IMDB != "tt0083190" || c.Rating() != 7.4 || !c.Detailed {
+		t.Fatalf("details: %+v", c)
+	}
+	if n := eng.FillMissingRecDetails(ctx); n != 0 {
+		t.Fatalf("a filled title shouldn't be looked up again: %d", n)
+	}
+	// New ones get them as they're made; a title TMDB doesn't know is left plain.
+	if err := eng.Recommend(ctx, RecRequest{User: "other", Provider: "gemini", Count: 5}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = eng.RecList(ctx, "other")
+	got := map[string]store.Rec{}
+	for _, c := range list {
+		got[c.Title] = c
+	}
+	if got["Ronin"].IMDBRating != 7.4 || got["Ronin"].Overview == "" || got["Crime Story"].Overview != "" || !got["Crime Story"].Detailed {
+		t.Fatalf("new recs: %+v", list)
+	}
+}
+
+func TestInstanceChooser(t *testing.T) {
+	f := &aiFake{}
+	eng, _ := recEngine(t, f,
+		config.ArrInstance{Kind: "radarr", Name: "radarr"}, config.ArrInstance{Kind: "radarr", Name: "radarr-4k"},
+		config.ArrInstance{Kind: "sonarr", Name: "sonarr"}, config.ArrInstance{Kind: "whisparr", Name: "whisparr"})
+	ctx := context.Background()
+	if got := strings.Join(eng.ArrFor(ctx, "movie"), ","); got != "radarr,radarr-4k,whisparr" {
+		t.Fatalf("movie instances: %s", got)
+	}
+	if got := strings.Join(eng.ArrFor(ctx, "show"), ","); got != "sonarr,whisparr" {
+		t.Fatalf("show instances: %s", got)
+	}
+	if err := eng.SetArrDefault(ctx, "movie", "sonarr"); err == nil {
+		t.Fatal("Sonarr can't be the default for movies")
+	}
+	if err := eng.SetArrDefault(ctx, "movie", "radarr-4k"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(eng.ArrFor(ctx, "movie"), ","); got != "radarr-4k,radarr,whisparr" || eng.ArrDefault(ctx, "movie") != "radarr-4k" {
+		t.Fatalf("the default should come first: %s", got)
+	}
+	if eng.ArrDefault(ctx, "show") != "sonarr" {
+		t.Fatal("shows default to the first Sonarr")
 	}
 }

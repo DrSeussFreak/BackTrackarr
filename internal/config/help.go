@@ -53,6 +53,7 @@ var settingInfo = map[string]Info{
 	"WEBHOOK_URLS": {"Addresses that get each play as JSON.", "Automations like n8n or Home Assistant. Skip if you have none.", optional},
 
 	"TMDB_API_KEY":          {"A free movie and TV database key.", "Matching streaming titles, finding episode numbers and where-to-watch.", recommended},
+	"OMDB_API_KEY":          {"A free key from omdbapi.com.", "IMDb and Rotten Tomatoes ratings on recommendations. TMDB's rating shows without it.", optional},
 	"STREAMING_REGION":      {"Your two-letter country.", "Showing what streams where you live.", optional},
 	"MY_STREAMING_SERVICES": {"The services you pay for.", "Highlighting and filtering recommendations to what you can watch.", optional},
 	"STREAMING_IMPORT_DIR":  {"A folder watched for history files.", "Automatic imports. Skip if you upload on the page.", advanced},

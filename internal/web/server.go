@@ -105,6 +105,19 @@ var funcs = template.FuncMap{
 	"mine":      func(string) bool { return false }, // replaced per server in New
 	"badges":    func([]string) badgeSet { return badgeSet{} },
 	"watchlink": func(string, string) string { return "" },
+	"score":     func(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) },
+	"votes": func(n int) string {
+		switch {
+		case n >= 1_000_000:
+			return strconv.FormatFloat(float64(n)/1e6, 'f', 1, 64) + "M votes"
+		case n >= 10_000:
+			return strconv.Itoa(n/1000) + "k votes"
+		case n == 1:
+			return "1 vote"
+		}
+		return num(int64(n)) + " votes"
+	},
+	"imdbfind": func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
 }
 
 func num(n int64) string {

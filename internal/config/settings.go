@@ -246,6 +246,7 @@ func buildSettings() {
 
 	g = "Streaming"
 	add(g, "TMDB_API_KEY", "TMDB key", "secret", "", "")
+	add(g, "OMDB_API_KEY", "OMDb key", "secret", "", "Optional. Adds IMDb and Rotten Tomatoes ratings to recommendations. Free at omdbapi.com.")
 	add(g, "STREAMING_REGION", "Region", "text", "US", "Two letters, e.g. US, CA, GB.")
 	add(g, "MY_STREAMING_SERVICES", "My services", "text", "", "Comma-separated, as TMDB names them.")
 	add(g, "STREAMING_IMPORT_DIR", "Import folder", "text", "", "Blank uses import/streaming in the data folder.")
@@ -256,7 +257,7 @@ func buildSettings() {
 	add(g, "GEMINI_API_KEY", "Gemini API key", "secret", "", "")
 	add(g, "GEMINI_MODEL", "Gemini model", "text", "auto", "auto uses the newest Pro model. You can also pick one on the Recommendations page.")
 	add(g, "AI_INCLUDE_ADULT", "Include adult by default", "bool", "false", "")
-	add(g, "REC_REFRESH_HOURS", "Refresh recommendations every (hours)", "number", "24", "0 turns it off. Each refresh uses your API credit.")
+	add(g, "REC_REFRESH_HOURS", "Refresh recommendations every (hours)", "number", "24", "0 turns it off. Each refresh adds up to 25 titles with Gemini, and never uses Claude.")
 
 	g = "Comics and backups"
 	add(g, "CLZ_IMPORT_DIR", "CLZ import folder", "text", "", "Blank uses import/clz in the data folder.")

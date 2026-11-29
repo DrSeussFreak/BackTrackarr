@@ -118,3 +118,85 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		t.Fatal("the picked model should be selected")
 	}
 }
+
+func TestRecsListPagesSortsAndBulk(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	cfg := &config.Config{AdminUser: "admin", WebhookToken: "hook", SessionTTL: time.Hour, WatchedPercent: 80,
+		GeminiKey: "g", GeminiModel: "g", StreamingRegion: "US", TMDBKey: "t",
+		Arr: []config.ArrInstance{{Kind: "radarr", Name: "radarr"}, {Kind: "radarr", Name: "radarr-4k"}, {Kind: "sonarr", Name: "sonarr"}}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := New(cfg, st, core.New(context.Background(), cfg, st, nil, nil, log), log).Handler()
+	ctx := context.Background()
+	run := &store.RecRun{User: "", Provider: "gemini", Model: "g", Prompt: "p"}
+	for i := 0; i < 120; i++ {
+		c := store.Rec{Kind: "movie", Title: "Film " + strconv.Itoa(1000+i), Year: 1950 + i%60, Reason: "why " + strconv.Itoa(i), Detailed: true}
+		if i%2 == 1 {
+			c.Kind = "show"
+		}
+		run.Recs = append(run.Recs, c)
+	}
+	run.Recs[7] = store.Rec{Kind: "movie", Title: "Top Pick", Year: 1999, Reason: "Same director.", IMDB: "tt0000007", TMDB: 7, Detailed: true,
+		Overview: "A plot in one line.", TMDBRating: 8.1, TMDBVotes: 15234, IMDBRating: 9.3, IMDBVotes: 2_400_000, RT: "97%",
+		Because: []store.RecWhy{{Title: "Heat", IMDB: "tt0113277"}, {Title: "Some Other"}}}
+	if err := st.SaveRecRun(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, h, "10.0.4.2")
+	body := c.get("/recs").Body.String()
+	for _, want := range []string{
+		"120 titles", "1 to 50 of 120 · page 1 of 3", `href="/recs?page=2&amp;user=#list"`, "Film 1119", `max="500"`,
+		`<select name="movie_instance" class="rec-default"><option>radarr</option><option>radarr-4k</option></select>`,
+		`<select name="show_instance" class="rec-default"><option>sonarr</option></select>`,
+		`<button class="ghost">Add to sonarr</button>`, `name="do" value="add"`, "put a free OMDb key",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page 1 is missing %q", want)
+		}
+	}
+	if strings.Contains(body, "Top Pick") {
+		t.Error("the newest titles come first, so an early one belongs on a later page")
+	}
+	body = c.get("/recs?sort=rating&kind=movie").Body.String()
+	for _, want := range []string{
+		"61 of 120 titles", "Top Pick", "A plot in one line.", `https://www.imdb.com/title/tt0000007/ratings/`, "IMDb 9.3", "2.4M votes",
+		"Rotten Tomatoes 97%", `https://www.themoviedb.org/movie/7`, "TMDB 8.1", "15k votes", "Same director.",
+		`<a href="https://www.imdb.com/title/tt0113277/" target="_blank" rel="noopener">Heat</a>`,
+		`<a href="https://www.imdb.com/find/?s=tt&amp;q=Some&#43;Other" target="_blank" rel="noopener">Some Other</a>`,
+		`sort=rating`, `<option value="rating" selected>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rated view is missing %q", want)
+		}
+	}
+	if strings.Index(body, "Top Pick") > strings.Index(body, "Film 1118") || strings.Contains(body, "Film 1119") {
+		t.Error("highest rated should lead, and shows should be filtered out")
+	}
+
+	// The default instance is remembered and leads each picker.
+	if w := c.form("/recs/defaults", url.Values{"movie_instance": {"radarr-4k"}}); w.Code != http.StatusNoContent {
+		t.Fatalf("defaults: %d", w.Code)
+	}
+	if body = c.get("/recs").Body.String(); !strings.Contains(body, `<option>radarr-4k</option><option>radarr</option>`) {
+		t.Error("the saved default should come first")
+	}
+
+	// Bulk: ignore two ticked titles at once.
+	ids := url.Values{"user": {""}, "do": {"ignore"}, "id": {strconv.FormatInt(run.Recs[119].ID, 10), strconv.FormatInt(run.Recs[118].ID, 10)}}
+	if w := c.form("/recs/bulk", ids); w.Code != http.StatusSeeOther {
+		t.Fatalf("bulk: %d", w.Code)
+	}
+	body = c.get("/recs").Body.String()
+	if strings.Contains(body, `<b>Film 1119</b>`) || !strings.Contains(body, "118 titles") || !strings.Contains(body, "Ignored 2 titles") {
+		t.Error("ticked titles should leave the list together")
+	}
+	if w := c.form("/recs/bulk", url.Values{"user": {""}, "do": {"add"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("empty bulk: %d", w.Code)
+	}
+	if body = c.get("/recs").Body.String(); !strings.Contains(body, "Tick at least one title first.") {
+		t.Error("nothing ticked should say so")
+	}
+}

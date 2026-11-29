@@ -416,7 +416,9 @@ func TestRecommendClaudeAndGemini(t *testing.T) {
 		t.Fatalf("want a run per provider, got %d", len(runs))
 	}
 	for _, r := range runs {
-		if r.Error != "" || len(r.Recs) != 2 {
+		// Gemini goes first; Claude's identical picks are already on the list.
+		want := map[string]int{"gemini": 2, "claude": 0}[r.Provider]
+		if r.Error != "" || len(r.Recs) != want {
 			t.Fatalf("%s: err %q recs %+v", r.Provider, r.Error, r.Recs)
 		}
 		for _, c := range r.Recs {

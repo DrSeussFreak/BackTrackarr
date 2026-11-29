@@ -164,7 +164,10 @@ API key, choose "Developer". Paste the **API Key**, or the longer **API Read
 Access Token**. Either works. With it, BackTrackarr can:
 - match streaming titles to IMDb/TMDb ids;
 - find episode numbers;
-- show where recommendations stream.
+- show where recommendations stream, with each one's plot and TMDB rating.
+
+**`OMDB_API_KEY`** (optional): Adds IMDb and Rotten Tomatoes ratings to
+recommendations. Get a free key at <https://www.omdbapi.com/apikey.aspx>.
 
 **`STREAMING_REGION`**: Which country's streaming catalog applies to you?
 Two letters, e.g. `US`, `CA`, `GB`, `AU`. Default `US`.
@@ -233,9 +236,18 @@ Your titles and ratings are sent to whichever AI provider you use.
 **`GEMINI_API_KEY`**: Want Gemini recommendations? Create a key at
 <https://aistudio.google.com/apikey>.
 - **`GEMINI_MODEL`**: Default `auto`, which uses the newest Pro model your key
-  can use. If a model fails, the next one is tried, then the other service.
+  can use. If a model fails, the next one is tried.
 - **`REC_REFRESH_HOURS`**: How often recommendations refresh on their own.
-  Default `24`, `0` = off. Each refresh uses your API credit.
+  Default `24`, `0` = off. Each refresh adds up to 25 titles with Gemini.
+
+Gemini is asked first. Claude is used only when you tick **Allow Claude** for
+a request, and never by the automatic refresh.
+
+Recommendations build one running list per person. You can ask for up to 500
+titles at a time: the list is built over several requests, about one for
+every 20 titles, and fills in the background. Sort it by rating, year or
+title, filter it, tick several titles to add them to Radarr or Sonarr at
+once, and choose which instance movies and shows go to by default.
 
 **`AI_INCLUDE_ADULT`**: Should "include adult" be ticked by default?
 Default `false`.

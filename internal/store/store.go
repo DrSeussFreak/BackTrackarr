@@ -68,6 +68,8 @@ type Store struct {
 	fams   []NameCount
 	famGen int64
 	famOK  bool
+	// What each person has played, for filtering recommendations (famMu).
+	seenSets map[string]cachedSeen
 
 	shelfBusy atomic.Bool
 	shelfCost atomic.Int64 // how long the last rebuild took, in nanoseconds

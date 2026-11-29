@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
@@ -140,6 +141,7 @@ type RecRun struct {
 	Error       string
 	ErrorDetail string // the raw reply or error, shown only on request
 	Recs        []Rec
+	Count       int // how many titles it added (RecentRecRuns)
 }
 
 type Rec struct {
@@ -156,6 +158,70 @@ type Rec struct {
 	Seen      bool     `json:"seen"`
 	AddedTo   string   `json:"added_to,omitempty"`
 	Providers []string `json:"providers,omitempty"` // where it streams (TMDB, STREAMING_REGION)
+
+	Overview   string   `json:"overview,omitempty"` // the plot, from TMDB
+	Because    []RecWhy `json:"because,omitempty"`  // the viewer's titles that led to it
+	TMDBRating float64  `json:"tmdb_rating,omitempty"`
+	TMDBVotes  int      `json:"tmdb_votes,omitempty"`
+	IMDBRating float64  `json:"imdb_rating,omitempty"` // needs an OMDb key
+	IMDBVotes  int      `json:"imdb_votes,omitempty"`
+	RT         string   `json:"rt,omitempty"` // Rotten Tomatoes, "93%"
+	Detailed   bool     `json:"-"`            // ratings and plot were looked up
+
+	AddedAt  int64  `json:"added_at,omitempty"` // when its run was made
+	Provider string `json:"provider,omitempty"` // which service suggested it
+}
+
+// RecWhy is one of the viewer's own titles a recommendation is based on.
+type RecWhy struct {
+	Title string `json:"t"`
+	IMDB  string `json:"i,omitempty"`
+}
+
+// Rating is the score to sort by: IMDb's when known, else TMDB's.
+func (c Rec) Rating() float64 {
+	if c.IMDBRating > 0 {
+		return c.IMDBRating
+	}
+	return c.TMDBRating
+}
+
+func whyJSON(v []RecWhy) any {
+	if len(v) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+type execer interface {
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+func insertRec(ctx context.Context, tx execer, runID int64, c *Rec) error {
+	var at any
+	if c.Detailed {
+		at = time.Now().Unix()
+	}
+	return tx.QueryRowContext(ctx, `INSERT INTO recs(run_id,kind,title,year,reason,imdb,tmdb,tvdb,in_plex,seen,providers,
+		overview,because,tmdb_rating,tmdb_votes,imdb_rating,imdb_votes,rt,detail_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+		runID, c.Kind, c.Title, ni(c.Year), ns(c.Reason), ns(c.IMDB), ni(c.TMDB), ni(c.TVDB), c.InPlex, c.Seen, jsonList(c.Providers),
+		ns(c.Overview), whyJSON(c.Because), nf(c.TMDBRating), ni(c.TMDBVotes), nf(c.IMDBRating), ni(c.IMDBVotes), ns(c.RT), at).Scan(&c.ID)
+}
+
+// AddRecs appends more recommendations to a run that's already saved.
+func (s *Store) AddRecs(ctx context.Context, runID int64, recs []Rec) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i := range recs {
+		if err := insertRec(ctx, tx, runID, &recs[i]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SaveRecRun(ctx context.Context, r *RecRun) error {
@@ -170,9 +236,7 @@ func (s *Store) SaveRecRun(ctx context.Context, r *RecRun) error {
 		return err
 	}
 	for i := range r.Recs {
-		c := &r.Recs[i]
-		if err := tx.QueryRowContext(ctx, `INSERT INTO recs(run_id,kind,title,year,reason,imdb,tmdb,tvdb,in_plex,seen,providers) VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
-			r.ID, c.Kind, c.Title, ni(c.Year), ns(c.Reason), ns(c.IMDB), ni(c.TMDB), ni(c.TVDB), c.InPlex, c.Seen, jsonList(c.Providers)).Scan(&c.ID); err != nil {
+		if err := insertRec(ctx, tx, r.ID, &r.Recs[i]); err != nil {
 			return err
 		}
 	}
@@ -196,7 +260,7 @@ func (s *Store) RecRuns(ctx context.Context, limit int) ([]*RecRun, error) {
 	}
 	rows.Close()
 	for _, r := range out {
-		if r.Recs, err = s.recs(ctx, `WHERE run_id=? ORDER BY id`, r.ID); err != nil {
+		if r.Recs, err = s.recs(ctx, `WHERE c.run_id=? ORDER BY c.id`, r.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -204,7 +268,7 @@ func (s *Store) RecRuns(ctx context.Context, limit int) ([]*RecRun, error) {
 }
 
 func (s *Store) GetRec(ctx context.Context, id int64) (*Rec, error) {
-	rs, err := s.recs(ctx, `WHERE id=?`, id)
+	rs, err := s.recs(ctx, `WHERE c.id=?`, id)
 	if err != nil || len(rs) == 0 {
 		return nil, err
 	}
@@ -212,8 +276,11 @@ func (s *Store) GetRec(ctx context.Context, id int64) (*Rec, error) {
 }
 
 func (s *Store) recs(ctx context.Context, where string, args ...any) ([]Rec, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, run_id, kind, title, COALESCE(year,0), COALESCE(reason,''), COALESCE(imdb,''),
-		COALESCE(tmdb,0), COALESCE(tvdb,0), in_plex, seen, COALESCE(added_to,''), COALESCE(providers,'') FROM recs `+where, args...)
+	rows, err := s.DB.QueryContext(ctx, `SELECT c.id, c.run_id, c.kind, c.title, COALESCE(c.year,0), COALESCE(c.reason,''), COALESCE(c.imdb,''),
+		COALESCE(c.tmdb,0), COALESCE(c.tvdb,0), c.in_plex, c.seen, COALESCE(c.added_to,''), COALESCE(c.providers,''),
+		COALESCE(c.overview,''), COALESCE(c.because,''), COALESCE(c.tmdb_rating,0), COALESCE(c.tmdb_votes,0),
+		COALESCE(c.imdb_rating,0), COALESCE(c.imdb_votes,0), COALESCE(c.rt,''), c.detail_at IS NOT NULL, r.created_at, r.provider
+		FROM recs c JOIN rec_runs r ON r.id=c.run_id `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -221,14 +288,63 @@ func (s *Store) recs(ctx context.Context, where string, args ...any) ([]Rec, err
 	var out []Rec
 	for rows.Next() {
 		var c Rec
-		var prov string
-		if err := rows.Scan(&c.ID, &c.RunID, &c.Kind, &c.Title, &c.Year, &c.Reason, &c.IMDB, &c.TMDB, &c.TVDB, &c.InPlex, &c.Seen, &c.AddedTo, &prov); err != nil {
+		var prov, why string
+		if err := rows.Scan(&c.ID, &c.RunID, &c.Kind, &c.Title, &c.Year, &c.Reason, &c.IMDB, &c.TMDB, &c.TVDB, &c.InPlex, &c.Seen, &c.AddedTo, &prov,
+			&c.Overview, &why, &c.TMDBRating, &c.TMDBVotes, &c.IMDBRating, &c.IMDBVotes, &c.RT, &c.Detailed, &c.AddedAt, &c.Provider); err != nil {
 			return nil, err
 		}
 		c.Providers = parseList(prov)
+		if why != "" {
+			_ = json.Unmarshal([]byte(why), &c.Because)
+		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// RecList is a person's one running list: every recommendation made for
+// them, newest first, each title once.
+func (s *Store) RecList(ctx context.Context, user string) ([]Rec, error) {
+	all, err := s.recs(ctx, `WHERE r.user=? ORDER BY c.id DESC`, user)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(all))
+	out := all[:0]
+	for _, c := range all {
+		k := RecKey(c.Kind, c.Title)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// RecsMissingDetails returns recommendations whose plot and ratings were
+// never looked up (made before those existed, or while TMDB was down).
+func (s *Store) RecsMissingDetails(ctx context.Context, limit int) ([]Rec, error) {
+	return s.recs(ctx, `WHERE c.detail_at IS NULL ORDER BY c.id DESC LIMIT ?`, limit)
+}
+
+// SetRecDetails saves a recommendation's ids, plot and ratings.
+func (s *Store) SetRecDetails(ctx context.Context, c *Rec) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE recs SET imdb=?, tmdb=?, tvdb=?, overview=?, tmdb_rating=?, tmdb_votes=?,
+		imdb_rating=?, imdb_votes=?, rt=?, detail_at=? WHERE id=?`,
+		ns(c.IMDB), ni(c.TMDB), ni(c.TVDB), ns(c.Overview), nf(c.TMDBRating), ni(c.TMDBVotes),
+		nf(c.IMDBRating), ni(c.IMDBVotes), ns(c.RT), time.Now().Unix(), c.ID)
+	return err
+}
+
+// TitleIMDB finds the IMDb id of a title the viewer has played, if known.
+func (s *Store) TitleIMDB(ctx context.Context, title string) string {
+	var id string
+	_ = s.DB.QueryRowContext(ctx, `SELECT v FROM (
+		SELECT imdb v FROM media WHERE kind='movie' AND title=?1 COLLATE NOCASE AND COALESCE(imdb,'')<>''
+		UNION ALL
+		SELECT show_imdb FROM media WHERE kind='episode' AND show_title=?1 COLLATE NOCASE AND COALESCE(show_imdb,'')<>'') LIMIT 1`, title).Scan(&id)
+	return id
 }
 
 func (s *Store) MarkRecAdded(ctx context.Context, id int64, instance string) error {

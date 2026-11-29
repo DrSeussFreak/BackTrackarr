@@ -52,7 +52,7 @@ func (e *Engine) AIProviders() []string {
 
 var aiHTTP = &http.Client{Timeout: 3 * time.Minute}
 
-const recSystem = `You are a film and TV recommendation engine. You receive a viewer's taste profile and reply with JSON only: an array of objects with keys "kind" ("movie" or "show"), "title", "year" (first release year, integer), "imdb_id" (if you know it, else ""), "tmdb_id" (integer or 0), "tvdb_id" (integer or 0, shows only), and "reason" (one sentence tying it to the viewer's taste). Recommend only real, released titles the viewer has not already watched. No prose outside the JSON.`
+const recSystem = `You are a film and TV recommendation engine. You receive a viewer's taste profile and reply with JSON only: an array of objects with keys "kind" ("movie" or "show"), "title", "year" (first release year, integer), "imdb_id" (if you know it, else ""), "tmdb_id" (integer or 0), "tvdb_id" (integer or 0, shows only), "because" (an array of one to three titles copied exactly from the viewer's profile that led you to this pick), and "reason" (one specific sentence saying what this title shares with those: tone, subject, maker or cast; no generic praise). Recommend only real, released titles the viewer has not already watched. No prose outside the JSON.`
 
 func fmtRated(rs []store.Rated, withRating bool) string {
 	var b strings.Builder
@@ -76,7 +76,7 @@ func fmtRated(rs []store.Rated, withRating bool) string {
 
 func (e *Engine) buildPrompt(ctx context.Context, req RecRequest, sel recSelection) (string, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Recommend %d titles", req.Count)
+	b.WriteString("Recommend " + recCountMark + " titles")
 	switch req.Kind {
 	case "movie":
 		b.WriteString(" (movies only)")
@@ -187,6 +187,8 @@ type aiRec struct {
 	TMDB   any    `json:"tmdb_id"`
 	TVDB   any    `json:"tvdb_id"`
 	Reason string `json:"reason"`
+	// Because: the viewer's own titles that led to the pick.
+	Because []any `json:"because"`
 }
 
 func anyInt(v any) int {
@@ -228,12 +230,38 @@ func parseRecs(text string) ([]aiRec, error) {
 	return list, nil
 }
 
-// Recommend runs one request per provider and saves each run. One provider
-// failing never hides the other's results.
+// recCountMark stands in the prompt for how many titles one request asks for.
+const recCountMark = "{{N}}"
+
+const (
+	// RecMax is the most titles one request may add to a person's list.
+	RecMax = 500
+	// recBatch is the most titles asked for in a single call to a service.
+	recBatch = 40
+	// recRefreshAdd caps what an automatic refresh adds.
+	recRefreshAdd = 25
+)
+
+// RecRequestsFor estimates how many calls to a service a target needs. About
+// half of what a service suggests is usually already seen, owned or listed.
+func RecRequestsFor(count int) int {
+	if count <= 0 {
+		return 0
+	}
+	return (count*2 + recBatch - 1) / recBatch
+}
+
+// recRounds is the most follow-up calls one request may make.
+func recRounds(count int) int { return 2 + count/8 }
+
+// Recommend adds titles to a person's running list, asking each service as
+// many times as it takes: every call is told what's already listed, and each
+// round is saved as it arrives. One provider failing never hides the other.
 func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(string)) error {
-	if req.Count <= 0 || req.Count > 50 {
+	if req.Count <= 0 {
 		req.Count = 20
 	}
+	req.Count = min(req.Count, RecMax)
 	providers, err := e.recProviders(req)
 	if err != nil {
 		return err
@@ -243,9 +271,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	}
 	e.saveLastRecRequest(ctx, req)
 	sel := e.resolveRecSources(ctx, req)
-	ask := req
-	ask.Count = req.Count + req.Count/2 // ask for extra; some get filtered as already seen
-	prompt, err := e.buildPrompt(ctx, ask, sel)
+	base, err := e.buildPrompt(ctx, req, sel)
 	if err != nil {
 		return err
 	}
@@ -261,8 +287,30 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	if err != nil {
 		return err
 	}
+	// What's already on the list is never added twice, and the service is told.
+	listed, err := e.st.RecList(ctx, req.User)
+	if err != nil {
+		return err
+	}
+	f := recFilter{seen: skip, ignored: ignored, have: have, taken: map[string]bool{}, why: map[string]string{}}
+	var onList []string
+	for _, c := range listed {
+		k := store.RecKey(c.Kind, c.Title)
+		f.taken[k] = true
+		if !ignored[k] && len(onList) < 400 {
+			onList = append(onList, c.Title)
+		}
+	}
+	if len(onList) > 0 {
+		base += "\nAlready on the viewer's recommendation list; don't repeat these:\n- " + strings.Join(onList, "\n- ") + "\n"
+	}
+	promptFor := func(n int) string {
+		return strings.Replace(base, recCountMark, strconv.Itoa(n), 1)
+	}
+	askFor := func(left int) int { return min(recBatch, max(left+left/2, 5)) } // extra: some get filtered out
 	run := func(p string) string {
 		report("asking " + p + "…")
+		prompt := promptFor(askFor(req.Count))
 		run := &store.RecRun{User: req.User, Provider: p, Prompt: prompt}
 		choice := req.ClaudeModel
 		if p == "gemini" {
@@ -298,47 +346,71 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 			}
 			attempts = append(attempts, model+": "+err.Error())
 		}
-		problem := ""
-		if err == nil {
-			// Most suggestions can turn out to be things the viewer already has.
-			// Ask again, naming what was turned down, until the list is full.
-			f := recFilter{seen: skip, ignored: ignored, have: have, taken: map[string]bool{}}
-			run.Recs = e.filterRecs(ctx, recs, f, req)
-			offered := recs
-			for round := 0; round < recTopUpRounds && len(run.Recs) < req.Count && len(recs) > 0; round++ {
-				report(fmt.Sprintf("%s: %d of %d are new to you, asking for more…", p, len(run.Recs), req.Count))
-				var b strings.Builder
-				b.WriteString(prompt + "\n\nYou already suggested these. The viewer has seen or owns most of them, so suggest different titles, and look further from the obvious picks:\n")
-				for _, r := range offered {
-					fmt.Fprintf(&b, "- %s\n", r.Title)
-				}
-				more, merr := e.askProvider(ctx, p, run.Model, b.String())
-				if merr != nil {
-					break // keep what we have
-				}
-				if recs, merr = parseRecs(more); merr != nil {
-					break
-				}
-				offered = append(offered, recs...)
-				left := req
-				left.Count = req.Count - len(run.Recs)
-				run.Recs = append(run.Recs, e.filterRecs(ctx, recs, f, left)...)
-			}
-		} else {
+		run.ErrorDetail = strings.Join(attempts, "\n\n") // also kept when a later model worked
+		if err != nil {
 			run.Error = friendlyAIError(p, err)
 			if errors.Is(err, errUnreadableReply) {
-				attempts = append(attempts, "Start of the reply:\n"+truncate(run.Response, 600))
+				run.ErrorDetail += "\n\nStart of the reply:\n" + truncate(run.Response, 600)
+				run.ErrorDetail = strings.TrimSpace(run.ErrorDetail)
 			}
-			problem = run.Error
+			if serr := e.st.SaveRecRun(ctx, run); serr != nil {
+				return serr.Error()
+			}
+			return run.Error
 		}
-		run.ErrorDetail = strings.Join(attempts, "\n\n") // also kept when a later model worked
+		run.Recs = e.filterRecs(ctx, recs, f, req)
 		if serr := e.st.SaveRecRun(ctx, run); serr != nil {
 			return serr.Error()
 		}
-		if err == nil {
-			report(fmt.Sprintf("%s (%s): %d recommendations", p, run.Model, len(run.Recs)))
+		// Most suggestions can turn out to be things the viewer already has, and
+		// one call only returns so many. Keep asking, naming what's been
+		// offered, until the list has grown by what was asked for.
+		got := len(run.Recs)
+		offered := recs
+		empty := 0
+		for round := 0; round < recRounds(req.Count) && got < req.Count && len(recs) > 0 && empty < 2 && ctx.Err() == nil; round++ {
+			report(fmt.Sprintf("%s: %d of %d found so far, asking for more…", p, got, req.Count))
+			var b strings.Builder
+			b.WriteString(promptFor(askFor(req.Count-got)) + "\n\nYou already suggested these. The viewer has seen or owns most of them, so suggest different titles, and look further from the obvious picks:\n")
+			for _, r := range offered {
+				fmt.Fprintf(&b, "- %s\n", r.Title)
+			}
+			more, merr := e.askProvider(ctx, p, run.Model, b.String())
+			if merr != nil && strings.Contains(merr.Error(), "429") && recRatePause > 0 {
+				// A free plan allows only a few calls a minute: wait once, then go on.
+				report(fmt.Sprintf("%s: %d of %d found so far, waiting a moment for the service's rate limit…", p, got, req.Count))
+				select {
+				case <-ctx.Done():
+				case <-time.After(recRatePause):
+					more, merr = e.askProvider(ctx, p, run.Model, b.String())
+				}
+			}
+			if merr == nil {
+				recs, merr = parseRecs(more)
+			}
+			if merr != nil {
+				// Keep what was found, and say why it stopped short.
+				note := fmt.Sprintf("Stopped at %d of %d. %s", got, req.Count, friendlyAIError(p, merr))
+				_ = e.st.SetRecRunError(ctx, run.ID, "", strings.TrimSpace(run.ErrorDetail+"\n\n"+note+"\n"+merr.Error()))
+				report(p + ": " + note)
+				break
+			}
+			offered = append(offered, recs...)
+			left := req
+			left.Count = req.Count - got
+			add := e.filterRecs(ctx, recs, f, left)
+			if len(add) == 0 {
+				empty++
+				continue
+			}
+			empty = 0
+			if serr := e.st.AddRecs(ctx, run.ID, add); serr != nil {
+				return serr.Error()
+			}
+			got += len(add)
 		}
-		return problem
+		report(fmt.Sprintf("%s (%s): %d new recommendations", p, run.Model, got))
+		return ""
 	}
 	var errs []string
 	for _, p := range providers {
@@ -491,8 +563,12 @@ const recTopUpRounds = 2
 
 type recFilter struct {
 	seen, ignored, have map[string]bool
-	taken               map[string]bool // already kept in this run, across rounds
+	taken               map[string]bool   // already listed, or kept earlier in this request
+	why                 map[string]string // the viewer's titles, to their IMDb ids
 }
+
+// recRatePause is how long to wait when a service says to slow down mid-list.
+var recRatePause = 40 * time.Second
 
 func (e *Engine) filterRecs(ctx context.Context, in []aiRec, f recFilter, req RecRequest) []store.Rec {
 	var out []store.Rec
@@ -521,19 +597,8 @@ func (e *Engine) filterRecs(ctx context.Context, in []aiRec, f recFilter, req Re
 		if !strings.HasPrefix(rec.IMDB, "tt") {
 			rec.IMDB = ""
 		}
-		if e.cfg.TMDBKey != "" {
-			id := rec.TMDB
-			if id == 0 {
-				if h, err := e.lookup(ctx, kind, rec.Title, rec.Year); err == nil && h != nil {
-					id = h.IDs.TMDB
-					rec.TMDB = id
-					if rec.IMDB == "" {
-						rec.IMDB = h.IDs.IMDB
-					}
-				}
-			}
-			rec.Providers, _ = e.WatchProviders(ctx, kind, id)
-		}
+		rec.Because = e.recWhy(ctx, r.Because, f.why)
+		e.fillRecDetails(ctx, &rec)
 		if req.OnlyMine && len(e.cfg.MyServices) > 0 && !rec.InPlex {
 			mine := false
 			for _, p := range rec.Providers {
@@ -593,8 +658,9 @@ var recSchema = map[string]any{
 					"tmdb_id": map[string]any{"type": "integer"},
 					"tvdb_id": map[string]any{"type": "integer"},
 					"reason":  map[string]any{"type": "string"},
+					"because": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				},
-				"required":             []string{"kind", "title", "year", "imdb_id", "tmdb_id", "tvdb_id", "reason"},
+				"required":             []string{"kind", "title", "year", "imdb_id", "tmdb_id", "tvdb_id", "reason", "because"},
 				"additionalProperties": false,
 			},
 		},

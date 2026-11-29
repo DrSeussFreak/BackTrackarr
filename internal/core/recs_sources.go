@@ -192,6 +192,7 @@ func (e *Engine) RefreshRecs(user string) bool {
 	if !ok {
 		return false
 	}
+	req.Count = min(max(req.Count, 5), recRefreshAdd) // a long list is built on request, not every day
 	return e.Jobs.Start(e.ctx, "recommendations", func(ctx context.Context, report func(string)) error {
 		return e.Recommend(ctx, req, report)
 	})
@@ -200,6 +201,10 @@ func (e *Engine) RefreshRecs(user string) bool {
 // RunRecRefresh keeps recommendations current: once every REC_REFRESH_HOURS
 // for each person who has asked for them before.
 func (e *Engine) RunRecRefresh(ctx context.Context) {
+	// Recommendations made before plots and ratings were shown get them now.
+	if n := e.FillMissingRecDetails(ctx); n > 0 {
+		e.log.Info("added plots and ratings to earlier recommendations", "count", n)
+	}
 	every := e.cfg.RecRefresh
 	if every <= 0 {
 		return
@@ -233,3 +238,11 @@ func (e *Engine) RunRecRefresh(ctx context.Context) {
 
 // RecRefreshEvery is how often recommendations refresh (0 = off).
 func (e *Engine) RecRefreshEvery() time.Duration { return e.cfg.RecRefresh }
+
+// LastRecCount is how many titles a person last asked for (20 at first).
+func (e *Engine) LastRecCount(ctx context.Context, user string) int {
+	if req, ok := e.lastRecRequest(ctx, user); ok && req.Count > 0 {
+		return min(req.Count, RecMax)
+	}
+	return 20
+}

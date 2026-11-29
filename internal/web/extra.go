@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,11 @@ func (s *Server) routesExtra(admin *http.ServeMux) {
 }
 
 func (s *Server) flash(w http.ResponseWriter, r *http.Request, to, msg string) {
-	http.SetCookie(w, &http.Cookie{Name: "flash", Value: strings.ReplaceAll(msg, ";", ","), Path: "/", MaxAge: 30, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	// Encoded, so quotes and accented titles survive the cookie.
+	if len(msg) > 900 {
+		msg = msg[:900] + "…"
+	}
+	http.SetCookie(w, &http.Cookie{Name: "flash", Value: "e:" + url.QueryEscape(msg), Path: "/", MaxAge: 30, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	back(w, r, to)
 }
 
@@ -42,6 +47,11 @@ func takeFlash(w http.ResponseWriter, r *http.Request) string {
 		return ""
 	}
 	http.SetCookie(w, &http.Cookie{Name: "flash", Path: "/", MaxAge: -1})
+	if v, ok := strings.CutPrefix(c.Value, "e:"); ok {
+		if msg, err := url.QueryUnescape(v); err == nil {
+			return msg
+		}
+	}
 	return c.Value
 }
 

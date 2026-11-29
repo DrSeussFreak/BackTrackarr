@@ -77,6 +77,13 @@ span.tag { white-space: nowrap; display: inline-block; }
 .rec-models label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; white-space: nowrap; }
 .rec-models select { min-width: 0; flex: 1 1 auto; max-width: 100%; text-overflow: ellipsis; }
 .rec-actions form.inline { display: inline-block; margin: 0 0 4px 4px; }
+.rec-pick { width: 1%; padding-right: 0; }
+.rec-ratings { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0 0; }
+.rec-plot { margin: 6px 0 0; max-width: 70ch; }
+.rec-why { margin: 6px 0 0; max-width: 70ch; }
+.rec-view, .rec-bulk { gap: 8px 16px; }
+.rec-bulk { border-top: 1px solid var(--line); padding-top: 12px; }
+.pager .muted { margin-right: 10px; }
 @media (max-width: 700px) {
   table.recs, table.recs tbody, table.recs tr, table.recs td { display: block; width: auto; }
   table.recs td { border-bottom: 0; padding-bottom: 2px; }
@@ -84,6 +91,9 @@ span.tag { white-space: nowrap; display: inline-block; }
   table.recs tr:last-child { border-bottom: 0; }
   table.recs td.rec-actions { white-space: normal; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-top: 4px; }
   table.recs td.rec-actions form.inline { margin: 0; }
+  table.recs td.rec-pick { float: left; padding: 8px 8px 0 0; }
+  .rec-view label, .rec-bulk label { flex: 1 1 100%; }
+  .rec-view select, .rec-bulk select { flex: 1 1 auto; min-width: 0; }
 }
 .rec-sources > summary { cursor: pointer; font-size: 14px; }
 .rec-sources fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0 0; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 4px 18px; }

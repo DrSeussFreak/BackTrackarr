@@ -187,28 +187,74 @@ func (s *Store) RecRunUser(ctx context.Context, runID int64) (string, error) {
 	return u, err
 }
 
-// VisibleRecCount counts a person's recommendations that aren't ignored, from
-// the newest successful run of each provider.
+// VisibleRecCount counts the titles on a person's list that aren't set aside.
 func (s *Store) VisibleRecCount(ctx context.Context, user string) (int, error) {
 	ignored, err := s.IgnoredSet(ctx, user)
 	if err != nil {
 		return 0, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT c.kind, c.title FROM recs c WHERE c.run_id IN (
-		SELECT MAX(id) FROM rec_runs WHERE user=? AND COALESCE(error,'')='' GROUP BY provider)`, user)
+	list, err := s.RecList(ctx, user)
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
-	seen := map[string]bool{}
-	for rows.Next() {
-		var kind, title string
-		if err := rows.Scan(&kind, &title); err != nil {
-			return 0, err
-		}
-		if k := RecKey(kind, title); !ignored[k] {
-			seen[k] = true
+	n := 0
+	for _, c := range list {
+		if !ignored[RecKey(c.Kind, c.Title)] {
+			n++
 		}
 	}
-	return len(seen), rows.Err()
+	return n, nil
+}
+
+// SeenSetNow is SeenSet, kept until plays change: the Recommendations page
+// asks on every load, and the full answer reads every play.
+func (s *Store) SeenSetNow(ctx context.Context, user string) (map[string]bool, error) {
+	gen := s.gen.Load()
+	s.famMu.Lock()
+	if c, ok := s.seenSets[user]; ok && c.gen == gen {
+		s.famMu.Unlock()
+		return c.set, nil
+	}
+	s.famMu.Unlock()
+	set, err := s.SeenSet(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	s.famMu.Lock()
+	if s.seenSets == nil {
+		s.seenSets = map[string]cachedSeen{}
+	}
+	s.seenSets[user] = cachedSeen{gen, set}
+	s.famMu.Unlock()
+	return set, nil
+}
+
+type cachedSeen struct {
+	gen int64
+	set map[string]bool
+}
+
+// RecentRecRuns returns a person's latest runs, without their titles.
+func (s *Store) RecentRecRuns(ctx context.Context, user string, limit int) ([]*RecRun, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.id, r.created_at, r.user, r.provider, r.model, COALESCE(r.error,''), COALESCE(r.error_detail,''),
+		(SELECT COUNT(*) FROM recs c WHERE c.run_id=r.id) FROM rec_runs r WHERE r.user=? ORDER BY r.id DESC LIMIT ?`, user, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*RecRun
+	for rows.Next() {
+		r := &RecRun{}
+		if err := rows.Scan(&r.ID, &r.CreatedAt, &r.User, &r.Provider, &r.Model, &r.Error, &r.ErrorDetail, &r.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SetRecRunError notes why a run stopped early; its titles are kept.
+func (s *Store) SetRecRunError(ctx context.Context, id int64, msg, detail string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE rec_runs SET error=?, error_detail=? WHERE id=?`, ns(msg), ns(detail), id)
+	return err
 }

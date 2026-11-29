@@ -272,7 +272,15 @@ CREATE TABLE IF NOT EXISTS recs (
   in_plex     INTEGER NOT NULL DEFAULT 0,
   seen        INTEGER NOT NULL DEFAULT 0,
   added_to    TEXT,
-  providers   TEXT
+  providers   TEXT,
+  overview    TEXT,
+  because     TEXT,
+  tmdb_rating REAL,
+  tmdb_votes  INTEGER,
+  imdb_rating REAL,
+  imdb_votes  INTEGER,
+  rt          TEXT,
+  detail_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS recs_run ON recs(run_id)
 ;
