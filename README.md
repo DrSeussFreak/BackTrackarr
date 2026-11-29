@@ -235,6 +235,18 @@ Plex's `lastViewedAt` and records the play at that moment, the time of the
 press. Every play is its own row, so rewatches are always kept. The
 dashboard shows your most rewatched titles.
 
+**Ratings: Plex is the source of truth.** A movie or episode rating in Plex is
+copied here, and on to your connected services, whenever it differs. That
+happens right away when Plex sends a rating, and once a day as a catch-up
+(**Sync**, *Ratings*). The daily run starts after you press **Sync ratings
+now** once, because the first run can change many ratings. Each rating records where it came from.
+
+For titles you rated elsewhere that Plex has no rating for, **Fill missing
+Plex ratings** on the Sync page shows the list, then adds them to Plex when
+you confirm. It only changes the server owner's own Plex account, and never
+replaces a rating Plex already has. Whole-show and season ratings aren't
+included. This doesn't need `PLEX_ALLOW_WRITES`.
+
 **Title pages.** Every title in History is a link. A show opens its seasons,
 a season its episodes, and an episode or movie its own page with each time it
 was watched and its rating.

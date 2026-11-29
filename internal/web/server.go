@@ -118,6 +118,7 @@ var funcs = template.FuncMap{
 		return num(int64(n)) + " votes"
 	},
 	"titlelinks": titleLinks,
+	"ratedfrom":  ratedFrom,
 	"showurl":    showURL,
 	"imdbfind":   func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
 }
@@ -147,7 +148,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "ratingsfill"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -200,6 +201,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesAutoDelete(admin)
 	s.routesHealth(admin)
 	s.routesTitles(admin)
+	s.routesRatings(admin)
 	root.Handle("/", s.guard(admin))
 	return root
 }
@@ -406,7 +408,8 @@ func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "sync", M{"Title": "Sync", "Nav": "sync", "Sinks": rows, "Missing": missing, "Users": users,
 		"DefaultUser": s.defaultUser(users), "Jobs": jobs, "HasPlex": s.eng.HasPlex(),
 		"WebhookURL": base + "/webhook/plex/" + s.cfg.WebhookToken,
-		"Refresh":    pending || s.eng.Jobs.AnyRunning(), "Cfg": s.cfg})
+		"RatingSync": s.eng.LastRatingSync(ctx), "Flash": takeFlash(w, r),
+		"Refresh": pending || s.eng.Jobs.AnyRunning(), "Cfg": s.cfg})
 }
 
 func (s *Server) defaultUser(users []store.NameCount) string {

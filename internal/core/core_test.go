@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -60,6 +61,11 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tok := r.Header.Get("X-Plex-Token")
 	if r.Method != http.MethodGet {
 		f.writes = append(f.writes, r.Method+" "+p+"?"+r.URL.RawQuery+" "+tok)
+		if p == "/:/rate" {
+			if it, ok := f.items[r.URL.Query().Get("key")]; ok {
+				it["userRating"], _ = strconv.ParseFloat(r.URL.Query().Get("rating"), 64)
+			}
+		}
 		if p == "/playlists" && r.Method == http.MethodPost {
 			json.NewEncoder(w).Encode(mc(map[string]any{"Metadata": []any{map[string]any{"ratingKey": "900"}}}))
 		}

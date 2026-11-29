@@ -51,7 +51,7 @@ func (e *Engine) ImportEverything(ctx context.Context, report func(string)) erro
 		step("Trakt ratings", func(r func(string)) (string, error) {
 			n := 0
 			err := t.ImportRatings(ctx, func(m model.Media, rating float64, at time.Time) error {
-				saved, err := e.saveRating(ctx, m, user, rating, at)
+				saved, err := e.saveRating(ctx, m, user, rating, at, "trakt-import")
 				if saved {
 					n++
 				}
@@ -78,7 +78,7 @@ func (e *Engine) ImportEverything(ctx context.Context, report func(string)) erro
 		step("Simkl ratings", func(r func(string)) (string, error) {
 			n := 0
 			err := s.ImportRatings(ctx, func(m model.Media, rating float64, at time.Time) error {
-				saved, err := e.saveRating(ctx, m, user, rating, at)
+				saved, err := e.saveRating(ctx, m, user, rating, at, "simkl-import")
 				if saved {
 					n++
 				}
@@ -100,7 +100,7 @@ func (e *Engine) ImportEverything(ctx context.Context, report func(string)) erro
 	return nil
 }
 
-func (e *Engine) saveRating(ctx context.Context, m model.Media, user string, rating float64, at time.Time) (bool, error) {
+func (e *Engine) saveRating(ctx context.Context, m model.Media, user string, rating float64, at time.Time, source string) (bool, error) {
 	if err := retryBusy(ctx, func() error { return e.st.UpsertMedia(ctx, &m) }); err != nil {
 		return false, err
 	}
@@ -108,7 +108,7 @@ func (e *Engine) saveRating(ctx context.Context, m model.Media, user string, rat
 	if !at.IsZero() {
 		ts = at.Unix()
 	}
-	err := retryBusy(ctx, func() error { return e.st.SetRatingKeepNewest(ctx, m.ID, user, min(rating, 10), ts) })
+	err := retryBusy(ctx, func() error { return e.st.SetRatingKeepNewestFrom(ctx, m.ID, user, min(rating, 10), ts, source) })
 	return err == nil, err
 }
 
@@ -216,7 +216,7 @@ func (e *Engine) importPlexRatings(ctx context.Context, report func(string)) (st
 func savePlexRatings(ctx context.Context, st *store.Store, batch []plexRating) error {
 	for _, r := range batch {
 		if r.id != 0 {
-			if err := st.SetRatingKeepNewest(ctx, r.id, r.user, r.rating, r.at); err != nil {
+			if err := st.SetRatingKeepNewestFrom(ctx, r.id, r.user, r.rating, r.at, "plex-import"); err != nil {
 				return err
 			}
 			continue

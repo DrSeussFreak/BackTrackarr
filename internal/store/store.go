@@ -612,31 +612,73 @@ func (s *Store) nameCounts(ctx context.Context, q string, args ...any) ([]NameCo
 // ---------- ratings ----------
 
 func (s *Store) SetRating(ctx context.Context, mediaID int64, user string, rating float64, at time.Time) error {
+	return s.SetRatingFrom(ctx, mediaID, user, rating, at, "")
+}
+
+// SetRatingFrom stores a rating and where it came from. 0 removes it.
+func (s *Store) SetRatingFrom(ctx context.Context, mediaID int64, user string, rating float64, at time.Time, source string) error {
 	if rating <= 0 {
 		_, err := s.q(ctx).ExecContext(ctx, `DELETE FROM ratings WHERE media_id=? AND user=?`, mediaID, user)
 		return err
 	}
-	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO ratings(media_id,user,rating,rated_at) VALUES(?,?,?,?)
-		ON CONFLICT(media_id,user) DO UPDATE SET rating=excluded.rating, rated_at=excluded.rated_at`,
-		mediaID, user, rating, at.Unix())
+	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO ratings(media_id,user,rating,rated_at,source) VALUES(?,?,?,?,?)
+		ON CONFLICT(media_id,user) DO UPDATE SET rating=excluded.rating, rated_at=excluded.rated_at, source=excluded.source`,
+		mediaID, user, rating, at.Unix(), ns(source))
 	return err
 }
 
 // SetRatingKeepNewest stores an imported rating without replacing a newer
 // one. With no date (at 0) it only fills in a title that has no rating yet.
 func (s *Store) SetRatingKeepNewest(ctx context.Context, mediaID int64, user string, rating float64, at int64) error {
+	return s.SetRatingKeepNewestFrom(ctx, mediaID, user, rating, at, "")
+}
+
+func (s *Store) SetRatingKeepNewestFrom(ctx context.Context, mediaID int64, user string, rating float64, at int64, source string) error {
 	if rating <= 0 {
 		return nil
 	}
 	if at == 0 {
-		_, err := s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO ratings(media_id,user,rating,rated_at) VALUES(?,?,?,?)`,
-			mediaID, user, rating, time.Now().Unix())
+		_, err := s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO ratings(media_id,user,rating,rated_at,source) VALUES(?,?,?,?,?)`,
+			mediaID, user, rating, time.Now().Unix(), ns(source))
 		return err
 	}
-	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO ratings(media_id,user,rating,rated_at) VALUES(?,?,?,?)
-		ON CONFLICT(media_id,user) DO UPDATE SET rating=excluded.rating, rated_at=excluded.rated_at
-		WHERE excluded.rated_at >= ratings.rated_at`, mediaID, user, rating, at)
+	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO ratings(media_id,user,rating,rated_at,source) VALUES(?,?,?,?,?)
+		ON CONFLICT(media_id,user) DO UPDATE SET rating=excluded.rating, rated_at=excluded.rated_at, source=excluded.source
+		WHERE excluded.rated_at >= ratings.rated_at`, mediaID, user, rating, at, ns(source))
 	return err
+}
+
+// Rating returns one person's rating of an item, 0 when there is none.
+func (s *Store) Rating(ctx context.Context, mediaID int64, user string) float64 {
+	var r float64
+	_ = s.q(ctx).QueryRowContext(ctx, `SELECT rating FROM ratings WHERE media_id=? AND user=?`, mediaID, user).Scan(&r)
+	return r
+}
+
+// OwnRating is one of a person's ratings with what is needed to find the
+// same item in Plex.
+type OwnRating struct {
+	Media  model.Media
+	Rating float64
+}
+
+// RatingsOf returns a person's movie and episode ratings.
+func (s *Store) RatingsOf(ctx context.Context, user string) ([]OwnRating, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.rating, `+mediaCols+` FROM ratings r JOIN media m ON m.id=r.media_id
+		WHERE r.user=? AND m.kind IN ('movie','episode') ORDER BY r.rated_at DESC`, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OwnRating
+	for rows.Next() {
+		var o OwnRating
+		if err := rows.Scan(append([]any{&o.Rating}, mediaDest(&o.Media)...)...); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 // ---------- playback sessions ----------

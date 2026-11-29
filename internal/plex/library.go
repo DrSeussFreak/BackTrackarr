@@ -557,3 +557,19 @@ func (c *Client) MarkWatched(ctx context.Context, ratingKey string) error {
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	return nil
 }
+
+// FillRating sets this client's user's rating (0-10) on an item that has
+// none. Like MarkWatched it doesn't need AllowWrites: it runs only after a
+// person confirms Fill missing Plex ratings, only on the owner's own account,
+// and only for an item Plex shows as unrated. A rating Plex already has is
+// never replaced.
+func (c *Client) FillRating(ctx context.Context, ratingKey string, rating float64) error {
+	resp, err := c.request(ctx, http.MethodPut, "/:/rate", url.Values{"key": {ratingKey},
+		"identifier": {"com.plexapp.plugins.library"}, "rating": {strconv.FormatFloat(rating, 'f', -1, 64)}})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	return nil
+}

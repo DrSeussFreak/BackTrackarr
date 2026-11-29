@@ -16,7 +16,7 @@
 <section class="panel">
   <div class="cards">
     <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>
-    {{range .Ratings}}<div class="card"><div class="k">{{.User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}</span></div></div>{{end}}
+    {{range .Ratings}}<div class="card"><div class="k">{{.User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}</span></div></div>{{end}}
     {{if .Media.IDs.IMDB}}<div class="card"><div class="k">More about it</div><div class="v small"><a href="https://www.imdb.com/title/{{.Media.IDs.IMDB}}/" target="_blank" rel="noopener noreferrer">IMDb ↗</a></div></div>{{end}}
   </div>
   {{if not .Ratings}}<p class="muted small">No rating yet.</p>{{end}}

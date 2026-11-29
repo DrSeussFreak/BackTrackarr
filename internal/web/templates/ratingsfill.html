@@ -1,0 +1,20 @@
+{{define "content"}}
+<div class="head"><h1>Fill missing Plex ratings</h1></div>
+<section class="panel">
+  {{if .Plan.Count}}
+  <p><b>{{.Plan.Count}}</b> {{if eq .Plan.Count 1}}title{{else}}titles{{end}} rated here {{if eq .Plan.Count 1}}has{{else}}have{{end}} no rating in Plex. Each will get your rating on <b>{{.Plan.Owner}}</b>'s Plex account.</p>
+  <ul class="small">{{range .Plan.Examples}}<li>{{.}}</li>{{end}}{{if gt .More 0}}<li class="muted">and {{.More}} more</li>{{end}}</ul>
+  {{else}}
+  <p><b>Nothing to fill.</b> Every title you've rated here that is in your Plex library already has a rating in Plex.</p>
+  {{end}}
+  <table class="kv">
+    {{if .Plan.Skipped}}<tr><td>Already rated in Plex, left alone</td><td>{{.Plan.Skipped}}</td></tr>{{end}}
+    {{if .Plan.NotFound}}<tr><td>Rated here, not in your Plex library</td><td>{{.Plan.NotFound}}</td></tr>{{end}}
+  </table>
+  <p class="small muted">A rating Plex already has is never replaced, and nobody else's Plex account is touched. Whole-show and season ratings aren't included.</p>
+  <div class="row">
+    {{if .Plan.Count}}<form method="post" action="/ratings/fill"><button>Yes, add {{if eq .Plan.Count 1}}it{{else}}these {{.Plan.Count}}{{end}} to Plex</button></form>{{end}}
+    <a class="btn ghost" href="/sync">{{if .Plan.Count}}Cancel{{else}}Back{{end}}</a>
+  </div>
+</section>
+{{end}}

@@ -131,7 +131,7 @@ func (u *uniRun) flush(ctx context.Context) error {
 				if at == 0 {
 					at = r.at
 				}
-				if err := u.e.st.SetRatingKeepNewest(ctx, m.ID, who, min(r.rating, 10), at); err != nil {
+				if err := u.e.st.SetRatingKeepNewestFrom(ctx, m.ID, who, min(r.rating, 10), at, r.source); err != nil {
 					return err
 				}
 				u.res.Ratings++

@@ -74,10 +74,11 @@ type UserRating struct {
 	User   string
 	Rating float64
 	At     int64
+	Source string
 }
 
 func (s *Store) MediaRatings(ctx context.Context, mediaID int64) ([]UserRating, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT user, rating, rated_at FROM ratings WHERE media_id=? ORDER BY rated_at DESC`, mediaID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT user, rating, rated_at, COALESCE(source,'') FROM ratings WHERE media_id=? ORDER BY rated_at DESC`, mediaID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func (s *Store) MediaRatings(ctx context.Context, mediaID int64) ([]UserRating, 
 	var out []UserRating
 	for rows.Next() {
 		var r UserRating
-		if err := rows.Scan(&r.User, &r.Rating, &r.At); err != nil {
+		if err := rows.Scan(&r.User, &r.Rating, &r.At, &r.Source); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

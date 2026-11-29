@@ -67,6 +67,17 @@
     </form>
   </section>
   <section class="panel">
+    <h2>Ratings</h2>
+    <p class="small">Plex is the source of truth. A rating in Plex is copied here and on to your connected services whenever it differs. {{if .RatingSync}}This runs once a day, and right away when Plex sends a rating.{{else}}Press <b>Sync ratings now</b> for the first run. After that it runs once a day, and right away when Plex sends a rating.{{end}}</p>
+    {{if not .RatingSync}}<p class="small warn">The first run replaces any rating here that differs from Plex's, and sends the change to your connected services.</p>{{end}}
+    {{with .RatingSync}}<p class="muted small">Last run {{ts .At}}: {{.Checked}} rating{{if ne .Checked 1}}s{{end}} read from Plex, {{.Copied}} updated here.{{if .Problems}} Couldn't read: {{range $i, $p := .Problems}}{{if $i}}, {{end}}{{$p}}{{end}}.{{end}}</p>{{end}}
+    <div class="row">
+      <form method="post" action="/ratings/sync"><button {{if not .HasPlex}}disabled{{end}}>Sync ratings now</button></form>
+      <a class="btn ghost" href="/ratings/fill">Fill missing Plex ratings…</a>
+    </div>
+    <p class="muted small">Filling gives Plex your ratings from other services for titles Plex has no rating for. It shows what it will do first, and only ever changes your own Plex account.</p>
+  </section>
+  <section class="panel">
     <h2>Data</h2>
     <form method="post" action="/backup" class="row"><button>Back up now</button><span class="muted small">Snapshot to /data/backups (every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}). <a href="/settings">Change</a></span></form>
     <p class="row"><a class="btn ghost" href="/api/export">Export all plays (NDJSON)</a></p>

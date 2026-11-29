@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS ratings (
   user      TEXT    NOT NULL,
   rating    REAL    NOT NULL,
   rated_at  INTEGER NOT NULL,
+  source    TEXT, -- where it came from: plex-sync, plex-webhook, trakt-import...
   PRIMARY KEY (media_id, user)
 ) WITHOUT ROWID;
 

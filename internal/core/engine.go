@@ -240,7 +240,12 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 			}
 		}
 	case model.ActRate:
-		if err := e.st.SetRating(ctx, ev.Media.ID, ev.User, ev.Rating, ev.At); err != nil {
+		// The same rating again (a webhook echoing a change made from here, or a
+		// sync that found nothing new) is not news for anyone.
+		if e.st.Rating(ctx, ev.Media.ID, ev.User) == ev.Rating {
+			return nil
+		}
+		if err := e.st.SetRatingFrom(ctx, ev.Media.ID, ev.User, ev.Rating, ev.At, ev.Source); err != nil {
 			return err
 		}
 	}
