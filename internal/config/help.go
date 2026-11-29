@@ -96,6 +96,8 @@ var settingInfo = map[string]Info{
 	"HARDCOVER_TOKEN":      {"Your Hardcover API token.", "Importing reads from Hardcover.", optional},
 	"OPENLIBRARY_USER":     {"Your Open Library username.", "Importing your public reading log.", optional},
 	"BOOKS_IMPORT_DIR":     {"A folder watched for book exports.", "Automatic imports. Skip if you upload on the page.", advanced},
+	"GOOGLE_BOOKS_API_KEY": {"A Google Books API key.", "A higher daily limit for book covers and descriptions. They work without it.", optional},
+	"COMICVINE_API_KEY":    {"Your free Comic Vine API key.", "Covers, descriptions and creators on each comic's page.", optional},
 
 	"STEAM_API_KEY":             {"Your Steam Web API key.", "Tracking Steam games and playtime.", optional},
 	"STEAM_ID":                  {"Your 17-digit Steam account number.", "Tracking Steam games and playtime.", optional},

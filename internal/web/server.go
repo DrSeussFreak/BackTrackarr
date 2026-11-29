@@ -149,7 +149,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "ratingsfill"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "ratingsfill", "item"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s

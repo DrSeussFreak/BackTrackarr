@@ -1,0 +1,19 @@
+{{define "content"}}
+{{if .Missing}}
+<div class="head"><h1>Not found</h1></div>
+<section class="panel"><p>That item is no longer here. <a href="{{.BackURL}}">{{.BackText}}</a></p></section>
+{{else}}
+<div class="head"><h1>{{.Name}}</h1><a class="btn ghost" href="{{.BackURL}}">{{.BackText}}</a></div>
+{{template "titleinfo" .Info}}
+{{if .NeedsKey}}<p class="muted small">{{.KeyHelp}}</p>{{end}}
+<section class="panel">
+  <table class="kv">{{range .Facts}}<tr><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</table>
+</section>
+<section class="panel">
+  <h2>{{.TimesTitle}}</h2>
+  {{if .Times}}<ul class="small">{{range .Times}}<li class="mono">{{ts .}}</li>{{end}}</ul>
+  {{else if .Events}}<table>{{range .Events}}<tr><td class="mono small nowrap">{{if .At}}{{ts .At}}{{else}}no date{{end}}</td><td class="small">{{.What}}</td></tr>{{end}}</table>
+  {{else}}<p class="muted">Nothing recorded yet.</p>{{end}}
+</section>
+{{end}}
+{{end}}

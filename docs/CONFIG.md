@@ -313,6 +313,16 @@ limits. BackTrackarr only reads from them.
 | RetroAchievements | `RETROACHIEVEMENTS_USER`, `RETROACHIEVEMENTS_API_KEY` |
 | RomM | `ROMM_URL`, `ROMM_TOKEN` |
 
+Covers and details, shown on each item's own page (click its title):
+
+| For | Setting |
+|---|---|
+| Comics | `COMICVINE_API_KEY`: a free key from comicvine.gamespot.com/api |
+| Books and audiobooks | Nothing needed. `GOOGLE_BOOKS_API_KEY` is optional and raises the daily limit |
+
+They are looked up when a page is opened and kept for a month. Covers are
+kept in the data folder's `art/` folder.
+
 Optional:
 - **`SHELF_SYNC_MINUTES`**: How often to read these sources. `0` = off.
   Default `180`.

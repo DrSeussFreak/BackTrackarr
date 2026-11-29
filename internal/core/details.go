@@ -29,11 +29,12 @@ type TitleInfo struct {
 	Genres   []string `json:"genres,omitempty"`
 	Cast     []string `json:"cast,omitempty"`
 	Minutes  int      `json:"minutes,omitempty"`
+	Pages    int      `json:"pages,omitempty"`
 	Released string   `json:"released,omitempty"`
 	Rated    string   `json:"rated,omitempty"` // PG-13, TV-MA...
 	Studio   string   `json:"studio,omitempty"`
 	Poster   string   `json:"poster,omitempty"` // an address on this site
-	From     string   `json:"from,omitempty"`   // Plex | TMDB
+	From     string   `json:"from,omitempty"`   // Plex | TMDB | Comic Vine | Google Books
 }
 
 func (t TitleInfo) Empty() bool {
@@ -228,7 +229,10 @@ func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
 
 var artHTTP = &http.Client{Timeout: 20 * time.Second}
 
-var plexKeyName = regexp.MustCompile(`^[0-9]+$`)
+var (
+	plexKeyName  = regexp.MustCompile(`^[0-9]+$`)
+	coverKeyName = regexp.MustCompile(`^[0-9a-f]{20}$`)
+)
 
 // Art returns a poster from the disk cache, fetching it the first time.
 // source is "plex" (name is a library key) or "tmdb" (name is a file name).
@@ -236,6 +240,7 @@ func (e *Engine) Art(ctx context.Context, source, name string) ([]byte, string, 
 	switch {
 	case source == "plex" && plexKeyName.MatchString(name):
 	case source == "tmdb" && tmdbPosterName.MatchString(name):
+	case source == "cover" && coverKeyName.MatchString(name):
 	default:
 		return nil, "", errors.New("no such picture")
 	}
@@ -246,12 +251,15 @@ func (e *Engine) Art(ctx context.Context, source, name string) ([]byte, string, 
 	}
 	var b []byte
 	var err error
-	if source == "plex" {
+	switch source {
+	case "plex":
 		if e.plex == nil {
 			return nil, "", errors.New("Plex isn't connected")
 		}
 		b, _, err = e.plex.Thumb(ctx, name, 342, 513)
-	} else {
+	case "cover":
+		b, err = e.fetchCover(ctx, name)
+	default:
 		b, err = e.fetchTMDBImage(ctx, name)
 	}
 	if err != nil {

@@ -493,3 +493,22 @@ func (s *Store) DropProgressFinishes(ctx context.Context, itemID int64) error {
 	}
 	return err
 }
+
+// ShelfItemByID returns one book, audiobook or game with its activity.
+func (s *Store) ShelfItemByID(ctx context.Context, id int64) (*ShelfItem, []ShelfEvent, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+shelfCols+` FROM shelf_items i WHERE i.id=?`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, nil, rows.Err()
+	}
+	it, err := scanShelfItem(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows.Close()
+	evs, err := s.shelfEvents(ctx, id)
+	return &it, evs, err
+}

@@ -72,7 +72,7 @@
     <tbody>
     {{range .Items}}
       <tr>
-        <td>{{if not $games}}<span class="tag {{.MediaType}}">{{.MediaType}}</span> {{end}}<b>{{.Title}}</b>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</td>
+        <td>{{if not $games}}<span class="tag {{.MediaType}}">{{.MediaType}}</span> {{end}}<a class="title" href="/item/{{.ID}}"><b>{{.Title}}</b></a>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</td>
         <td>{{if $games}}{{.Platform}}{{else}}{{.Creator}}{{end}}</td>
         <td class="small">{{.Status}}{{if .Rating}} <span>★{{.Rating}}</span>{{end}}</td>
         <td class="mono small">{{if $games}}{{hm .PlaytimeS}}{{else}}{{percent .Progress}}{{end}}</td>

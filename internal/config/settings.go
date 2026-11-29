@@ -294,6 +294,8 @@ func buildSettings() {
 	add(g, "HARDCOVER_TOKEN", "Hardcover API token", "secret", "", "From hardcover.app, Settings, API. Use a read-only token if offered.")
 	add(g, "OPENLIBRARY_USER", "Open Library username", "text", "", "Your reading log must be set to public.")
 	add(g, "BOOKS_IMPORT_DIR", "Book export folder", "text", "", "Blank uses import/books in the data folder.")
+	add(g, "GOOGLE_BOOKS_API_KEY", "Google Books API key", "secret", "", "Optional. Covers and descriptions for books work without it, with a lower daily limit.")
+	add(g, "COMICVINE_API_KEY", "Comic Vine API key", "secret", "", "Free from comicvine.gamespot.com/api. Adds covers and descriptions to comics.")
 
 	g = "Games"
 	add(g, "STEAM_API_KEY", "Steam Web API key", "secret", "", "From steamcommunity.com/dev/apikey.")

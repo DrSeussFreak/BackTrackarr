@@ -87,6 +87,11 @@ type Config struct {
 	TMDBKey      string
 	TMDBURL      string
 	TMDBImageURL string // posters
+	// Covers and details for comics and books. Both are optional.
+	ComicVineKey   string
+	ComicVineURL   string
+	GoogleBooksKey string
+	GoogleBooksURL string
 	// OMDb adds IMDb and Rotten Tomatoes ratings to recommendations (optional).
 	OMDBKey         string
 	OMDBURL         string
@@ -243,6 +248,10 @@ func Load() *Config {
 		TMDBKey:           env("TMDB_API_KEY", ""),
 		TMDBURL:           strings.TrimRight(env("TMDB_BASE_URL", "https://api.themoviedb.org"), "/"),
 		TMDBImageURL:      strings.TrimRight(env("TMDB_IMAGE_BASE_URL", "https://image.tmdb.org"), "/"),
+		ComicVineKey:      strings.TrimSpace(env("COMICVINE_API_KEY", "")),
+		ComicVineURL:      strings.TrimRight(env("COMICVINE_BASE_URL", "https://comicvine.gamespot.com/api"), "/"),
+		GoogleBooksKey:    strings.TrimSpace(env("GOOGLE_BOOKS_API_KEY", "")),
+		GoogleBooksURL:    strings.TrimRight(env("GOOGLE_BOOKS_BASE_URL", "https://www.googleapis.com/books/v1"), "/"),
 		OMDBKey:           env("OMDB_API_KEY", ""),
 		OMDBURL:           strings.TrimRight(env("OMDB_BASE_URL", "https://www.omdbapi.com"), "/"),
 		StreamingRegion:   strings.ToUpper(env("STREAMING_REGION", "US")),

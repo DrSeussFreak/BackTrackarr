@@ -24,6 +24,8 @@ func (s *Server) routesTitles(admin *http.ServeMux) {
 	admin.HandleFunc("GET /title/{id}", s.titlePage)
 	admin.HandleFunc("GET /find", s.findTitle)
 	admin.HandleFunc("GET /art/{source}/{name}", s.art)
+	admin.HandleFunc("GET /comics/{id}", s.comicPage)
+	admin.HandleFunc("GET /item/{id}", s.shelfItemPage)
 	admin.HandleFunc("GET /mark", s.markPreview)
 	admin.HandleFunc("POST /mark", s.markRun)
 }
@@ -291,4 +293,83 @@ func findURL(kind, name string) string {
 		q.Set("year", m[2])
 	}
 	return "/find?" + q.Encode()
+}
+
+type itemFact struct{ Label, Value string }
+
+// comicPage shows one comic: its cover and details, and each time it was read.
+func (s *Server) comicPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	c, reads, err := s.st.ComicByID(ctx, id)
+	if err != nil || c == nil {
+		w.WriteHeader(http.StatusNotFound)
+		s.render(w, "item", M{"Title": "Not found", "Nav": "comics", "Missing": true, "BackURL": "/comics", "BackText": "Back to Comics"})
+		return
+	}
+	name := strings.TrimSpace(c.Series + " #" + c.Issue)
+	var facts []itemFact
+	for _, f := range []itemFact{{"Title", c.Title}, {"Variant", c.Variant}, {"Publisher", c.Publisher}, {"Released", c.ReleaseDate},
+		{"Cover date", c.CoverDate}, {"Format", c.Format}, {"Barcode", c.Barcode}} {
+		if f.Value != "" {
+			facts = append(facts, f)
+		}
+	}
+	if c.Rating > 0 {
+		facts = append(facts, itemFact{"Your rating", strconv.FormatFloat(c.Rating, 'f', -1, 64)})
+	}
+	s.render(w, "item", M{"Title": name, "Nav": "comics", "Name": name, "Info": s.eng.ComicInfo(ctx, *c), "Facts": facts, "Times": reads,
+		"TimesTitle": "Each time it was read", "BackURL": "/comics", "BackText": "Back to Comics",
+		"NeedsKey": s.cfg.ComicVineKey == "", "KeyHelp": "Add a free Comic Vine key in Settings, under Books and audiobooks, to see covers and descriptions here."})
+}
+
+// shelfItemPage shows one book, audiobook or game.
+func (s *Server) shelfItemPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	it, events, err := s.st.ShelfItemByID(ctx, id)
+	if err != nil || it == nil {
+		w.WriteHeader(http.StatusNotFound)
+		s.render(w, "item", M{"Title": "Not found", "Nav": "books", "Missing": true, "BackURL": "/books", "BackText": "Back to Books"})
+		return
+	}
+	nav, backURL, backText := "books", "/books", "Back to Books"
+	if it.MediaType == "game" {
+		nav, backURL, backText = "games", "/games", "Back to Games"
+	}
+	var facts []itemFact
+	add := func(label, value string) {
+		if value != "" && value != "0" {
+			facts = append(facts, itemFact{label, value})
+		}
+	}
+	add("By", it.Creator)
+	add("Series", it.Series)
+	add("Platform", it.Platform)
+	add("Year", strconv.FormatInt(it.Year, 10))
+	add("Pages", strconv.FormatInt(it.Pages, 10))
+	add("Status", it.Status)
+	if it.Rating > 0 {
+		add("Your rating", strconv.FormatFloat(it.Rating, 'f', -1, 64))
+	}
+	add("ISBN", it.ISBN)
+	add("From", it.Source)
+	type when struct {
+		At   int64
+		What string
+	}
+	var times []when
+	for i := len(events) - 1; i >= 0 && len(times) < 200; i-- {
+		ev := events[i]
+		if ev.Kind == "baseline" {
+			continue
+		}
+		what := ev.Kind
+		if ev.DurationS > 0 {
+			what += fmt.Sprintf(", %d min", max(ev.DurationS/60, 1))
+		}
+		times = append(times, when{ev.At, what})
+	}
+	s.render(w, "item", M{"Title": it.Title, "Nav": nav, "Name": it.Title, "Info": s.eng.BookInfo(ctx, *it), "Facts": facts, "Events": times,
+		"TimesTitle": "Activity", "BackURL": backURL, "BackText": backText})
 }

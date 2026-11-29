@@ -132,9 +132,9 @@
   <div>
     {{with .Tagline}}<p class="muted"><i>{{.}}</i></p>{{end}}
     {{with .Summary}}<p>{{.}}</p>{{end}}
-    <p class="small muted">{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}</p>
+    <p class="small muted">{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} pages{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}</p>
     {{if .Genres}}<p class="small">{{range .Genres}}<span class="tag">{{.}}</span> {{end}}</p>{{end}}
-    {{if .Cast}}<p class="small"><span class="muted">With</span> {{range $i, $c := .Cast}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
+    {{if .Cast}}<p class="small"><span class="muted">{{if or (eq .From "Comic Vine") (eq .From "Google Books")}}By{{else}}With{{end}}</span> {{range $i, $c := .Cast}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
     {{with .From}}<p class="small muted">Details from {{.}}{{if eq . "TMDB"}}. This product uses the TMDB API but is not endorsed or certified by TMDB{{end}}.</p>{{end}}
   </div>
 </section>

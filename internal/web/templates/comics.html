@@ -41,7 +41,7 @@
     <thead><tr><th>Series</th><th>#</th><th>Title</th><th>Publisher</th><th>Released</th><th>Read</th></tr></thead>
     <tbody>
     {{range .Comics}}
-      <tr><td><b>{{.Series}}</b>{{if .Variant}} <span class="muted small">{{.Variant}}</span>{{end}}</td><td class="mono">{{.Issue}}</td><td>{{.Title}}</td>
+      <tr><td><a class="title" href="/comics/{{.ID}}"><b>{{.Series}}</b></a>{{if .Variant}} <span class="muted small">{{.Variant}}</span>{{end}}</td><td class="mono">{{.Issue}}</td><td>{{.Title}}</td>
         <td>{{.Publisher}}</td><td class="mono small">{{.ReleaseDate}}</td>
         <td>{{if .Read}}<span class="ok">✓</span>{{end}}{{if gt .Reads 1}} <span class="small">×{{.Reads}}</span>{{end}}{{if .LastRead}} <span class="muted small mono">{{ts .LastRead}}</span>{{end}}{{if .Rating}} <span class="small">★{{.Rating}}</span>{{end}}</td></tr>
     {{else}}<tr><td colspan="6" class="muted">No comics yet. Import a CLZ export above.</td></tr>{{end}}
