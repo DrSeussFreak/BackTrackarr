@@ -22,6 +22,8 @@ type fakeArr struct {
 	mu    sync.Mutex
 	calls []string
 	fail  string
+	tags  string
+	files string
 }
 
 func (f *fakeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +44,14 @@ func (f *fakeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		 {"id":3,"seasonNumber":1,"episodeNumber":3,"episodeFileId":30,"hasFile":true},
 		 {"id":4,"seasonNumber":1,"episodeNumber":4,"episodeFileId":30,"hasFile":true},
 		 {"id":5,"seasonNumber":1,"episodeNumber":5,"episodeFileId":0,"hasFile":false}]`)
+	case "GET /api/v3/episodefile":
+		if f.files == "" {
+			io.WriteString(w, `{}`)
+		} else {
+			io.WriteString(w, f.files)
+		}
+	case "GET /api/v3/tag":
+		io.WriteString(w, f.tags)
 	case "GET /api/v3/movie/7":
 		io.WriteString(w, `{"hasFile":true,"movieFile":{"id":70}}`)
 	default:
@@ -70,7 +80,12 @@ func deleteEngine(t *testing.T, url string) (*Engine, *store.Store) {
 			t.Fatal(err)
 		}
 	}
-	return New(ctx, cfg, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil))), st
+	e := New(ctx, cfg, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	// These tests are about the rules, so files are deleted with no wait.
+	if err := e.SetAutoDeleteOptions(ctx, DeleteOptions{DelayHours: 0, Tag: defaultDeleteTag}); err != nil {
+		t.Fatal(err)
+	}
+	return e, st
 }
 
 func watch(t *testing.T, st *store.Store, user string, ep int, ago time.Duration) {
@@ -86,7 +101,7 @@ func watch(t *testing.T, st *store.Store, user string, ep int, ago time.Duration
 }
 
 func TestAutoDeleteRequiresEveryoneAndTheSwitch(t *testing.T) {
-	arr := &fakeArr{}
+	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
 	e, st := deleteEngine(t, srv.URL)
@@ -161,7 +176,7 @@ func TestAutoDeleteRequiresEveryoneAndTheSwitch(t *testing.T) {
 }
 
 func TestAutoDeleteGraceAndMovie(t *testing.T) {
-	arr := &fakeArr{}
+	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
 	e, st := deleteEngine(t, srv.URL)
@@ -303,7 +318,7 @@ func TestNowPlaying(t *testing.T) {
 }
 
 func TestAutoDeleteNeverMatchesByNameAlone(t *testing.T) {
-	arr := &fakeArr{}
+	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
 	e, st := deleteEngine(t, srv.URL)
@@ -335,7 +350,7 @@ func TestAutoDeleteNeverMatchesByNameAlone(t *testing.T) {
 }
 
 func TestAutoDeleteLibraryFilter(t *testing.T) {
-	arr := &fakeArr{}
+	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
 	e, st := deleteEngine(t, srv.URL)

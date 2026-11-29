@@ -93,6 +93,30 @@ downloaded again.
 - At most 25 files are removed per run, and every deletion is logged.
 - **Preview** shows what would go and deletes nothing.
 
+**Choosing titles.** Set a rule per show or movie on the Auto-delete page, or
+give it a tag in Sonarr or Radarr (`autodelete` by default; the name is a
+setting). A tagged title is deleted after the people chosen for tags have
+watched it.
+
+**Checks before every delete**
+
+1. Everyone on the rule has a play recorded here, matched by id.
+2. Plex itself shows it as watched by each of them (when Plex is connected).
+   If Plex disagrees, doesn't list the title, or the person isn't a Plex
+   user, the file is held back and the preview says why.
+3. The file waits (24 hours by default). While it waits it is listed with a
+   **Keep** button, which takes it off the schedule for good.
+4. Just before deleting, the file is read again. If it was replaced or
+   upgraded in the meantime, the wait starts over.
+
+**Plex DVR recordings.** Recordings aren't in Sonarr, so a watched one is
+deleted from Plex itself. This is the only thing the app ever deletes from
+Plex. Tick the libraries that hold recordings, the people who must watch, and
+the shows (or every show in those libraries). The same four checks apply, and
+the last one also confirms it is the same show, episode, library and file.
+Plex must allow it: Settings, Library, **Allow media deletion**. It doesn't
+need `PLEX_ALLOW_WRITES`.
+
 ## How counting works
 
 - Every read, listen or play is its own row, and raw source data is kept.

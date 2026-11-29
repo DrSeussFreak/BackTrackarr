@@ -1,6 +1,7 @@
 {{define "content"}}
 <div class="head"><h1>Auto-delete</h1></div>
 <p class="muted">Removes a file through its Sonarr or Radarr after <b>everyone you assign</b> has watched it. Nothing is deleted unless the master switch and that title's rule are both on.</p>
+<p class="muted small">Before any delete: the plays recorded here must match by id, Plex must also show it as watched by each person, the file waits so you can keep it, and it is read again to be sure it's the same file.</p>
 
 <form method="post" action="/autodelete/settings" class="panel step">
   <h2>Master switch and scope</h2>
@@ -26,6 +27,20 @@
       <p class="muted small">With a library filter on, a title whose library is unknown is never deleted. Titles are linked to libraries through their Plex plays.</p>
     </fieldset>
   </div>
+  <div class="grid2">
+    <fieldset>
+      <legend>Time to change your mind</legend>
+      <label class="small">Wait <input type="number" name="delay_hours" min="0" value="{{.Opts.DelayHours}}" style="width:5em"> hours after a file is ready before deleting it</label>
+      <p class="muted small">While it waits it is listed under "What would be deleted", with a Keep button.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Choose titles with a tag</legend>
+      <label class="small">Tag in Sonarr or Radarr <input name="tag" value="{{.Opts.Tag}}" size="14" placeholder="autodelete"></label>
+      <p class="muted small">Any show or movie with this tag is treated as having a rule. Leave blank to turn tags off. Tagged titles are deleted after these people watch:</p>
+      {{range .TagUsers}}<label class="check"><input type="checkbox" name="tag_users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>{{end}}
+      <p class="muted small">With nobody ticked, the main user is used.</p>
+    </fieldset>
+  </div>
   <button onclick="const m=this.form.master; return !m.checked || {{if .On}}true{{else}}confirm('Turn on auto-delete? Files for titles with a rule will be permanently removed once all assigned users watch them.'){{end}}">Save</button>
 </form>
 
@@ -38,13 +53,50 @@
   {{range .Problems}}<p class="bad small">{{.}}</p>{{end}}
   {{if .Previewed}}
   <table>
-    <thead><tr><th>Title</th><th>File</th><th>Server</th><th>Watched by</th><th>Last watched</th></tr></thead>
-    <tbody>{{range .Ready}}<tr><td><b>{{.Title}}</b></td><td class="mono small">{{.Item}}</td><td>{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{$u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td></tr>{{else}}<tr><td colspan="5" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
+    <thead><tr><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
+    <tbody>{{range .Ready}}<tr><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{$u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
+      <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}{{$.Opts.DelayHours}} h after the next check{{else}}never: the switch is off{{end}}</td>
+      <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="7" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
   </table>
+  {{if .Skipped}}
+  <h3>Held back by a check</h3>
+  <table>{{range .Skipped}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
+  {{end}}
+  {{if .Kept}}
+  <h3>Kept</h3>
+  <table>{{range .Kept}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Source}}</td>
+    <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="allow" value="1"><button class="ghost">Allow deleting again</button></form></td></tr>{{end}}</table>
+  {{end}}
   {{end}}
 </section>
 
 {{template "jobs" .Jobs}}
+
+<form method="post" action="/autodelete/dvr" class="panel step" id="dvr">
+  <h2>Plex DVR recordings</h2>
+  {{if not .HasPlex}}<p class="muted small">Connect Plex on <a href="/setup">Setup</a> to use this.</p>{{else}}
+  <p class="small">Recordings aren't in Sonarr, so a watched one is deleted <b>from Plex itself</b>. This only ever touches episodes in the libraries you tick here, and Plex must allow it: Plex Settings, Library, <b>Allow media deletion</b>.</p>
+  <div class="grid2">
+    <fieldset>
+      <legend>Which libraries hold DVR recordings?</legend>
+      {{range .DVRLibraries}}<label class="check"><input type="checkbox" name="libraries" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>{{else}}<p class="muted small">Libraries appear after the first Plex archive.</p>{{end}}
+    </fieldset>
+    <fieldset>
+      <legend>Delete a recording after all of these people watch it</legend>
+      {{range .DVRUsers}}<label class="check"><input type="checkbox" name="users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>{{end}}
+      <label class="small">Wait <input type="number" name="grace" min="0" value="{{.DVR.GraceDays}}" style="width:4.5em"> days after the last watch</label>
+    </fieldset>
+  </div>
+  {{if .DVR.Libraries}}
+  <fieldset class="services">
+    <legend>Which shows?</legend>
+    <label class="check"><input type="checkbox" name="whole" value="1" {{if .DVR.Whole}}checked{{end}}> <b>Every show in the ticked libraries</b></label>
+    {{range .DVRShows}}<label class="check"><input type="checkbox" name="shows" value="{{.Key}}" {{if .Checked}}checked{{end}}> {{.Title}} <span class="muted small">{{.Library}}</span></label>{{else}}<p class="muted small">No shows found in those libraries yet. Run the Plex archive on the Library page.</p>{{end}}
+  </fieldset>
+  {{else}}<p class="muted small">Tick a library and save to choose its shows.</p>{{end}}
+  <button onclick="return confirm('Save? Watched recordings of the chosen shows will be permanently deleted from Plex after the wait, while the master switch is on.')">Save</button>
+  {{end}}
+</form>
 
 <form method="get" class="filters">
   <input type="search" name="q" value="{{.Search}}" placeholder="Find a show or movie">

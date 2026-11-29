@@ -12,18 +12,76 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // Auto-delete removes a file through the Sonarr, Radarr or Whisparr that owns
 // it, only after every user assigned to that title has watched it. Nothing is
 // deleted unless the master switch and that title's rule are both on.
+//
+// A title gets a rule on the Auto-delete page, or by carrying a tag (by
+// default "autodelete") in Sonarr or Radarr. Recordings in a Plex library
+// marked as DVR are deleted from Plex itself: see autodelete_dvr.go.
+//
+// Three things stand between a rule and a delete:
+//   - the plays recorded here, matched by id, for every assigned person;
+//   - Plex's own watched state for each of them, when Plex is connected;
+//   - a waiting time, during which the file is listed and can be kept.
+//
+// Just before deleting, the file is read again and must still be the same
+// one. Every delete, and every failure, is logged.
 
 const (
 	deleteMasterKey = "autodelete|enabled"
 	deleteScopeKey  = "autodelete|scope"
 	deleteMaxPerRun = 25 // a wrong rule can only do limited damage in one run
+
+	deleteOptionsKey  = "autodelete|options"
+	defaultDeleteTag  = "autodelete"
+	defaultDelayHours = 24
 )
+
+// DeleteOptions are the settings shared by every rule.
+type DeleteOptions struct {
+	DelayHours int      `json:"delay_hours"` // how long a ready file waits, so it can be kept
+	Tag        string   `json:"tag"`         // the Sonarr/Radarr tag that opts a title in
+	TagUsers   []string `json:"tag_users"`   // who must watch a tagged title
+}
+
+// AutoDeleteOptions returns the saved options, with defaults filled in.
+func (e *Engine) AutoDeleteOptions(ctx context.Context) DeleteOptions {
+	o := DeleteOptions{DelayHours: defaultDelayHours, Tag: defaultDeleteTag}
+	if v, _ := e.st.GetKV(ctx, deleteOptionsKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &o)
+	}
+	o.Tag = strings.TrimSpace(o.Tag)
+	if o.DelayHours < 0 {
+		o.DelayHours = 0
+	}
+	return o
+}
+
+func (e *Engine) SetAutoDeleteOptions(ctx context.Context, o DeleteOptions) error {
+	b, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	return e.st.SetKV(ctx, deleteOptionsKey, string(b))
+}
+
+// DeleteSkip is a file that met its rule here but won't be deleted, and why.
+type DeleteSkip struct {
+	Title, Item, Why string
+}
+
+// DeletePreview is everything the Auto-delete page shows about what is ready.
+type DeletePreview struct {
+	Ready    []DeleteCandidate
+	Skipped  []DeleteSkip
+	Problems []string
+	Kept     []store.PendingDelete
+}
 
 // DeleteScope limits auto-delete to chosen servers and libraries. Mode is
 // all, include or exclude.
@@ -103,6 +161,15 @@ type DeleteCandidate struct {
 	EpisodeIDs []int64
 	Users      []string
 	LastWatch  int64
+
+	Key       string // identifies the file on the waiting list
+	Path      string // the file, to confirm it is still the same one
+	FromPlex  bool   // a DVR recording, deleted from Plex itself
+	PlexKey   string
+	Tagged    bool
+	Scheduled bool  // on the waiting list
+	DueAt     int64 // when it will be deleted
+	eps       [][2]int
 }
 
 func allWatched(users []string, got map[string]int64, cutoff int64) (int64, bool) {
@@ -117,15 +184,77 @@ func allWatched(users []string, got map[string]int64, cutoff int64) (int64, bool
 	return last, len(users) > 0
 }
 
+// tagRules returns the titles opted in by their tag in an instance.
+func (e *Engine) tagRules(ctx context.Context, a arrClient, opts DeleteOptions) ([]store.DeleteRule, error) {
+	if opts.Tag == "" {
+		return nil, nil
+	}
+	var tags []struct {
+		ID    int    `json:"id"`
+		Label string `json:"label"`
+	}
+	if err := a.do(ctx, http.MethodGet, "/tag", nil, nil, &tags); err != nil {
+		return nil, err
+	}
+	ids := map[int]bool{}
+	for _, t := range tags {
+		if strings.EqualFold(t.Label, opts.Tag) {
+			ids[t.ID] = true
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	tagged, err := e.st.ArrTagged(ctx, a.inst.Name, ids)
+	if err != nil {
+		return nil, err
+	}
+	who := opts.TagUsers
+	if len(who) == 0 {
+		who = []string{e.defaultUser(ctx)}
+	}
+	out := tagged[:0]
+	for _, r := range tagged {
+		if r.Enabled && len(r.Users) > 0 {
+			continue // it has its own rule, which is already counted
+		}
+		if len(r.Users) == 0 {
+			r.Users = who
+		}
+		r.Enabled = true
+		out = append(out, r)
+	}
+	return out, nil
+}
+
 // PreviewAutoDelete lists what would be deleted now. It changes nothing.
 func (e *Engine) PreviewAutoDelete(ctx context.Context) ([]DeleteCandidate, []string, error) {
-	rules, err := e.st.ActiveDeleteRules(ctx)
+	p, err := e.PreviewDeletes(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	return p.Ready, p.Problems, nil
+}
+
+// PreviewDeletes works out what has met its rule and passed every check,
+// what was held back and why, and what is being kept. It changes nothing.
+func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
+	rules, err := e.st.ActiveDeleteRules(ctx)
+	if err != nil {
+		return nil, err
+	}
 	scope := e.AutoDeleteScope(ctx)
+	opts := e.AutoDeleteOptions(ctx)
+	prev := &DeletePreview{}
+	for _, in := range e.cfg.Arr {
+		tagged, err := e.tagRules(ctx, arrClient{in}, opts)
+		if err != nil {
+			prev.Problems = append(prev.Problems, "Couldn't read tags from "+in.Name+", so its tagged titles were skipped")
+			continue
+		}
+		rules = append(rules, tagged...)
+	}
 	var out []DeleteCandidate
-	var problems []string
 	for _, r := range rules {
 		if !scopeAllows(scope.ServerMode, scope.Servers, []string{r.Instance}) {
 			continue
@@ -133,7 +262,7 @@ func (e *Engine) PreviewAutoDelete(ctx context.Context) ([]DeleteCandidate, []st
 		if scope.LibraryMode == "include" || scope.LibraryMode == "exclude" {
 			libs, err := e.st.TitleLibraries(ctx, r)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			if !scopeAllows(scope.LibraryMode, scope.Libraries, libs) {
 				continue
@@ -141,11 +270,11 @@ func (e *Engine) PreviewAutoDelete(ctx context.Context) ([]DeleteCandidate, []st
 		}
 		a, err := e.arr(r.Instance)
 		if err != nil {
-			problems = append(problems, r.Title+": "+r.Instance+" is no longer configured")
+			prev.Problems = append(prev.Problems, r.Title+": "+r.Instance+" is no longer configured")
 			continue
 		}
 		if busy, err := e.st.BeingWatched(ctx, r); err != nil {
-			return nil, nil, err
+			return nil, err
 		} else if busy {
 			continue
 		}
@@ -157,13 +286,130 @@ func (e *Engine) PreviewAutoDelete(ctx context.Context) ([]DeleteCandidate, []st
 			found, err = e.movieCandidates(ctx, a, r, cutoff)
 		}
 		if err != nil {
-			problems = append(problems, r.Title+": couldn't read it from "+r.Instance)
+			prev.Problems = append(prev.Problems, r.Title+": couldn't read it from "+r.Instance)
 			continue
 		}
-		out = append(out, found...)
+		for i := range found {
+			found[i].Tagged = r.Tagged
+			found[i].Key = fmt.Sprintf("arr|%s|%s|%d", r.Instance, r.Kind, found[i].FileID)
+		}
+		ok, skipped := e.plexConfirms(ctx, r, found)
+		out = append(out, ok...)
+		prev.Skipped = append(prev.Skipped, skipped...)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].LastWatch < out[j].LastWatch })
-	return out, problems, nil
+	dvr, skipped, problems := e.dvrCandidates(ctx)
+	out = append(out, dvr...)
+	prev.Skipped = append(prev.Skipped, skipped...)
+	prev.Problems = append(prev.Problems, problems...)
+
+	pending, err := e.st.PendingDeletes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range out {
+		p, waiting := pending[c.Key]
+		if waiting && p.Kept {
+			continue
+		}
+		if waiting {
+			c.Scheduled, c.DueAt = true, p.DueAt
+		}
+		prev.Ready = append(prev.Ready, c)
+	}
+	for _, p := range pending {
+		if p.Kept {
+			prev.Kept = append(prev.Kept, p)
+		}
+	}
+	sort.Slice(prev.Kept, func(i, j int) bool {
+		return prev.Kept[i].Title+prev.Kept[i].Item < prev.Kept[j].Title+prev.Kept[j].Item
+	})
+	sort.SliceStable(prev.Ready, func(i, j int) bool { return prev.Ready[i].LastWatch < prev.Ready[j].LastWatch })
+	return prev, nil
+}
+
+// plexConfirms is the second check: Plex itself must show each file as
+// watched by every assigned person. With no Plex connected there is nothing
+// to ask, and the plays recorded here stand alone.
+func (e *Engine) plexConfirms(ctx context.Context, r store.DeleteRule, found []DeleteCandidate) ([]DeleteCandidate, []DeleteSkip) {
+	if e.plex == nil || len(found) == 0 {
+		return found, nil
+	}
+	skipAll := func(why string) ([]DeleteCandidate, []DeleteSkip) {
+		var out []DeleteSkip
+		for _, c := range found {
+			out = append(out, DeleteSkip{c.Title, c.Item, why})
+		}
+		return nil, out
+	}
+	keys, err := e.st.PlexKeysForRule(ctx, r)
+	if err != nil {
+		return skipAll("Plex couldn't be checked")
+	}
+	users, err := e.PlexUsers(ctx)
+	if err != nil {
+		return skipAll("Plex couldn't be reached to double-check")
+	}
+	clients := map[string]*plex.Client{}
+	for _, u := range users {
+		clients[strings.ToLower(u.Name)] = u.Client
+	}
+	var all []string
+	seen := map[string]bool{}
+	for _, c := range found {
+		for _, ep := range c.eps {
+			for _, k := range keys[ep] {
+				if !seen[k] {
+					seen[k] = true
+					all = append(all, k)
+				}
+			}
+		}
+	}
+	// watched[user][rating key]
+	watched := map[string]map[string]bool{}
+	for _, name := range r.Users {
+		c := clients[strings.ToLower(name)]
+		if c == nil {
+			return skipAll(name + " isn't a Plex user here, so Plex can't confirm they watched it")
+		}
+		got := map[string]bool{}
+		for start := 0; start < len(all); start += 50 {
+			raws, err := c.MetadataRaw(ctx, all[start:min(start+50, len(all))])
+			if err != nil {
+				return skipAll("Plex couldn't be reached to double-check")
+			}
+			for _, raw := range raws {
+				if it, err := plex.ParseLibItem(raw); err == nil && it.ViewCount > 0 {
+					got[it.RatingKey] = true
+				}
+			}
+		}
+		watched[name] = got
+	}
+	var ok []DeleteCandidate
+	var skipped []DeleteSkip
+next:
+	for _, c := range found {
+		for _, ep := range c.eps {
+			if len(keys[ep]) == 0 {
+				skipped = append(skipped, DeleteSkip{c.Title, c.Item, "Plex doesn't list it, so it can't be double-checked"})
+				continue next
+			}
+			for _, name := range r.Users {
+				yes := false
+				for _, k := range keys[ep] {
+					yes = yes || watched[name][k]
+				}
+				if !yes {
+					skipped = append(skipped, DeleteSkip{c.Title, c.Item, "Watched here, but Plex doesn't show it as watched by " + name})
+					continue next
+				}
+			}
+		}
+		ok = append(ok, c)
+	}
+	return ok, skipped
 }
 
 func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) ([]DeleteCandidate, error) {
@@ -181,9 +427,22 @@ func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.Dele
 	if err != nil {
 		return nil, err
 	}
+	// The file paths are for the "is it still the same file" check. An
+	// instance that can't list them just goes without it.
+	var fileList []struct {
+		ID   int64  `json:"id"`
+		Path string `json:"path"`
+	}
+	paths := map[int64]string{}
+	if err := a.do(ctx, http.MethodGet, "/episodefile", url.Values{"seriesId": {strconv.FormatInt(r.ArrID, 10)}}, nil, &fileList); err == nil {
+		for _, f := range fileList {
+			paths[f.ID] = f.Path
+		}
+	}
 	type group struct {
 		ids    []int64
 		labels []string
+		eps    [][2]int
 		last   int64
 		ok     bool
 	}
@@ -202,13 +461,14 @@ func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.Dele
 		g.ok = g.ok && ok
 		g.last = max(g.last, last)
 		g.ids = append(g.ids, ep.ID)
+		g.eps = append(g.eps, [2]int{ep.SeasonNumber, ep.EpisodeNumber})
 		g.labels = append(g.labels, fmt.Sprintf("S%02dE%02d", ep.SeasonNumber, ep.EpisodeNumber))
 	}
 	var out []DeleteCandidate
 	for id, g := range files {
 		if g.ok {
 			out = append(out, DeleteCandidate{Instance: r.Instance, Kind: "series", ArrID: r.ArrID, Title: r.Title,
-				Item: strings.Join(g.labels, "+"), FileID: id, EpisodeIDs: g.ids, Users: r.Users, LastWatch: g.last})
+				Item: strings.Join(g.labels, "+"), FileID: id, EpisodeIDs: g.ids, Users: r.Users, LastWatch: g.last, Path: paths[id], eps: g.eps})
 		}
 	}
 	return out, nil
@@ -218,7 +478,8 @@ func (e *Engine) movieCandidates(ctx context.Context, a arrClient, r store.Delet
 	var mv struct {
 		HasFile   bool `json:"hasFile"`
 		MovieFile *struct {
-			ID int64 `json:"id"`
+			ID   int64  `json:"id"`
+			Path string `json:"path"`
 		} `json:"movieFile"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/movie/"+strconv.FormatInt(r.ArrID, 10), nil, nil, &mv); err != nil {
@@ -236,62 +497,123 @@ func (e *Engine) movieCandidates(ctx context.Context, a arrClient, r store.Delet
 		return nil, nil
 	}
 	return []DeleteCandidate{{Instance: r.Instance, Kind: "movie", ArrID: r.ArrID, Title: r.Title, Item: r.Title,
-		FileID: mv.MovieFile.ID, Users: r.Users, LastWatch: last}}, nil
+		FileID: mv.MovieFile.ID, Users: r.Users, LastWatch: last, Path: mv.MovieFile.Path, eps: [][2]int{{0, 0}}}}, nil
 }
 
-// RunAutoDeleteOnce deletes what has met its rule, if the master switch is on.
+// RunAutoDeleteOnce puts newly ready files on the waiting list and deletes
+// the ones whose wait is over, if the master switch is on.
 func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) error {
 	if !e.AutoDeleteOn(ctx) {
 		report("auto-delete is off, so nothing was deleted")
 		return nil
 	}
-	list, problems, err := e.PreviewAutoDelete(ctx)
+	prev, err := e.PreviewDeletes(ctx)
 	if err != nil {
 		return err
 	}
-	deleted := 0
+	pending, err := e.st.PendingDeletes(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	delay := time.Duration(e.AutoDeleteOptions(ctx).DelayHours) * time.Hour
+	deleted, scheduled, waiting := 0, 0, 0
 	var failed []string
-	for _, c := range list {
-		if deleted >= deleteMaxPerRun {
-			break
+	ready := map[string]bool{}
+	for _, c := range prev.Ready {
+		ready[c.Key] = true
+		p, known := pending[c.Key]
+		if !known {
+			p = store.PendingDelete{Key: c.Key, Source: c.Instance, Title: c.Title, Item: c.Item, Detail: c.Path, ReadyAt: now.Unix(), DueAt: now.Add(delay).Unix()}
+			if err := e.st.SchedulePendingDelete(ctx, p); err != nil {
+				return err
+			}
+			scheduled++
 		}
-		a, err := e.arr(c.Instance)
-		if err != nil {
+		if now.Unix() < p.DueAt {
+			waiting++
 			continue
 		}
-		// Unmonitor first, or Sonarr or Radarr would download it again.
-		// If that fails, the file is left alone.
-		if c.Kind == "series" {
-			err = a.do(ctx, http.MethodPut, "/episode/monitor", nil, map[string]any{"episodeIds": c.EpisodeIDs, "monitored": false}, nil)
-			if err == nil {
-				err = a.do(ctx, http.MethodDelete, "/episodefile/"+strconv.FormatInt(c.FileID, 10), nil, nil, nil)
-			}
-		} else {
-			err = a.do(ctx, http.MethodPut, "/movie/editor", nil, map[string]any{"movieIds": []int64{c.ArrID}, "monitored": false}, nil)
-			if err == nil {
-				err = a.do(ctx, http.MethodDelete, "/moviefile/"+strconv.FormatInt(c.FileID, 10), nil, nil, nil)
-			}
+		if deleted >= deleteMaxPerRun {
+			continue
 		}
 		status := "deleted"
-		if err != nil {
+		// The file must be the one that was scheduled. A replaced or upgraded
+		// file starts its wait again.
+		if p.Detail != "" && c.Path != "" && p.Detail != c.Path {
+			status = "skipped: the file changed since it was scheduled"
+			_ = e.st.DropPendingDelete(ctx, c.Key)
+		} else if err := e.deleteOne(ctx, c); err != nil {
 			status = "failed"
 			failed = append(failed, c.Title+" "+c.Item)
 			e.log.Warn("auto-delete", "title", c.Title, "item", c.Item, "err", err)
 		} else {
 			deleted++
+			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("auto-delete removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
 		}
 		_ = e.st.LogDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
 	}
-	msg := fmt.Sprintf("deleted %d of %d ready", deleted, len(list))
-	if len(problems) > 0 {
-		msg += fmt.Sprintf(", %d titles couldn't be checked", len(problems))
+	// Something that no longer meets its rule (a rewatch started, the rule or
+	// tag was removed) leaves the list and would have to wait again.
+	for key, p := range pending {
+		if !p.Kept && !ready[key] {
+			_ = e.st.DropPendingDelete(ctx, key)
+		}
+	}
+	msg := fmt.Sprintf("deleted %d", deleted)
+	if scheduled > 0 {
+		msg += fmt.Sprintf(", %d newly scheduled", scheduled)
+	}
+	if waiting > 0 {
+		msg += fmt.Sprintf(", %d waiting", waiting)
+	}
+	if n := len(prev.Skipped); n > 0 {
+		msg += fmt.Sprintf(", %d held back by a check", n)
+	}
+	if n := len(prev.Problems); n > 0 {
+		msg += fmt.Sprintf(", %d titles couldn't be checked", n)
 	}
 	report(msg)
 	if len(failed) > 0 {
 		return errors.New("couldn't delete: " + strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// deleteOne removes one file through whatever owns it.
+func (e *Engine) deleteOne(ctx context.Context, c DeleteCandidate) error {
+	if c.FromPlex {
+		return e.deleteRecording(ctx, c)
+	}
+	a, err := e.arr(c.Instance)
+	if err != nil {
+		return err
+	}
+	// Unmonitor first, or Sonarr or Radarr would download it again.
+	// If that fails, the file is left alone.
+	if c.Kind == "series" {
+		if err := a.do(ctx, http.MethodPut, "/episode/monitor", nil, map[string]any{"episodeIds": c.EpisodeIDs, "monitored": false}, nil); err != nil {
+			return err
+		}
+		return a.do(ctx, http.MethodDelete, "/episodefile/"+strconv.FormatInt(c.FileID, 10), nil, nil, nil)
+	}
+	if err := a.do(ctx, http.MethodPut, "/movie/editor", nil, map[string]any{"movieIds": []int64{c.ArrID}, "monitored": false}, nil); err != nil {
+		return err
+	}
+	return a.do(ctx, http.MethodDelete, "/moviefile/"+strconv.FormatInt(c.FileID, 10), nil, nil, nil)
+}
+
+// KeepFile takes a file off the schedule for good. AllowFile undoes that.
+func (e *Engine) KeepFile(ctx context.Context, key, source, title, item string) error {
+	if !strings.HasPrefix(key, "arr|") && !strings.HasPrefix(key, "plex|") {
+		return errors.New("unknown file")
+	}
+	return e.st.KeepPendingDelete(ctx, store.PendingDelete{Key: key, Source: source, Title: title, Item: item})
+}
+
+func (e *Engine) AllowFile(ctx context.Context, key string) error {
+	return e.st.DropPendingDelete(ctx, key)
 }
 
 // RunAutoDelete checks hourly. It does nothing while the master switch is off.

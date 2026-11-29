@@ -587,3 +587,19 @@ func (c *Client) Thumb(ctx context.Context, ratingKey string, width, height int)
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	return b, resp.Header.Get("Content-Type"), err
 }
+
+// DeleteRecording removes one item and its file from the server. It doesn't
+// need AllowWrites, because it is far narrower than that switch: it runs only
+// from auto-delete, only for an episode in a library the owner marked as
+// holding DVR recordings, of a show the owner picked, after every chosen
+// person has watched it and the waiting time has passed. Plex refuses unless
+// "Allow media deletion" is on in its own settings.
+func (c *Client) DeleteRecording(ctx context.Context, ratingKey string) error {
+	resp, err := c.request(ctx, http.MethodDelete, "/library/metadata/"+url.PathEscape(ratingKey), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	return nil
+}

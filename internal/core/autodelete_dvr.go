@@ -1,0 +1,201 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// DVR recordings aren't in Sonarr, so a watched one is deleted from Plex
+// itself. This is the one place the app deletes anything from Plex, and it is
+// fenced in on every side:
+//
+//   - only libraries the owner marks as holding DVR recordings;
+//   - only the shows the owner picks there (or all of them, if chosen);
+//   - only episodes, and only after every chosen person has watched: a play
+//     recorded here for that exact Plex item, and Plex's own watched state;
+//   - the same waiting time and Keep button as everything else;
+//   - read again just before deleting: same show, episode, library and file.
+//
+// Plex also has to allow it: Settings, Library, "Allow media deletion".
+
+const dvrRulesKey = "autodelete|dvr"
+
+// DVRRules is which recordings may be deleted.
+type DVRRules struct {
+	Libraries []string `json:"libraries"`  // Plex libraries that hold recordings
+	Users     []string `json:"users"`      // everyone who must watch first
+	Whole     bool     `json:"whole"`      // every show in those libraries
+	Shows     []string `json:"shows"`      // else these, by Plex library key
+	GraceDays int      `json:"grace_days"` // days after the last watch
+}
+
+func (e *Engine) DVRRules(ctx context.Context) DVRRules {
+	r := DVRRules{GraceDays: 1}
+	if v, _ := e.st.GetKV(ctx, dvrRulesKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &r)
+	}
+	return r
+}
+
+func (e *Engine) SetDVRRules(ctx context.Context, r DVRRules) error {
+	if r.GraceDays < 0 {
+		r.GraceDays = 0
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return e.st.SetKV(ctx, dvrRulesKey, string(b))
+}
+
+// DVRShows lists the shows in the chosen DVR libraries, for the page.
+func (e *Engine) DVRShows(ctx context.Context) []store.PlexEntry {
+	shows, _ := e.st.PlexShowsIn(ctx, e.DVRRules(ctx).Libraries)
+	return shows
+}
+
+func inList(list []string, v string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// dvrCandidates lists watched recordings that may be deleted from Plex.
+func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []DeleteSkip, []string) {
+	rules := e.DVRRules(ctx)
+	if e.plex == nil || len(rules.Libraries) == 0 || len(rules.Users) == 0 || (!rules.Whole && len(rules.Shows) == 0) {
+		return nil, nil, nil
+	}
+	users, err := e.PlexUsers(ctx)
+	if err != nil {
+		return nil, nil, []string{"Plex couldn't be reached, so DVR recordings were skipped"}
+	}
+	clients := map[string]*plex.Client{}
+	for _, u := range users {
+		clients[strings.ToLower(u.Name)] = u.Client
+	}
+	for _, name := range rules.Users {
+		if clients[strings.ToLower(name)] == nil {
+			return nil, nil, []string{name + " isn't a Plex user here, so DVR recordings can't be confirmed as watched and were skipped"}
+		}
+	}
+	shows, err := e.st.PlexShowsIn(ctx, rules.Libraries)
+	if err != nil {
+		return nil, nil, []string{"The Plex archive couldn't be read, so DVR recordings were skipped"}
+	}
+	cutoff := time.Now().Add(-time.Duration(rules.GraceDays) * 24 * time.Hour).Unix()
+	var out []DeleteCandidate
+	var skipped []DeleteSkip
+	var problems []string
+	for _, sh := range shows {
+		if !rules.Whole && !inList(rules.Shows, sh.RatingKey) {
+			continue
+		}
+		if e.st.ShowBeingWatched(ctx, sh.Title) {
+			continue
+		}
+		// Plex's watched state, per person.
+		seen := map[string]map[string]bool{}
+		var leaves []*plex.LibItem
+		failed := false
+		for _, name := range rules.Users {
+			got, err := clients[strings.ToLower(name)].Leaves(ctx, sh.RatingKey)
+			if err != nil {
+				failed = true
+				break
+			}
+			seen[name] = map[string]bool{}
+			for _, l := range got {
+				if l.ViewCount > 0 {
+					seen[name][l.RatingKey] = true
+				}
+			}
+			if leaves == nil {
+				leaves = got
+			}
+		}
+		if failed {
+			problems = append(problems, sh.Title+": couldn't read it from Plex")
+			continue
+		}
+		for _, l := range leaves {
+			// A listing may leave the library name out; the final check before a
+			// delete reads the item itself and insists on it.
+			if l.Type != "episode" || (l.LibrarySectionTitle != "" && !inList(rules.Libraries, l.LibrarySectionTitle)) {
+				continue
+			}
+			item := fmt.Sprintf("S%02dE%02d", l.ParentIndex, l.Index)
+			here, err := e.st.WatchedByGuid(ctx, l.GUID)
+			if err != nil {
+				continue
+			}
+			last, ok := allWatched(rules.Users, here, cutoff)
+			if !ok {
+				continue // not watched here by everyone yet: nothing to report
+			}
+			plexAgrees := true
+			for _, name := range rules.Users {
+				if !seen[name][l.RatingKey] {
+					skipped = append(skipped, DeleteSkip{sh.Title, item, "Watched here, but Plex doesn't show it as watched by " + name})
+					plexAgrees = false
+					break
+				}
+			}
+			if !plexAgrees {
+				continue
+			}
+			out = append(out, DeleteCandidate{Instance: "Plex DVR: " + sh.Section, Kind: "recording", Title: sh.Title, Item: item,
+				Users: rules.Users, LastWatch: last, Key: "plex|" + l.RatingKey, Path: l.File(), FromPlex: true, PlexKey: l.RatingKey})
+		}
+	}
+	return out, skipped, problems
+}
+
+// deleteRecording reads the item one more time and deletes it only if it is
+// still the same episode, in a DVR library, with the same file, and watched.
+func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
+	if e.plex == nil || c.PlexKey == "" {
+		return errors.New("Plex isn't connected")
+	}
+	rules := e.DVRRules(ctx)
+	raws, err := e.plex.MetadataRaw(ctx, []string{c.PlexKey})
+	if err != nil {
+		return err
+	}
+	if len(raws) != 1 {
+		return errors.New("it is no longer in Plex")
+	}
+	it, err := plex.ParseLibItem(raws[0])
+	if err != nil {
+		return err
+	}
+	switch {
+	case it.RatingKey != c.PlexKey || it.Type != "episode":
+		return errors.New("Plex now has something else under that id")
+	case !strings.EqualFold(it.GrandparentTitle, c.Title) || fmt.Sprintf("S%02dE%02d", it.ParentIndex, it.Index) != c.Item:
+		return errors.New("it is no longer the same episode")
+	case !inList(rules.Libraries, it.LibrarySectionTitle):
+		return errors.New("it is no longer in a DVR library")
+	case it.File() != c.Path:
+		return errors.New("its file changed")
+	case it.ViewCount == 0:
+		return errors.New("Plex no longer shows it as watched")
+	}
+	if err := e.plex.DeleteRecording(ctx, c.PlexKey); err != nil {
+		if errors.Is(err, plex.ErrUnauthorized) || strings.Contains(err.Error(), "400") || strings.Contains(err.Error(), "403") {
+			return errors.New("Plex refused. Turn on Allow media deletion in Plex under Settings, Library")
+		}
+		return err
+	}
+	return nil
+}

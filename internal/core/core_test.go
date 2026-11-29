@@ -30,6 +30,8 @@ type fakePlex struct {
 	listHits int
 	marked   []string // "ratingKey token" for each /:/scrobble
 	thumbs   int
+
+	refuseDelete bool // as when "Allow media deletion" is off
 }
 
 // tinyPNG is a one-pixel picture.
@@ -65,6 +67,13 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tok := r.Header.Get("X-Plex-Token")
 	if r.Method != http.MethodGet {
 		f.writes = append(f.writes, r.Method+" "+p+"?"+r.URL.RawQuery+" "+tok)
+		if r.Method == http.MethodDelete && strings.HasPrefix(p, "/library/metadata/") {
+			if f.refuseDelete {
+				http.Error(w, "deletion is disabled", http.StatusBadRequest)
+				return
+			}
+			delete(f.items, strings.TrimPrefix(p, "/library/metadata/"))
+		}
 		if p == "/:/rate" {
 			if it, ok := f.items[r.URL.Query().Get("key")]; ok {
 				it["userRating"], _ = strconv.ParseFloat(r.URL.Query().Get("rating"), 64)

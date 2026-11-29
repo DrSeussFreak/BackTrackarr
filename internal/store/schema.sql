@@ -374,6 +374,18 @@ CREATE TABLE IF NOT EXISTS autodelete_log (
   users    TEXT    NOT NULL,
   status   TEXT    NOT NULL
 );
+-- A file that has met its rule waits here before it is deleted, so a mistake
+-- can be cancelled. state: pending, or kept (never delete this file).
+CREATE TABLE IF NOT EXISTS autodelete_pending (
+  key      TEXT PRIMARY KEY,
+  source   TEXT    NOT NULL,
+  title    TEXT    NOT NULL,
+  item     TEXT    NOT NULL,
+  detail   TEXT,
+  ready_at INTEGER NOT NULL,
+  due_at   INTEGER NOT NULL,
+  state    TEXT    NOT NULL DEFAULT 'pending'
+) WITHOUT ROWID;
 
 -- ---------- settings saved from the web UI ----------
 -- Override environment variables. An empty value means "use the default".

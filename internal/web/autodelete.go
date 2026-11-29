@@ -19,6 +19,8 @@ func (s *Server) routesAutoDelete(admin *http.ServeMux) {
 	admin.HandleFunc("POST /autodelete/rule", s.autoDeleteRule)
 	admin.HandleFunc("POST /autodelete/settings", s.autoDeleteSettings)
 	admin.HandleFunc("POST /autodelete/run", s.autoDeleteRun)
+	admin.HandleFunc("POST /autodelete/keep", s.autoDeleteKeep)
+	admin.HandleFunc("POST /autodelete/dvr", s.autoDeleteDVR)
 	admin.HandleFunc("GET /api/now-playing", s.apiNowPlaying)
 	admin.HandleFunc("POST /api/now-playing/end", s.apiEndSession)
 	admin.HandleFunc("POST /import/source/{name}", s.importSource)
@@ -144,13 +146,27 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceDays: t.GraceDays,
 			Enabled: t.Enabled, Users: picks(users, t.Users), Assigned: strings.Join(t.Users, ", ")})
 	}
-	var ready []core.DeleteCandidate
-	var problems []string
+	prev := &core.DeletePreview{}
 	if q.Get("preview") == "1" {
-		if ready, problems, err = s.eng.PreviewAutoDelete(ctx); err != nil {
+		if prev, err = s.eng.PreviewDeletes(ctx); err != nil {
 			s.fail(w, err)
 			return
 		}
+	}
+	ready, problems := prev.Ready, prev.Problems
+	opts := s.eng.AutoDeleteOptions(ctx)
+	dvr := s.eng.DVRRules(ctx)
+	type dvrShow struct {
+		Key, Title, Library string
+		Checked             bool
+	}
+	var dvrShows []dvrShow
+	for _, sh := range s.eng.DVRShows(ctx) {
+		on := false
+		for _, k := range dvr.Shows {
+			on = on || k == sh.RatingKey
+		}
+		dvrShows = append(dvrShows, dvrShow{sh.RatingKey, sh.Title, sh.Section, on})
 	}
 	scope := s.eng.AutoDeleteScope(ctx)
 	servers := make([]string, 0, len(s.cfg.Arr))
@@ -169,6 +185,8 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Search": search, "OnlyOn": onlyOn,
 		"HasUsers": len(users) > 0, "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
 		"Servers": picks(servers, scope.Servers), "Libraries": picks(libraries, scope.Libraries), "Log": log, "NextURL": "?" + next.Encode(),
+		"Skipped": prev.Skipped, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
+		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
 		"HasMore": len(rows) == 100, "Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }
 
@@ -219,6 +237,15 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	delay, err := strconv.Atoi(r.FormValue("delay_hours"))
+	if err != nil || delay < 0 {
+		delay = 24
+	}
+	opts := core.DeleteOptions{DelayHours: delay, Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"]}
+	if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
+		s.fail(w, err)
+		return
+	}
 	on := r.FormValue("master") == "1"
 	if err := s.eng.SetAutoDelete(r.Context(), on); err != nil {
 		s.fail(w, err)
@@ -235,4 +262,52 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) autoDeleteRun(w http.ResponseWriter, r *http.Request) {
 	s.eng.Jobs.Start(s.eng.Context(), "auto-delete", s.eng.RunAutoDeleteOnce)
 	back(w, r, "/autodelete")
+}
+
+// autoDeleteKeep takes one file off the schedule for good, or allows it again.
+func (s *Server) autoDeleteKeep(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	key := r.FormValue("key")
+	if r.FormValue("allow") == "1" {
+		if err := s.eng.AllowFile(ctx, key); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.flash(w, r, "/autodelete?preview=1", "That file can be deleted again once it meets its rule and waits its turn.")
+		return
+	}
+	if err := s.eng.KeepFile(ctx, key, r.FormValue("source"), r.FormValue("title"), r.FormValue("item")); err != nil {
+		s.flash(w, r, "/autodelete?preview=1", "Not kept: "+err.Error()+".")
+		return
+	}
+	s.flash(w, r, "/autodelete?preview=1", "Kept. "+r.FormValue("title")+" "+r.FormValue("item")+" won't be deleted.")
+}
+
+// autoDeleteDVR saves which Plex DVR recordings may be deleted after watching.
+func (s *Server) autoDeleteDVR(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/autodelete", "Could not read the form.")
+		return
+	}
+	grace, err := strconv.Atoi(r.FormValue("grace"))
+	if err != nil || grace < 0 {
+		grace = 1
+	}
+	rules := core.DVRRules{Libraries: r.PostForm["libraries"], Users: r.PostForm["users"], Whole: r.FormValue("whole") == "1",
+		Shows: r.PostForm["shows"], GraceDays: grace}
+	if err := s.eng.SetDVRRules(r.Context(), rules); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.log.Info("auto-delete DVR rules changed", "libraries", len(rules.Libraries), "shows", len(rules.Shows), "whole", rules.Whole)
+	switch {
+	case len(rules.Libraries) == 0:
+		s.flash(w, r, "/autodelete#dvr", "Saved. No library is marked as DVR, so no recordings will be deleted.")
+	case len(rules.Users) == 0:
+		s.flash(w, r, "/autodelete#dvr", "Saved, but nothing will be deleted until you choose who must watch first.")
+	case !rules.Whole && len(rules.Shows) == 0:
+		s.flash(w, r, "/autodelete#dvr", "Saved. Now pick the shows whose recordings may be deleted.")
+	default:
+		s.flash(w, r, "/autodelete#dvr", "Saved. Watched recordings are deleted from Plex after the wait, while the master switch is on.")
+	}
 }

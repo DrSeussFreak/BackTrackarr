@@ -78,6 +78,7 @@ type DeleteRule struct {
 	Users     []string
 	Enabled   bool
 	GraceDays int
+	Tagged    bool // chosen by its tag in Sonarr or Radarr, not by a rule here
 }
 
 const deleteRuleCols = `a.instance, a.arr_id, a.kind, COALESCE(a.title,''), COALESCE(a.year,0), COALESCE(a.tvdb,0), COALESCE(a.tmdb,0),
@@ -309,4 +310,171 @@ func (s *Store) DeleteLog(ctx context.Context, limit int) ([]DeleteLogRow, error
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ---------- the waiting list ----------
+
+// PendingDelete is a file that met its rule and is waiting out the delay, or
+// one the owner chose to keep.
+type PendingDelete struct {
+	Key     string
+	Source  string
+	Title   string
+	Item    string
+	Detail  string // the file's path when it was scheduled
+	ReadyAt int64
+	DueAt   int64
+	Kept    bool
+}
+
+// PendingDeletes returns the waiting list by key.
+func (s *Store) PendingDeletes(ctx context.Context) (map[string]PendingDelete, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT key, source, title, item, COALESCE(detail,''), ready_at, due_at, state FROM autodelete_pending`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]PendingDelete{}
+	for rows.Next() {
+		var p PendingDelete
+		var state string
+		if err := rows.Scan(&p.Key, &p.Source, &p.Title, &p.Item, &p.Detail, &p.ReadyAt, &p.DueAt, &state); err != nil {
+			return nil, err
+		}
+		p.Kept = state == "kept"
+		out[p.Key] = p
+	}
+	return out, rows.Err()
+}
+
+// SchedulePendingDelete starts the wait for a file. One already waiting or
+// kept is left as it is.
+func (s *Store) SchedulePendingDelete(ctx context.Context, p PendingDelete) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO autodelete_pending(key,source,title,item,detail,ready_at,due_at,state) VALUES(?,?,?,?,?,?,?,'pending')`,
+		p.Key, p.Source, p.Title, p.Item, ns(p.Detail), p.ReadyAt, p.DueAt)
+	return err
+}
+
+// KeepPendingDelete marks a file as never to be deleted, whether or not it
+// was already waiting.
+func (s *Store) KeepPendingDelete(ctx context.Context, p PendingDelete) error {
+	now := time.Now().Unix()
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_pending(key,source,title,item,detail,ready_at,due_at,state) VALUES(?,?,?,?,?,?,?,'kept')
+		ON CONFLICT(key) DO UPDATE SET state='kept'`, p.Key, p.Source, p.Title, p.Item, ns(p.Detail), now, now)
+	return err
+}
+
+// DropPendingDelete forgets a file: after it is deleted, when it no longer
+// meets its rule, or when the owner allows a kept file again.
+func (s *Store) DropPendingDelete(ctx context.Context, key string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM autodelete_pending WHERE key=?`, key)
+	return err
+}
+
+// PlexKeysForRule lists the Plex library items of a title's episodes (or the
+// movie) that have been played, found through each play's Plex id.
+func (s *Store) PlexKeysForRule(ctx context.Context, r DeleteRule) (map[[2]int][]string, error) {
+	where, args := s.ruleWhere(r)
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT COALESCE(m.season,0), COALESCE(m.episode,0), i.rating_key
+		FROM plex_items i JOIN media m ON m.plex_guid=i.guid WHERE i.deleted_at IS NULL AND `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[[2]int][]string{}
+	for rows.Next() {
+		var se, ep int
+		var key string
+		if err := rows.Scan(&se, &ep, &key); err != nil {
+			return nil, err
+		}
+		out[[2]int{se, ep}] = append(out[[2]int{se, ep}], key)
+	}
+	return out, rows.Err()
+}
+
+// ArrTagged returns the titles of an instance carrying one of the given tag
+// ids, as rules with nobody assigned yet.
+func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]bool) ([]DeleteRule, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+deleteRuleCols+`, a.data FROM arr_items a
+		LEFT JOIN autodelete_rules r ON r.instance=a.instance AND r.arr_id=a.arr_id
+		WHERE a.instance=? AND a.deleted_at IS NULL`, instance)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DeleteRule
+	for rows.Next() {
+		var r DeleteRule
+		var users string
+		var data []byte
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceDays, &data); err != nil {
+			return nil, err
+		}
+		raw, err := unpack(data)
+		if err != nil {
+			continue
+		}
+		var d struct {
+			Tags []int `json:"tags"`
+		}
+		if json.Unmarshal(raw, &d) != nil {
+			continue
+		}
+		for _, id := range d.Tags {
+			if tagIDs[id] {
+				_ = json.Unmarshal([]byte(users), &r.Users)
+				r.Tagged = true
+				out = append(out, r)
+				break
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// PlexShowsIn lists the archived shows in the given libraries.
+func (s *Store) PlexShowsIn(ctx context.Context, libraries []string) ([]PlexEntry, error) {
+	var out []PlexEntry
+	for _, lib := range libraries {
+		got, err := s.plexEntries(ctx, `type='show' AND section_title=? ORDER BY title COLLATE NOCASE`, lib)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got...)
+	}
+	return out, nil
+}
+
+// WatchedByGuid maps each person (lower case) to their latest play of the
+// item with this Plex id.
+func (s *Store) WatchedByGuid(ctx context.Context, guid string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if guid == "" {
+		return out, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT lower(p.user), MAX(p.watched_at) FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE m.plex_guid=? GROUP BY 1`, guid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u string
+		var at int64
+		if err := rows.Scan(&u, &at); err != nil {
+			return nil, err
+		}
+		out[u] = at
+	}
+	return out, rows.Err()
+}
+
+// ShowBeingWatched reports whether anyone has an episode of this show
+// playing or paused in the last six hours.
+func (s *Store) ShowBeingWatched(ctx context.Context, show string) bool {
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions x JOIN media m ON m.id=x.media_id
+		WHERE m.kind='episode' AND lower(m.show_title)=lower(?) AND x.updated_at > ?`, show, time.Now().Add(-6*time.Hour).Unix()).Scan(&n)
+	return n > 0
 }
