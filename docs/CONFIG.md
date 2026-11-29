@@ -279,7 +279,10 @@ exports. Default `/data/import/clz`.
 **`BACKUP_EVERY`**: How often to back up: `1 hour`, `6 hours`, `12 hours`,
 `1 day`, `2 days`, `3 days`, `1 week`, `2 weeks` or `30 days`. Default `1 day`.
 
-**`BACKUP_KEEP`**: How many backups should be kept? Default `7`.
+**`BACKUP_KEEP`**: How many backups should be kept? Default `7`. The
+**Health** page lists them, shows whether each passed its check, and turns on
+standard 7z backups when encryption is on. See Backups in
+[INSTALL](INSTALL.md).
 
 **`ENCRYPTION_KEY_FILE`**: Path to a key file outside the data volume. Setting
 it encrypts the database and backups. See Encryption in [INSTALL](INSTALL.md).

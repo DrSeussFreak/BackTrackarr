@@ -160,6 +160,7 @@ func run() (bool, error) {
 	if cfg.BackupKeep > 0 {
 		go eng.RunBackups(ctx)
 	}
+	go eng.RunHealth(ctx)
 	go eng.RunCLZWatcher(ctx)
 	go eng.RunStreamWatcher(ctx)
 	go eng.RunShelfWatcher(ctx)
@@ -301,7 +302,7 @@ func setupThrottle(cfg *config.Config, st *store.Store) *throttle.Transport {
 // restoreBackup puts an encrypted backup into an empty data folder.
 func restoreBackup(cfg *config.Config, args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: backtrackarr restore /path/to/backup.btbak")
+		fmt.Fprintln(os.Stderr, "usage: backtrackarr restore /path/to/backup.7z (or an older .btbak)")
 		return 2
 	}
 	useDataTemp(cfg.DataDir)

@@ -91,6 +91,9 @@ type Jobs struct {
 	runners map[string]JobRunner
 	working bool
 	wg      sync.WaitGroup
+
+	// Blocked, when set, gives a reason new imports can't start right now.
+	Blocked func() string
 }
 
 // NewJobs makes the job list. dir is the data folder.
@@ -213,6 +216,11 @@ func moveFile(from, to string) error {
 func (j *Jobs) StartDurable(kind, name string, data any, files []ImportFile, unique bool) (bool, error) {
 	if j.st == nil {
 		return false, errors.New("job storage isn't available")
+	}
+	if j.Blocked != nil {
+		if why := j.Blocked(); why != "" {
+			return false, errors.New(why)
+		}
 	}
 	if unique {
 		j.mu.Lock()

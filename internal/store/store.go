@@ -19,7 +19,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -885,6 +884,16 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 	tmp := name + ".partial"
 	os.Remove(tmp)
 	_, _ = s.DB.ExecContext(ctx, `PRAGMA optimize`) // keeps query plans good as tables grow
+	if pw := s.archivePassword(ctx); pw != "" {
+		out, err := s.backupStandard(ctx, strings.TrimSuffix(name, ".db")+".7z", pw)
+		if err != nil {
+			return "", err
+		}
+		// It was opened and checked before it was kept.
+		s.recordCheck(ctx, out, BackupCheck{At: time.Now().Unix(), OK: true})
+		s.rotateBackups(ctx, keep)
+		return out, nil
+	}
 	var key []byte
 	target := tmp
 	if s.enc != nil {
@@ -922,19 +931,33 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 	} else if err := os.Rename(tmp, name); err != nil {
 		return "", err
 	}
+	// Open the finished file as a restore would. One that fails is not kept,
+	// and never pushes a good one out.
+	if c := s.VerifyBackup(ctx, name); !c.OK {
+		os.Remove(name)
+		s.forgetOldChecks(ctx)
+		return "", fmt.Errorf("the new backup failed its check, so it was not kept: %s", c.Problem)
+	}
+	s.rotateBackups(ctx, keep)
+	return name, nil
+}
+
+func (s *Store) recordCheck(ctx context.Context, path string, c BackupCheck) {
+	if b, err := json.Marshal(c); err == nil {
+		_ = s.SetKV(context.WithoutCancel(ctx), backupCheckPrefix+filepath.Base(path), string(b))
+	}
+}
+
+// rotateBackups keeps the newest `keep` backups, whatever their format.
+func (s *Store) rotateBackups(ctx context.Context, keep int) {
 	if keep > 0 {
-		files, _ := filepath.Glob(filepath.Join(dir, "backtrackarr-*.db"))
-		gz, _ := filepath.Glob(filepath.Join(dir, "backtrackarr-*.db.gz"))
-		files = append(files, gz...)
-		sealed, _ := filepath.Glob(filepath.Join(dir, "backtrackarr-*.btbak"))
-		files = append(files, sealed...)
-		sort.Strings(files)
+		files := s.backupPaths()
 		for len(files) > keep {
 			os.Remove(files[0])
 			files = files[1:]
 		}
 	}
-	return name, nil
+	s.forgetOldChecks(ctx)
 }
 
 // checkSnapshot runs SQLite's integrity check on a finished backup.

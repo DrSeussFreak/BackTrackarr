@@ -1,0 +1,81 @@
+{{define "content"}}
+<div class="head"><h1>Health</h1></div>
+
+<section class="panel">
+  <h2>Database</h2>
+  {{with .Report}}
+    {{if .Damaged}}
+    <p><span class="bad">● Damaged.</span> The last check found a problem: <span class="mono small">{{.Damaged}}</span></p>
+    <p>Nothing has been changed. Imports and upkeep are paused. Plays are still recorded.</p>
+    <h3>What to do</h3>
+    <ol>
+      <li>Stop the BackTrackarr container.</li>
+      <li>In the data folder, rename <code>backtrackarr.db</code> so it is kept but out of the way.</li>
+      <li>Restore {{if $.LastGood}}<b>{{$.LastGood}}</b>, your newest backup that passed its check{{else}}your newest backup{{end}}, with the restore command in <a href="https://github.com/DrSeussFreak/BackTrackarr/blob/main/docs/INSTALL.md" target="_blank" rel="noopener noreferrer">the install guide</a>.</li>
+      <li>Start the container again.</li>
+    </ol>
+    {{else}}
+    <p><span class="ok">● Healthy.</span> Last checked {{ts .At}}{{if .Thorough}} (thorough check){{end}}.</p>
+    {{end}}
+  {{else}}
+    <p class="muted">Not checked yet. The first check runs a few minutes after start.</p>
+  {{end}}
+  <table class="kv">
+    <tr><td>Database size</td><td>{{.Size}}{{with .Growth}} <span class="muted small">({{.}})</span>{{end}}</td></tr>
+    <tr><td>Waiting changes</td><td>{{.WAL}}</td></tr>
+    {{if .HasWaste}}<tr><td>Empty space inside</td><td>{{.Wasted}}</td></tr>{{end}}
+    <tr><td>Free disk space</td><td>{{.Free}}</td></tr>
+  </table>
+  {{with .Report}}
+    {{range .Warnings}}<p class="bad small">⚠ {{.}}</p>{{end}}
+    {{if .Did}}<h3>Done by the last check</h3><ul class="small">{{range .Did}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{with .Skipped}}<p class="muted small">{{.}}</p>{{end}}
+  {{end}}
+  <form method="post" action="/health/check" class="row"><button>Check now</button>
+    <span class="muted small">Runs every night around 4 a.m. A thorough check, with a test of every backup, runs weekly.</span></form>
+</section>
+
+<section class="panel">
+  <h2>Backups</h2>
+  {{if .Backups}}
+  <div class="scroll"><table>
+    <tr><th>Backup</th><th>Format</th><th>Size</th><th>Check</th></tr>
+    {{range .Backups}}
+    <tr>
+      <td><span class="mono small">{{.Name}}</span><div class="muted small">{{ts .Made}}</div></td>
+      <td class="small">{{.FormatText}}</td>
+      <td class="small nowrap">{{.SizeText}}</td>
+      <td class="small">{{with .Check}}{{if .OK}}<span class="ok">✓ Passed</span>{{else}}<span class="bad">✗ Failed</span><div class="bad">{{.Problem}}</div>{{end}}<div class="muted">{{ts .At}}</div>{{else}}<span class="muted">Not checked yet</span>{{end}}</td>
+    </tr>
+    {{end}}
+  </table></div>
+  {{else}}<p class="muted">No backups yet.</p>{{end}}
+  <div class="row">
+    <form method="post" action="/backup"><button>Back up now</button></form>
+    {{if .Backups}}<form method="post" action="/health/backups/check"><button class="ghost">Test all backups</button></form>{{end}}
+    <span class="muted small">Every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}. <a href="/settings">Change</a></span>
+  </div>
+  <p class="muted small">Each new backup is opened and checked before it is kept: it decrypts, the database passes SQLite's own check, and its row counts match. One that fails is thrown away and never replaces a good one.</p>
+</section>
+
+<section class="panel">
+  <h2>Standard backups</h2>
+  {{if not .Encrypted}}
+  <p>Encryption is off, so backups are ordinary SQLite files (compressed with gzip) that any SQLite tool can open. <a href="/encryption">Turn on encryption</a> to get encrypted backups.</p>
+  {{else if .Standard}}
+  <p><span class="ok">● On.</span> Each backup is a 7z archive protected with AES-256. 7-Zip, Keka or PeaZip opens it with your <b>recovery key</b> as the password, with no need for BackTrackarr. Inside is a normal SQLite database, the main tables as CSV and JSON, and a README.</p>
+  <form method="post" action="/health/standard" onsubmit="return confirm('Go back to the older .btbak format for new backups?')">
+    <input type="hidden" name="off" value="1"><button class="ghost">Turn off</button>
+  </form>
+  {{else}}
+  <p>Backups are in BackTrackarr's own <code>.btbak</code> format, which only BackTrackarr can open. Standard backups are 7z archives protected with AES-256 that 7-Zip, Keka or PeaZip can open, holding a normal SQLite database plus CSV and JSON files.</p>
+  <p class="small">The archive's password is your recovery key. BackTrackarr doesn't have it any more, so type it once. It is then kept inside the encrypted database.</p>
+  <form method="post" action="/health/standard" class="row" autocomplete="off">
+    <input name="recovery" aria-label="Recovery key" placeholder="ABCD-EFGH-…" autocomplete="off" spellcheck="false" size="40">
+    <button>Turn on standard backups</button>
+  </form>
+  {{end}}
+</section>
+
+{{template "jobs" .Jobs}}
+{{end}}

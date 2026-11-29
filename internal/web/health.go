@@ -1,0 +1,94 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+func (s *Server) routesHealth(admin *http.ServeMux) {
+	admin.HandleFunc("GET /health", s.healthPage)
+	admin.HandleFunc("POST /health/check", s.healthCheckNow)
+	admin.HandleFunc("POST /health/backups/check", s.healthVerifyBackups)
+	admin.HandleFunc("POST /health/standard", s.healthStandard)
+}
+
+func size(n int64) string {
+	switch {
+	case n < 0:
+		return "unknown"
+	case n >= 1<<30:
+		return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GB"
+	case n >= 1<<20:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	}
+	return strconv.FormatInt(max(n>>10, 1), 10) + " KB"
+}
+
+type backupRow struct {
+	store.BackupFile
+	SizeText, FormatText string
+}
+
+func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	stats, _ := s.st.DBStats(ctx)
+	var rows []backupRow
+	for _, b := range s.st.Backups(ctx) {
+		label := map[string]string{"standard": "Standard (7z, AES-256)", "encrypted": "BackTrackarr only (.btbak)", "plain": "Not encrypted"}[b.Format]
+		rows = append(rows, backupRow{b, size(b.Size), label})
+	}
+	rep := s.eng.LastHealth(ctx)
+	data := M{"Title": "Health", "Nav": "health", "Flash": takeFlash(w, r), "Report": rep, "Backups": rows,
+		"Size": size(stats.Size), "WAL": size(stats.WAL), "Free": size(stats.DiskFree), "Wasted": size(stats.Wasted()), "HasWaste": stats.Wasted() > 16<<20,
+		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
+		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning()}
+	if rep != nil && rep.GrowthDay > 0 {
+		sign := "+"
+		g := rep.Growth
+		if g < 0 {
+			sign, g = "−", -g
+		}
+		data["Growth"] = sign + size(g) + " in " + strconv.Itoa(rep.GrowthDay) + " days"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, "health", data)
+}
+
+func (s *Server) healthCheckNow(w http.ResponseWriter, r *http.Request) {
+	s.eng.Jobs.Start(s.eng.Context(), "health check", func(ctx context.Context, report func(string)) error {
+		return s.eng.HealthCheck(ctx, true, report)
+	})
+	back(w, r, "/health")
+}
+
+func (s *Server) healthVerifyBackups(w http.ResponseWriter, r *http.Request) {
+	s.eng.Jobs.Start(s.eng.Context(), "test backups", s.eng.VerifyBackups)
+	back(w, r, "/health")
+}
+
+// healthStandard turns standard backups on (with the recovery key) or off.
+func (s *Server) healthStandard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if r.FormValue("off") == "1" {
+		if err := s.st.DisableStandardBackups(ctx); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.flash(w, r, "/health", "Standard backups are off. New backups use the older .btbak format.")
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("recovery"))
+	if key == "" {
+		s.flash(w, r, "/health", "Type your recovery key first.")
+		return
+	}
+	if err := s.st.EnableStandardBackups(ctx, key); err != nil {
+		s.flash(w, r, "/health", "Not turned on: "+err.Error()+".")
+		return
+	}
+	s.flash(w, r, "/health", "Standard backups are on. Press Back up now to make the first one.")
+}

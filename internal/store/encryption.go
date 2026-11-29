@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/sevenzip"
 	"github.com/DrSeussFreak/BackTrackarr/internal/vault"
 )
 
@@ -250,6 +252,10 @@ func (s *Store) PendingRecoveryKey(ctx context.Context) (string, error) {
 
 // ClearRecoveryKey removes the only readable copy of the recovery key.
 func (s *Store) ClearRecoveryKey(ctx context.Context) error {
+	// A new setup gets standard backups without typing the key back in.
+	if pending, _ := s.GetKV(ctx, recoveryPendingKey); pending != "" && s.archivePassword(ctx) == "" {
+		_ = s.EnableStandardBackups(ctx, pending)
+	}
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM kv WHERE k=?`, recoveryPendingKey)
 	return err
 }
@@ -271,6 +277,9 @@ func (s *Store) UnencryptedCopies() []string {
 // EncryptedBackups lists encrypted backups, oldest first.
 func (s *Store) EncryptedBackups() []string {
 	m, _ := filepath.Glob(filepath.Join(s.dir, "backups", "backtrackarr-*.btbak"))
+	z, _ := filepath.Glob(filepath.Join(s.dir, "backups", "backtrackarr-*.7z"))
+	m = append(m, z...)
+	sort.Slice(m, func(a, b int) bool { return filepath.Base(m[a]) < filepath.Base(m[b]) })
 	return m
 }
 
@@ -298,6 +307,12 @@ func (s *Store) RemoveUnencrypted(ctx context.Context) (int, error) {
 }
 
 func (s *Store) verifyBackup(ctx context.Context, name string) error {
+	if backupFormat(name) == "standard" {
+		if c := s.VerifyBackup(ctx, name); !c.OK {
+			return errors.New(c.Problem)
+		}
+		return nil
+	}
 	tmp, err := os.CreateTemp("", "backtrackarr-verify-*")
 	if err != nil {
 		return err
@@ -333,6 +348,9 @@ func RestoreBackup(ctx context.Context, dir, file, keyFile, recovery string) err
 	kf, err := vault.ReadKeyFile(keyFile)
 	if err != nil {
 		return err
+	}
+	if sevenzip.IsArchive(file) {
+		return restoreArchive(ctx, dir, file, kf, recovery)
 	}
 	v, err := vault.ReadBackupVault(file)
 	if err != nil {

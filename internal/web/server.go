@@ -145,7 +145,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -196,12 +196,16 @@ func (s *Server) Handler() http.Handler {
 	s.routesSetup(admin)
 	s.routesImport(root, admin)
 	s.routesAutoDelete(admin)
+	s.routesHealth(admin)
 	root.Handle("/", s.guard(admin))
 	return root
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" {
+		data["Alerts"] = s.eng.Alerts(context.Background())
+	}
 	if err := s.tmpl[page].ExecuteTemplate(w, "layout", data); err != nil {
 		s.log.Error("render", "page", page, "err", err)
 	}

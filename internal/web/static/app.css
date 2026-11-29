@@ -115,6 +115,11 @@ form.inline { display: inline; }
 .authbox { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--accent); border-radius: 6px; }
 .pager { text-align: right; margin: 12px 0 0; }
 .flash { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 14px; }
+.flash.alert { border-color: var(--bad, #e5484d); }
+table.kv { width: auto; margin: 8px 0 12px; }
+table.kv td { padding: 3px 18px 3px 0; border: 0; }
+table.kv td:first-child { color: var(--muted); }
+.scroll { overflow-x: auto; }
 .tag.private { color: var(--bad); }
 label.small { display: inline-flex; gap: 4px; align-items: center; }
 .signout { margin-left: auto; }

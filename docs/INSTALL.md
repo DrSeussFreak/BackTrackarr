@@ -315,6 +315,28 @@ and the last 7 are kept. Change both in Settings (`BACKUP_EVERY`, `BACKUP_KEEP`)
 unzip it (`gunzip backtrackarr-….db.gz`), and put it in place as
 `backtrackarr.db`.
 
+Every new backup is opened and checked before it is kept: the database inside
+must pass SQLite's own check. A backup that fails is thrown away and never
+replaces a good one. The **Health** page lists each backup with its result,
+and can test them all again.
+
+## Health
+
+The **Health** page shows the state of the database. A check runs every night
+around 4 a.m. local time, and a thorough one weekly:
+
+- SQLite's integrity and foreign-key checks, the size of the database and its
+  write log, free disk space, and growth over the last month.
+- Upkeep while nothing else is running: refreshed query statistics, an
+  oversized write log trimmed, expired sign-ins removed, a job stuck for a
+  day stopped, and the database compacted when a quarter of it is empty
+  space. A backup is always taken before compacting.
+- Weekly, every backup is opened and tested as a restore would open it.
+
+If the database is damaged, nothing is repaired automatically. Imports and
+upkeep pause, a notice appears on every page, and Health names the newest
+backup that passed its check, with the steps to restore it.
+
 
 ## Encryption and Google Drive backups
 
@@ -333,10 +355,25 @@ copy, checks every table, and then switches to it.
 - **Google Drive** receives only encrypted backups. It uses your own Google
   client and the `drive.file` scope, so the app sees only files it created.
 
-To restore on a new server, into an empty data folder:
+**Standard backups.** With encryption on, backups can be ordinary 7z archives
+protected with AES-256, which 7-Zip, Keka, PeaZip or p7zip open without
+BackTrackarr. The password is your recovery key, in capitals with the dashes.
+Inside are a normal SQLite database (`backtrackarr.db`), the main tables as
+CSV and JSON, and a README.
+
+- A new setup gets them as soon as you confirm you saved the recovery key.
+- On an existing setup, open **Health**, type the recovery key once under
+  *Standard backups*, and press **Turn on standard backups**. The key is then
+  kept inside the encrypted database.
+- While a backup is made, a plain copy of the database exists for a moment in
+  the container's temporary folder. It is overwritten and deleted afterwards.
+- Older `.btbak` backups stay valid and can still be restored.
+
+To restore on a new server, into an empty data folder (a `.7z` or an older
+`.btbak`):
 
 ```bash
-docker run --rm -v backtrackarr-data:/data -v /opt/backtrackarr-secrets/backtrackarr.key:/run/secrets/backtrackarr.key:ro -e ENCRYPTION_KEY_FILE=/run/secrets/backtrackarr.key -e RECOVERY_KEY ghcr.io/drseussfreak/backtrackarr:latest restore /data/backups/YOUR-BACKUP.btbak
+docker run --rm -v backtrackarr-data:/data -v /opt/backtrackarr-secrets/backtrackarr.key:/run/secrets/backtrackarr.key:ro -e ENCRYPTION_KEY_FILE=/run/secrets/backtrackarr.key -e RECOVERY_KEY ghcr.io/drseussfreak/backtrackarr:latest restore /data/backups/YOUR-BACKUP.7z
 ```
 
 `RECOVERY_KEY` is needed only if the key file is new.

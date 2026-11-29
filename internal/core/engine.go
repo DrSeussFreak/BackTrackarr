@@ -37,14 +37,21 @@ type Engine struct {
 	users    []PlexUser
 	usersAt  time.Time
 
-	drive driveState
-	hooks arrHooks
+	drive  driveState
+	hooks  arrHooks
+	health healthState
 }
 
 func New(ctx context.Context, cfg *config.Config, st *store.Store, px *plex.Client, all []sinks.Sink, log *slog.Logger) *Engine {
 	e := &Engine{ctx: ctx, cfg: cfg, st: st, plex: px, sinks: all, log: log, wake: make(chan struct{}, 1),
 		Jobs: NewJobs(ctx, st, cfg.DataDir, log), sections: map[string]string{}}
 	e.registerJobRunners()
+	e.Jobs.Blocked = func() string {
+		if e.Damaged(e.ctx) {
+			return "the database failed its health check, so imports are paused; see Health"
+		}
+		return ""
+	}
 	return e
 }
 

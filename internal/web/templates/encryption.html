@@ -77,7 +77,7 @@ sudo chmod 400 /opt/backtrackarr-secrets/backtrackarr.key</code></pre></li>
 <section class="panel">
   <h2>Back up</h2>
   <form method="post" action="/backup" class="row"><button>Back up now</button>
-    <span class="muted small">{{.Backups}} encrypted backup{{if ne .Backups 1}}s{{end}} on this server. Runs every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}. <a href="/settings">Change</a></span></form>
+    <span class="muted small">{{.Backups}} encrypted backup{{if ne .Backups 1}}s{{end}} on this server. Runs every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}. <a href="/settings">Change</a> · <a href="/health">See and test backups</a></span></form>
 </section>
 
 {{template "jobs" .Jobs}}

@@ -1,0 +1,373 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// Health checks run once a day in the small hours: the database is checked,
+// tidied when that is safe, and once a week every backup is opened as a
+// restore would open it. Anything that needs a person shows on every page.
+
+const (
+	healthReportKey = "health|report"
+	healthSizesKey  = "health|sizes"
+	healthAlertKey  = "health|alerts"
+
+	healthHour      = 4        // local time
+	bigWAL          = 64 << 20 // trimmed above this
+	wasteToCompact  = 64 << 20 // compacted when this much, and a quarter of the file, is empty
+	stuckAfter      = 24 * time.Hour
+	thoroughEvery   = 7 * 24 * time.Hour
+	lowDiskMinimum  = 1 << 30
+	sizeHistoryDays = 90
+)
+
+// HealthReport is what the last check found and did.
+type HealthReport struct {
+	At        int64         `json:"at"`
+	Thorough  bool          `json:"thorough"`
+	LastDeep  int64         `json:"last_deep"` // last thorough check and backup test
+	Damaged   string        `json:"damaged,omitempty"`
+	Stats     store.DBStats `json:"stats"`
+	Growth    int64         `json:"growth"`      // bytes over GrowthDays
+	GrowthDay int           `json:"growth_days"` // days that covers
+	Did       []string      `json:"did,omitempty"`
+	Warnings  []string      `json:"warnings,omitempty"`
+	Skipped   string        `json:"skipped,omitempty"` // why upkeep didn't run
+}
+
+type healthState struct {
+	mu     sync.Mutex
+	loaded bool
+	alerts map[string]string // db | backup | verify -> one plain sentence
+	busy   bool
+}
+
+func (e *Engine) loadAlerts(ctx context.Context) {
+	h := &e.health
+	if h.loaded {
+		return
+	}
+	h.alerts = map[string]string{}
+	if v, _ := e.st.GetKV(ctx, healthAlertKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &h.alerts)
+	}
+	h.loaded = true
+}
+
+// setAlert raises or (with an empty message) clears one alert.
+func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
+	h := &e.health
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e.loadAlerts(ctx)
+	if h.alerts[kind] == msg {
+		return
+	}
+	if msg == "" {
+		delete(h.alerts, kind)
+	} else {
+		h.alerts[kind] = msg
+	}
+	if b, err := json.Marshal(h.alerts); err == nil {
+		_ = e.st.SetKV(context.WithoutCancel(ctx), healthAlertKey, string(b))
+	}
+}
+
+// Alerts are the problems that need a person, most serious first.
+func (e *Engine) Alerts(ctx context.Context) []string {
+	h := &e.health
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e.loadAlerts(ctx)
+	var out []string
+	for _, k := range []string{"db", "backup", "verify"} {
+		if m := h.alerts[k]; m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Damaged reports whether the last check found the database damaged.
+func (e *Engine) Damaged(ctx context.Context) bool {
+	h := &e.health
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e.loadAlerts(ctx)
+	return h.alerts["db"] != ""
+}
+
+// LastHealth is the most recent report, or nil before the first check.
+func (e *Engine) LastHealth(ctx context.Context) *HealthReport {
+	v, _ := e.st.GetKV(ctx, healthReportKey)
+	if v == "" {
+		return nil
+	}
+	var r HealthReport
+	if json.Unmarshal([]byte(v), &r) != nil {
+		return nil
+	}
+	return &r
+}
+
+// nextHealth is the next 4 a.m. at least 20 hours after the last check; a
+// first check runs a few minutes after start.
+func nextHealth(last int64, now time.Time) time.Duration {
+	if last == 0 {
+		return 10 * time.Minute
+	}
+	t := time.Unix(last, 0).Add(20 * time.Hour)
+	if t.Before(now) {
+		t = now
+	}
+	at := time.Date(t.Year(), t.Month(), t.Day(), healthHour, 0, 0, 0, now.Location())
+	if at.Before(t) {
+		at = at.AddDate(0, 0, 1)
+	}
+	return max(at.Sub(now), 10*time.Minute)
+}
+
+// RunHealth checks the database daily.
+func (e *Engine) RunHealth(ctx context.Context) {
+	last := int64(0)
+	if r := e.LastHealth(ctx); r != nil {
+		last = r.At
+	}
+	t := time.NewTimer(nextHealth(last, time.Now()))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		e.Jobs.Start(ctx, "health check", func(ctx context.Context, report func(string)) error {
+			return e.HealthCheck(ctx, false, report)
+		})
+		t.Reset(nextHealth(time.Now().Unix(), time.Now()))
+	}
+}
+
+// otherWork reports whether a job other than the health check is running,
+// such as an import.
+func (e *Engine) otherWork() bool {
+	for _, j := range e.Jobs.List() {
+		if j.Running && j.Name != "health check" {
+			return true
+		}
+	}
+	return false
+}
+
+func mb(n int64) string {
+	if n >= 1<<30 {
+		return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GB"
+	}
+	return strconv.FormatInt(max(n>>20, 1), 10) + " MB"
+}
+
+// HealthCheck checks the database, tidies it when that is safe, and (when
+// deep, or once a week) opens every backup to test it. It never repairs
+// anything without a fresh backup first.
+func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)) error {
+	h := &e.health
+	h.mu.Lock()
+	if h.busy {
+		h.mu.Unlock()
+		return fmt.Errorf("a health check is already running")
+	}
+	h.busy = true
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.busy = false
+		h.mu.Unlock()
+	}()
+
+	now := time.Now()
+	r := HealthReport{At: now.Unix()}
+	if prev := e.LastHealth(ctx); prev != nil {
+		r.LastDeep = prev.LastDeep
+	}
+	r.Thorough = deep || now.Sub(time.Unix(r.LastDeep, 0)) >= thoroughEvery
+	save := func() {
+		if b, err := json.Marshal(r); err == nil {
+			_ = e.st.SetKV(context.WithoutCancel(ctx), healthReportKey, string(b))
+		}
+	}
+
+	report("checking the database")
+	if err := e.st.CheckLive(ctx, r.Thorough); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// Nothing is repaired or tidied from here: a damaged database is left
+		// exactly as it is, and no backup is rotated out.
+		r.Damaged = err.Error()
+		r.Stats, _ = e.st.DBStats(ctx)
+		msg := "The database failed its health check. Imports and upkeep are paused so nothing gets worse."
+		if good := e.lastGoodBackup(ctx); good != "" {
+			msg += " Your last checked backup is " + good + "."
+		}
+		e.setAlert(ctx, "db", msg+" See Health for what to do.")
+		save()
+		e.log.Error("health: database failed its check", "err", err)
+		return fmt.Errorf("the database failed its check: %w", err)
+	}
+	e.setAlert(ctx, "db", "")
+
+	stats, err := e.st.DBStats(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Upkeep, only while nothing else is working.
+	if e.otherWork() {
+		r.Skipped = "An import or another job was running, so upkeep waits for the next check."
+	} else {
+		e.st.Optimize(ctx)
+		if n, err := e.st.DropExpiredSessions(ctx); err == nil && n > 0 {
+			r.Did = append(r.Did, fmt.Sprintf("Removed %d expired sign-ins.", n))
+		}
+		if stats.WAL > bigWAL {
+			report("trimming the write log")
+			if err := e.st.TrimWAL(ctx); err == nil {
+				r.Did = append(r.Did, "Trimmed a "+mb(stats.WAL)+" write log.")
+			}
+		}
+		if w := stats.Wasted(); w > wasteToCompact && w*4 > stats.Size {
+			switch {
+			case stats.DiskFree >= 0 && stats.DiskFree < 2*stats.Size:
+				r.Warnings = append(r.Warnings, "The database has "+mb(w)+" of empty space, but the disk is too full to compact it safely.")
+			default:
+				report("backing up before compacting")
+				if err := e.BackupNow(ctx, report); err != nil {
+					r.Warnings = append(r.Warnings, "Compacting was skipped because the backup before it failed.")
+				} else if err := e.st.Compact(ctx); err != nil {
+					r.Warnings = append(r.Warnings, "Compacting the database didn't finish: "+err.Error())
+				} else {
+					r.Did = append(r.Did, "Backed up, then compacted the database and freed "+mb(w)+".")
+				}
+			}
+		}
+	}
+	for _, j := range e.Jobs.List() {
+		if j.State == JobRunning && !j.Stopping && j.Name != "health check" && now.Sub(j.Updated) > stuckAfter {
+			if e.Jobs.Stop(j.ID) == nil {
+				r.Did = append(r.Did, fmt.Sprintf("Stopped %q, which had made no progress for a day. Start it again from Jobs.", j.Name))
+			}
+		}
+	}
+
+	if r.Thorough {
+		list := e.st.Backups(ctx)
+		failed := 0
+		for i, b := range list {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			report(fmt.Sprintf("testing backup %d of %d", i+1, len(list)))
+			if c := e.st.VerifyBackup(ctx, b.Path); !c.OK {
+				failed++
+			}
+		}
+		if failed > 0 {
+			e.setAlert(ctx, "verify", fmt.Sprintf("%d of your %d backups failed a test restore. See Health.", failed, len(list)))
+		} else {
+			e.setAlert(ctx, "verify", "")
+			if len(list) > 0 {
+				r.Did = append(r.Did, fmt.Sprintf("Opened and tested all %d backups.", len(list)))
+			}
+		}
+		r.LastDeep = now.Unix()
+	}
+
+	r.Stats, _ = e.st.DBStats(ctx)
+	r.Growth, r.GrowthDay = e.trackSize(ctx, now, r.Stats.Size)
+	if f := r.Stats.DiskFree; f >= 0 && f < max(lowDiskMinimum, 2*r.Stats.Size) {
+		r.Warnings = append(r.Warnings, "Only "+mb(f)+" of disk space is free. Backups and compacting need about twice the database's size.")
+	}
+	if e.cfg.BackupKeep > 0 {
+		v, _ := e.st.GetKV(ctx, backupLastKey)
+		if at, _ := strconv.ParseInt(v, 10, 64); at > 0 && now.Sub(time.Unix(at, 0)) > 2*e.cfg.BackupInterval()+time.Hour {
+			r.Warnings = append(r.Warnings, "The last backup is older than it should be.")
+		}
+	}
+	save()
+	report("done")
+	return nil
+}
+
+func (e *Engine) lastGoodBackup(ctx context.Context) string {
+	for _, b := range e.st.Backups(ctx) {
+		if b.Check != nil && b.Check.OK {
+			return b.Name
+		}
+	}
+	return ""
+}
+
+// LastGoodBackup names the newest backup that passed its check.
+func (e *Engine) LastGoodBackup(ctx context.Context) string { return e.lastGoodBackup(ctx) }
+
+type sizePoint struct {
+	Day  string `json:"d"`
+	Size int64  `json:"s"`
+}
+
+// trackSize keeps one size a day and returns the growth over up to 30 days.
+func (e *Engine) trackSize(ctx context.Context, now time.Time, size int64) (int64, int) {
+	var pts []sizePoint
+	if v, _ := e.st.GetKV(ctx, healthSizesKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &pts)
+	}
+	day := now.Format("2006-01-02")
+	if n := len(pts); n > 0 && pts[n-1].Day == day {
+		pts[n-1].Size = size
+	} else {
+		pts = append(pts, sizePoint{day, size})
+	}
+	if len(pts) > sizeHistoryDays {
+		pts = pts[len(pts)-sizeHistoryDays:]
+	}
+	if b, err := json.Marshal(pts); err == nil {
+		_ = e.st.SetKV(context.WithoutCancel(ctx), healthSizesKey, string(b))
+	}
+	from := pts[max(0, len(pts)-31)]
+	then, err := time.ParseInLocation("2006-01-02", from.Day, now.Location())
+	if err != nil {
+		return 0, 0
+	}
+	return size - from.Size, int(now.Sub(then).Hours() / 24)
+}
+
+// VerifyBackups opens every backup now and records what it finds.
+func (e *Engine) VerifyBackups(ctx context.Context, report func(string)) error {
+	list := e.st.Backups(ctx)
+	failed := 0
+	for i, b := range list {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		report(fmt.Sprintf("testing %d of %d: %s", i+1, len(list), filepath.Base(b.Name)))
+		if c := e.st.VerifyBackup(ctx, b.Path); !c.OK {
+			failed++
+		}
+	}
+	if failed > 0 {
+		e.setAlert(ctx, "verify", fmt.Sprintf("%d of your %d backups failed a test restore. See Health.", failed, len(list)))
+		return fmt.Errorf("%d of %d backups failed", failed, len(list))
+	}
+	e.setAlert(ctx, "verify", "")
+	report(fmt.Sprintf("all %d backups passed", len(list)))
+	return nil
+}

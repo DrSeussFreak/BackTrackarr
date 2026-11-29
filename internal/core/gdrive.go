@@ -400,7 +400,7 @@ func (e *Engine) UploadBackup(ctx context.Context, name string) (err error) {
 			_ = e.st.SetKV(context.WithoutCancel(ctx), driveStatusKey, string(b))
 		}
 	}()
-	if !strings.HasSuffix(name, ".btbak") || !e.st.Encrypted() {
+	if !(strings.HasSuffix(name, ".btbak") || strings.HasSuffix(name, ".7z")) || !e.st.Encrypted() {
 		return errors.New("only encrypted backups can be sent to Google Drive")
 	}
 	f, err := os.Open(name)
@@ -524,8 +524,12 @@ func (e *Engine) pruneDrive(ctx context.Context, folder string) error {
 func (e *Engine) BackupNow(ctx context.Context, report func(string)) error {
 	name, err := e.st.Backup(ctx, e.cfg.BackupKeep)
 	if err != nil {
+		if ctx.Err() == nil {
+			e.setAlert(ctx, "backup", "The last backup failed: "+err.Error()+".")
+		}
 		return err
 	}
+	e.setAlert(ctx, "backup", "")
 	report("wrote " + filepath.Base(name))
 	if err := e.st.SetKV(ctx, backupLastKey, strconv.FormatInt(time.Now().Unix(), 10)); err != nil {
 		e.log.Warn("backup time not saved", "err", err)
