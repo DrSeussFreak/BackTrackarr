@@ -8,12 +8,13 @@
   <form method="get" class="inline">
     <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
     <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
-      <option value="">Everyone</option>
+      <option value="all" {{if not .User}}selected{{end}}>Everyone</option>
       {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}}</option>{{end}}
     </select>
   </form>
 </div>
 
+{{if not .IsSeason}}{{template "titleinfo" .Info}}{{end}}
 <section class="panel">
   <div class="cards">
     <div class="card"><div class="k">Episodes watched</div><div class="v">{{.Watched}} <span class="muted small">of {{.Total}}</span></div></div>
@@ -50,7 +51,7 @@
     <tbody>
     {{range .Seasons}}
     <tr>
-      <td><a class="title" href="{{showurl $.Show .Number}}{{if $.User}}&user={{$.User}}{{end}}">{{if .Number}}Season {{.Number}}{{else}}Specials{{end}}</a></td>
+      <td><a class="title" href="{{showurl $.Show .Number}}&user={{if $.User}}{{$.User}}{{else}}all{{end}}">{{if .Number}}Season {{.Number}}{{else}}Specials{{end}}</a></td>
       <td>{{.Watched}} of {{.Total}}{{if eq .Watched .Total}} <span class="ok">✓</span>{{end}}</td>
       <td>{{.Plays}}</td>
       <td class="mono small nowrap">{{if .Last}}{{ts .Last}}{{end}}</td>

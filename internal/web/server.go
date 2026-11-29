@@ -118,6 +118,7 @@ var funcs = template.FuncMap{
 		return num(int64(n)) + " votes"
 	},
 	"titlelinks": titleLinks,
+	"findurl":    findURL,
 	"ratedfrom":  ratedFrom,
 	"showurl":    showURL,
 	"imdbfind":   func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },

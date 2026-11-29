@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ func (s *Server) routesTitles(admin *http.ServeMux) {
 	admin.HandleFunc("GET /show", s.showPage)
 	admin.HandleFunc("GET /title/{id}", s.titlePage)
 	admin.HandleFunc("GET /find", s.findTitle)
+	admin.HandleFunc("GET /art/{source}/{name}", s.art)
 	admin.HandleFunc("GET /mark", s.markPreview)
 	admin.HandleFunc("POST /mark", s.markRun)
 }
@@ -59,14 +61,25 @@ type seasonRow struct {
 	Last    int64
 }
 
-func (s *Server) pickUser(r *http.Request) string {
-	return strings.TrimSpace(r.URL.Query().Get("user"))
+// pickUser is whose plays a title page shows: the person chosen, everyone
+// for "all", and otherwise the main user, so the ticks match what Mark as
+// watched would do.
+func (s *Server) pickUser(r *http.Request, def string) string {
+	switch u := strings.TrimSpace(r.URL.Query().Get("user")); u {
+	case "":
+		return def
+	case "all":
+		return ""
+	default:
+		return u
+	}
 }
 
 func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	show := strings.TrimSpace(r.URL.Query().Get("t"))
-	user := s.pickUser(r)
+	users, _ := s.st.Users(ctx)
+	user := s.pickUser(r, s.defaultUser(users))
 	eps, err := s.eng.ShowEpisodes(ctx, show, user)
 	if err != nil {
 		s.fail(w, err)
@@ -77,10 +90,10 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "show", M{"Title": "Not found", "Nav": "history", "Missing": true, "Show": show})
 		return
 	}
-	users, _ := s.st.Users(ctx)
 	data := M{"Nav": "history", "Show": show, "User": user, "Users": users, "DefaultUser": s.defaultUser(users), "Flash": takeFlash(w, r),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Now": time.Now().Format("2006-01-02T15:04")}
 	data["Ratings"], _ = s.st.ShowRatings(ctx, show)
+	data["Info"] = s.eng.ShowInfo(ctx, show, 0)
 
 	if sv := r.URL.Query().Get("s"); sv != "" {
 		season, _ := strconv.Atoi(sv)
@@ -148,11 +161,18 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "title", M{"Title": "Not found", "Nav": "history", "Missing": true})
 		return
 	}
-	user := s.pickUser(r)
+	users, _ := s.st.Users(ctx)
+	user := s.pickUser(r, s.defaultUser(users))
 	plays, _ := s.st.MediaPlays(ctx, id, user)
 	ratings, _ := s.st.MediaRatings(ctx, id)
-	users, _ := s.st.Users(ctx)
-	s.render(w, "title", M{"Title": m.Display(), "Nav": "history", "Media": m, "Plays": plays, "Ratings": ratings,
+	var info core.TitleInfo
+	switch m.Kind {
+	case model.Movie:
+		info = s.eng.MovieInfo(ctx, m)
+	case model.Episode:
+		info = s.eng.EpisodeInfo(ctx, m)
+	}
+	s.render(w, "title", M{"Title": m.Display(), "Nav": "history", "Media": m, "Plays": plays, "Ratings": ratings, "Info": info,
 		"User": user, "Users": users, "DefaultUser": s.defaultUser(users), "Flash": takeFlash(w, r),
 		"CanMark": m.Kind == model.Movie || m.Kind == model.Episode, "Back": "/title/" + strconv.FormatInt(id, 10),
 		"Now": time.Now().Format("2006-01-02T15:04")})
@@ -245,4 +265,30 @@ func (s *Server) markRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, back, "Marking "+req.Show+" as watched. Progress shows under Jobs below.")
+}
+
+// art serves a poster. It is fetched once, then read from disk.
+func (s *Server) art(w http.ResponseWriter, r *http.Request) {
+	b, typ, err := s.eng.Art(r.Context(), r.PathValue("source"), r.PathValue("name"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", typ)
+	w.Header().Set("Cache-Control", "private, max-age=604800")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(b)
+}
+
+var nameYear = regexp.MustCompile(`^(.*) \((\d{4})\)$`)
+
+// findURL links a title known only by name, as the top lists have it
+// ("Heat (1995)" for a movie).
+func findURL(kind, name string) string {
+	q := url.Values{"kind": {kind}, "title": {name}}
+	if m := nameYear.FindStringSubmatch(name); kind == "movie" && m != nil {
+		q.Set("title", m[1])
+		q.Set("year", m[2])
+	}
+	return "/find?" + q.Encode()
 }

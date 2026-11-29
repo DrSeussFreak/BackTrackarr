@@ -58,12 +58,12 @@
 {{else if eq .ID "shows"}}
   <section class="panel">
     <h2>Top shows</h2>
-    <ol class="rank">{{range $.Stats.TopShows}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}</span></li>{{else}}<li class="muted">—</li>{{end}}</ol>
+    <ol class="rank">{{range $.Stats.TopShows}}<li><span><a class="title" href="{{findurl "show" .Name}}">{{.Name}}</a></span><span class="mono muted">{{num .Count}}</span></li>{{else}}<li class="muted">—</li>{{end}}</ol>
   </section>
 {{else if eq .ID "movies"}}
   <section class="panel">
     <h2>Most-watched movies</h2>
-    <ol class="rank">{{range $.Stats.TopMovies}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}×</span></li>{{else}}<li class="muted">—</li>{{end}}</ol>
+    <ol class="rank">{{range $.Stats.TopMovies}}<li><span><a class="title" href="{{findurl "movie" .Name}}">{{.Name}}</a></span><span class="mono muted">{{num .Count}}×</span></li>{{else}}<li class="muted">—</li>{{end}}</ol>
   </section>
 {{else if eq .ID "rewatched"}}
   {{if $.Stats.Rewatched}}<section class="panel">

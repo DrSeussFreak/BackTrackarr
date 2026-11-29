@@ -247,9 +247,14 @@ you confirm. It only changes the server owner's own Plex account, and never
 replaces a rating Plex already has. Whole-show and season ratings aren't
 included. This doesn't need `PLEX_ALLOW_WRITES`.
 
-**Title pages.** Every title in History is a link. A show opens its seasons,
-a season its episodes, and an episode or movie its own page with each time it
-was watched and its rating.
+**Title pages.** Every title in History, Now playing and the dashboard's top
+lists is a link. A show opens its seasons, a season its episodes, and an
+episode or movie its own page with each time it was watched and its rating.
+Pages show a poster, description, genres, cast, runtime and release date,
+taken from your Plex library first and TMDB (with a TMDB key) for anything
+Plex doesn't have. Nothing is fetched until a page is opened. Pictures are
+then kept in the data folder's `art/` folder, which is safe to delete and
+isn't part of backups.
 
 **Mark as watched here.** Each of those pages has **Mark as watched**, for a
 whole show, a season, one episode or a movie. Choose who it's for and when:

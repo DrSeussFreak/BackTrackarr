@@ -263,3 +263,8 @@ a.title:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .markform { align-items: end; gap: 12px; flex-wrap: wrap; }
 .markform label { display: grid; gap: 3px; }
 .markform label[hidden] { display: none; }
+
+.titleinfo { display: flex; gap: 18px; align-items: flex-start; }
+.titleinfo .poster { border-radius: 8px; flex: none; height: auto; background: var(--panel); }
+.titleinfo p { margin: 0 0 8px; }
+@media (max-width: 560px) { .titleinfo { flex-direction: column; } .titleinfo .poster { width: 120px; } }

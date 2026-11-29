@@ -124,3 +124,19 @@
 <label class="small mark-at" hidden>Date and time <input type="datetime-local" name="at" value="{{.Now}}" max="{{.Now}}"></label>
 <script>document.currentScript.parentElement.querySelector(".mark-when").addEventListener("change", function () { this.form.querySelector(".mark-at").hidden = this.value !== "at"; });</script>
 {{end}}
+
+{{define "titleinfo"}}
+{{if not .Empty}}
+<section class="panel titleinfo">
+  {{if .Poster}}<img class="poster" src="{{.Poster}}" alt="" loading="lazy" width="171" height="256" onerror="this.remove()">{{end}}
+  <div>
+    {{with .Tagline}}<p class="muted"><i>{{.}}</i></p>{{end}}
+    {{with .Summary}}<p>{{.}}</p>{{end}}
+    <p class="small muted">{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}</p>
+    {{if .Genres}}<p class="small">{{range .Genres}}<span class="tag">{{.}}</span> {{end}}</p>{{end}}
+    {{if .Cast}}<p class="small"><span class="muted">With</span> {{range $i, $c := .Cast}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
+    {{with .From}}<p class="small muted">Details from {{.}}{{if eq . "TMDB"}}. This product uses the TMDB API but is not endorsed or certified by TMDB{{end}}.</p>{{end}}
+  </div>
+</section>
+{{end}}
+{{end}}

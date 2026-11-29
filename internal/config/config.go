@@ -84,8 +84,9 @@ type Config struct {
 	// Streaming services (Netflix, Disney+, Hulu, Prime Video...): no public
 	// APIs exist, so plays come from history exports, the browser userscript,
 	// or Trakt/Simkl pulls. TMDB (or Trakt) turns titles into ids.
-	TMDBKey string
-	TMDBURL string
+	TMDBKey      string
+	TMDBURL      string
+	TMDBImageURL string // posters
 	// OMDb adds IMDb and Rotten Tomatoes ratings to recommendations (optional).
 	OMDBKey         string
 	OMDBURL         string
@@ -241,6 +242,7 @@ func Load() *Config {
 		RecRefresh:        time.Duration(envInt("REC_REFRESH_HOURS", 24)) * time.Hour,
 		TMDBKey:           env("TMDB_API_KEY", ""),
 		TMDBURL:           strings.TrimRight(env("TMDB_BASE_URL", "https://api.themoviedb.org"), "/"),
+		TMDBImageURL:      strings.TrimRight(env("TMDB_IMAGE_BASE_URL", "https://image.tmdb.org"), "/"),
 		OMDBKey:           env("OMDB_API_KEY", ""),
 		OMDBURL:           strings.TrimRight(env("OMDB_BASE_URL", "https://www.omdbapi.com"), "/"),
 		StreamingRegion:   strings.ToUpper(env("STREAMING_REGION", "US")),

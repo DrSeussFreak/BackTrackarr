@@ -1,0 +1,287 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+)
+
+// Posters and details for title pages: your Plex library first, since it is
+// already connected and matches what you own, then TMDB. Nothing is fetched
+// until a title's page is opened. Details are then kept for a month and
+// pictures are kept on disk in <data>/art, which can be deleted at any time.
+
+// TitleInfo is what a title page shows about a movie, show or episode.
+type TitleInfo struct {
+	Summary  string   `json:"summary,omitempty"`
+	Tagline  string   `json:"tagline,omitempty"`
+	Genres   []string `json:"genres,omitempty"`
+	Cast     []string `json:"cast,omitempty"`
+	Minutes  int      `json:"minutes,omitempty"`
+	Released string   `json:"released,omitempty"`
+	Rated    string   `json:"rated,omitempty"` // PG-13, TV-MA...
+	Studio   string   `json:"studio,omitempty"`
+	Poster   string   `json:"poster,omitempty"` // an address on this site
+	From     string   `json:"from,omitempty"`   // Plex | TMDB
+}
+
+func (t TitleInfo) Empty() bool {
+	return t.Summary == "" && t.Poster == "" && len(t.Genres) == 0 && len(t.Cast) == 0
+}
+
+type plexTags []struct {
+	Tag string `json:"tag"`
+}
+
+func (t plexTags) names(limit int) []string {
+	var out []string
+	for _, x := range t {
+		if x.Tag != "" && len(out) < limit {
+			out = append(out, x.Tag)
+		}
+	}
+	return out
+}
+
+func plexInfo(raw []byte, ratingKey string) TitleInfo {
+	var d struct {
+		Summary  string   `json:"summary"`
+		Tagline  string   `json:"tagline"`
+		Duration int64    `json:"duration"`
+		Released string   `json:"originallyAvailableAt"`
+		Rated    string   `json:"contentRating"`
+		Studio   string   `json:"studio"`
+		Thumb    string   `json:"thumb"`
+		Genre    plexTags `json:"Genre"`
+		Role     plexTags `json:"Role"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return TitleInfo{}
+	}
+	info := TitleInfo{Summary: strings.TrimSpace(d.Summary), Tagline: d.Tagline, Genres: d.Genre.names(6), Cast: d.Role.names(10),
+		Minutes: int(d.Duration / 60000), Released: d.Released, Rated: d.Rated, Studio: d.Studio, From: "Plex"}
+	if d.Thumb != "" && ratingKey != "" {
+		info.Poster = "/art/plex/" + url.PathEscape(ratingKey)
+	}
+	return info
+}
+
+type tmdbInfo struct {
+	Overview string `json:"overview"`
+	Tagline  string `json:"tagline"`
+	Runtime  int    `json:"runtime"`
+	Released string `json:"release_date"`
+	FirstAir string `json:"first_air_date"`
+	Poster   string `json:"poster_path"`
+	RunTimes []int  `json:"episode_run_time"`
+	Genres   []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+	Credits struct {
+		Cast []struct {
+			Name string `json:"name"`
+		} `json:"cast"`
+	} `json:"credits"`
+}
+
+var tmdbPosterName = regexp.MustCompile(`^[A-Za-z0-9]+\.(jpg|png)$`)
+
+// tmdbTitleInfo reads a movie's or show's details from TMDB. Kept for a month.
+func (e *Engine) tmdbTitleInfo(ctx context.Context, typ string, id int) TitleInfo {
+	if e.cfg.TMDBKey == "" || id == 0 {
+		return TitleInfo{}
+	}
+	key := fmt.Sprintf("info|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
+	if v, _ := e.st.GetKV(ctx, key); v != "" {
+		var info TitleInfo
+		if json.Unmarshal([]byte(v), &info) == nil {
+			return info
+		}
+	}
+	var d tmdbInfo
+	if err := e.tmdb(ctx, fmt.Sprintf("/%s/%d", typ, id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
+		return TitleInfo{}
+	}
+	info := TitleInfo{Summary: strings.TrimSpace(d.Overview), Tagline: d.Tagline, Minutes: d.Runtime, Released: d.Released, From: "TMDB"}
+	if typ == "tv" {
+		info.Released = d.FirstAir
+		if len(d.RunTimes) > 0 {
+			info.Minutes = d.RunTimes[0]
+		}
+	}
+	for _, g := range d.Genres {
+		info.Genres = append(info.Genres, g.Name)
+	}
+	for _, c := range d.Credits.Cast {
+		if len(info.Cast) < 10 {
+			info.Cast = append(info.Cast, c.Name)
+		}
+	}
+	if name := strings.TrimPrefix(d.Poster, "/"); tmdbPosterName.MatchString(name) {
+		info.Poster = "/art/tmdb/" + name
+	}
+	if b, err := json.Marshal(info); err == nil {
+		_ = e.st.SetKV(ctx, key, string(b))
+	}
+	return info
+}
+
+// fill takes anything Plex didn't have from a second source.
+func (t TitleInfo) fill(other TitleInfo) TitleInfo {
+	if t.Empty() {
+		return other
+	}
+	if t.Summary == "" {
+		t.Summary = other.Summary
+	}
+	if t.Poster == "" {
+		t.Poster = other.Poster
+	}
+	if len(t.Genres) == 0 {
+		t.Genres = other.Genres
+	}
+	if len(t.Cast) == 0 {
+		t.Cast = other.Cast
+	}
+	if t.Released == "" {
+		t.Released = other.Released
+	}
+	if t.Minutes == 0 {
+		t.Minutes = other.Minutes
+	}
+	return t
+}
+
+// MovieInfo describes a movie.
+func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
+	var info TitleInfo
+	if hits, _ := e.st.PlexMovies(ctx, m.Title, m.Year); len(hits) > 0 {
+		info = plexInfo(hits[0].Raw, hits[0].RatingKey)
+	}
+	if info.Summary != "" && info.Poster != "" {
+		return info
+	}
+	id := m.IDs.TMDB
+	if id == 0 && e.cfg.TMDBKey != "" {
+		if h, err := e.lookup(ctx, "movie", m.Title, m.Year); err == nil && h != nil {
+			id = h.IDs.TMDB
+		}
+	}
+	return info.fill(e.tmdbTitleInfo(ctx, "movie", id))
+}
+
+// ShowInfo describes a show. tmdbID may be 0.
+func (e *Engine) ShowInfo(ctx context.Context, show string, tmdbID int) TitleInfo {
+	var info TitleInfo
+	if hits, _ := e.st.PlexShows(ctx, show); len(hits) > 0 {
+		info = plexInfo(hits[0].Raw, hits[0].RatingKey)
+	}
+	if info.Summary != "" && info.Poster != "" {
+		return info
+	}
+	if tmdbID == 0 && e.cfg.TMDBKey != "" {
+		if h, err := e.lookup(ctx, "show", show, 0); err == nil && h != nil {
+			tmdbID = h.IDs.TMDB
+		}
+	}
+	return info.fill(e.tmdbTitleInfo(ctx, "tv", tmdbID))
+}
+
+// EpisodeInfo describes one episode: its own summary and still from Plex,
+// with the show's poster when the episode has no picture.
+func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
+	var info TitleInfo
+	eps, _ := e.st.PlexEpisodes(ctx, m.ShowTitle)
+	for _, p := range eps {
+		if p.Season == m.Season && p.Episode == m.Episode {
+			info = plexInfo(p.Raw, p.RatingKey)
+			break
+		}
+	}
+	if info.Poster == "" || info.Summary == "" {
+		show := e.ShowInfo(ctx, m.ShowTitle, m.ShowIDs.TMDB)
+		if info.Poster == "" {
+			info.Poster = show.Poster
+		}
+		if info.Empty() || info.From == "" {
+			info.From = show.From
+		}
+		if len(info.Genres) == 0 {
+			info.Genres = show.Genres
+		}
+	}
+	return info
+}
+
+// ---------- pictures ----------
+
+var artHTTP = &http.Client{Timeout: 20 * time.Second}
+
+var plexKeyName = regexp.MustCompile(`^[0-9]+$`)
+
+// Art returns a poster from the disk cache, fetching it the first time.
+// source is "plex" (name is a library key) or "tmdb" (name is a file name).
+func (e *Engine) Art(ctx context.Context, source, name string) ([]byte, string, error) {
+	switch {
+	case source == "plex" && plexKeyName.MatchString(name):
+	case source == "tmdb" && tmdbPosterName.MatchString(name):
+	default:
+		return nil, "", errors.New("no such picture")
+	}
+	dir := filepath.Join(e.cfg.DataDir, "art")
+	path := filepath.Join(dir, source+"-"+name)
+	if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
+		return b, http.DetectContentType(b), nil
+	}
+	var b []byte
+	var err error
+	if source == "plex" {
+		if e.plex == nil {
+			return nil, "", errors.New("Plex isn't connected")
+		}
+		b, _, err = e.plex.Thumb(ctx, name, 342, 513)
+	} else {
+		b, err = e.fetchTMDBImage(ctx, name)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	typ := http.DetectContentType(b)
+	if !strings.HasPrefix(typ, "image/") {
+		return nil, "", errors.New("that isn't a picture")
+	}
+	if os.MkdirAll(dir, 0o755) == nil {
+		tmp := path + ".part"
+		if os.WriteFile(tmp, b, 0o644) == nil {
+			_ = os.Rename(tmp, path)
+		}
+	}
+	return b, typ, nil
+}
+
+func (e *Engine) fetchTMDBImage(ctx context.Context, name string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.cfg.TMDBImageURL+"/t/p/w342/"+name, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := artHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tmdb image: %s", resp.Status)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+}

@@ -29,7 +29,11 @@ type fakePlex struct {
 	writes   []string // "METHOD path?query token"
 	listHits int
 	marked   []string // "ratingKey token" for each /:/scrobble
+	thumbs   int
 }
+
+// tinyPNG is a one-pixel picture.
+var tinyPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
 
 func newFakePlex(machine string) *fakePlex {
 	f := &fakePlex{machine: machine, items: map[string]map[string]any{}}
@@ -99,6 +103,11 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			md = append(md, f.items[k])
 		}
 		out = mc(map[string]any{"size": len(md), "totalSize": len(md), "Metadata": md})
+	case p == "/photo/:/transcode":
+		f.thumbs++
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(tinyPNG)
+		return
 	case p == "/:/scrobble":
 		key := r.URL.Query().Get("key")
 		f.marked = append(f.marked, key+" "+tok)

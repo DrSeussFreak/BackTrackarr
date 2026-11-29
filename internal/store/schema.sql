@@ -138,6 +138,7 @@ CREATE INDEX IF NOT EXISTS plex_items_guid    ON plex_items(guid) WHERE guid IS 
 CREATE INDEX IF NOT EXISTS plex_items_file    ON plex_items(file) WHERE file IS NOT NULL;
 CREATE INDEX IF NOT EXISTS plex_items_section ON plex_items(server_id, section_id, type);
 CREATE INDEX IF NOT EXISTS plex_items_title   ON plex_items(title);
+CREATE INDEX IF NOT EXISTS plex_items_show    ON plex_items(grandparent_title, parent_idx, idx) WHERE type = 'episode';
 
 -- Playlists (per user) and collections (per library).
 CREATE TABLE IF NOT EXISTS plex_lists (

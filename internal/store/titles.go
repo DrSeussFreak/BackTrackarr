@@ -134,6 +134,7 @@ type PlexEntry struct {
 	Season    int
 	Episode   int
 	Released  string // YYYY-MM-DD, when Plex knows it
+	Raw       []byte // Plex's own description of the item, as JSON
 }
 
 func (s *Store) plexEntries(ctx context.Context, where string, args ...any) ([]PlexEntry, error) {
@@ -151,6 +152,7 @@ func (s *Store) plexEntries(ctx context.Context, where string, args ...any) ([]P
 			return nil, err
 		}
 		if raw, err := unpack(data); err == nil {
+			p.Raw = raw
 			var d struct {
 				Released string `json:"originallyAvailableAt"`
 			}

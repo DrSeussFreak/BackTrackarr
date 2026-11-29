@@ -7,12 +7,13 @@
   <h1>{{titlelinks .Media}}</h1>
   <form method="get" class="inline">
     <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
-      <option value="">Everyone</option>
+      <option value="all" {{if not .User}}selected{{end}}>Everyone</option>
       {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}}</option>{{end}}
     </select>
   </form>
 </div>
 
+{{template "titleinfo" .Info}}
 <section class="panel">
   <div class="cards">
     <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>

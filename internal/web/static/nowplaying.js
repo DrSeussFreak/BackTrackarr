@@ -11,7 +11,15 @@
     el.className = "np";
     const top = document.createElement("div");
     const title = document.createElement("b");
-    title.textContent = p.display;
+    if (p.media && p.media.id && p.media.kind !== "track") {
+      const a = document.createElement("a");
+      a.className = "title";
+      a.href = "/title/" + p.media.id;
+      a.textContent = p.display;
+      title.append(a);
+    } else {
+      title.textContent = p.display;
+    }
     const state = document.createElement("span");
     state.className = "tag " + (p.state === "pause" ? "" : "ok");
     state.textContent = p.state === "pause" ? "paused" : "playing";

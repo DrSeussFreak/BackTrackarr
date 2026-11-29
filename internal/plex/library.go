@@ -573,3 +573,17 @@ func (c *Client) FillRating(ctx context.Context, ratingKey string, rating float6
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	return nil
 }
+
+// Thumb returns an item's poster (or an episode's still), scaled down by the
+// server. Reading only.
+func (c *Client) Thumb(ctx context.Context, ratingKey string, width, height int) ([]byte, string, error) {
+	resp, err := c.request(ctx, http.MethodGet, "/photo/:/transcode", url.Values{
+		"url": {"/library/metadata/" + ratingKey + "/thumb"}, "width": {strconv.Itoa(width)}, "height": {strconv.Itoa(height)},
+		"minSize": {"1"}, "upscale": {"0"}})
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	return b, resp.Header.Get("Content-Type"), err
+}
