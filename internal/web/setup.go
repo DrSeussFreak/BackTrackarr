@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -138,6 +139,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		data["PrivateURL"] = s.guessPrivateURL(r)
 	}
 	data["HasArr"] = len(s.cfg.Arr) > 0
+	data["AppConfigDir"] = s.cfg.AppConfigDir
 	behindProxy := s.cfg.TrustProxy || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != ""
 	data["BehindProxy"] = behindProxy
 	if data["PlexConnected"] == true {
@@ -357,11 +359,23 @@ func (s *Server) setupScan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	out := []core.FoundApp{}
+	// The key itself never goes to the browser: only that one was found.
+	type found struct {
+		core.FoundApp
+		HasKey  bool   `json:"has_key"`
+		KeyFrom string `json:"key_from,omitempty"`
+	}
+	keys := core.ScanConfigKeys(s.cfg.AppConfigDir)
+	out := []found{}
 	for _, f := range core.FindApps(ctx, subnets) {
-		if !known[strings.ToLower(f.URL)] {
-			out = append(out, f)
+		if known[strings.ToLower(f.URL)] {
+			continue
 		}
+		row := found{FoundApp: f}
+		if k, ok := core.KeyFor(keys, f.Kind, urlPort(f.URL)); ok {
+			row.HasKey, row.KeyFrom = true, k.From
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, M{"apps": out})
 }
@@ -410,9 +424,29 @@ func appKeys(kind, addr string) (urlKey, keyKey, nameKey string, ok bool) {
 	return "", "", "", false
 }
 
+func urlPort(raw string) int {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 0
+	}
+	p, _ := strconv.Atoi(u.Port())
+	return p
+}
+
+// formKey is the key typed in, or with auto=1 the one read from the app's
+// mounted config folder.
+func (s *Server) formKey(r *http.Request, kind, addr string) string {
+	if key := strings.TrimSpace(r.FormValue("key")); key != "" || r.FormValue("auto") != "1" {
+		return key
+	}
+	k, _ := core.KeyFor(core.ScanConfigKeys(s.cfg.AppConfigDir), kind, urlPort(addr))
+	return k.Key
+}
+
 func (s *Server) setupApp(w http.ResponseWriter, r *http.Request) {
-	kind, key := r.FormValue("kind"), strings.TrimSpace(r.FormValue("key"))
+	kind := r.FormValue("kind")
 	addr := strings.TrimRight(strings.TrimSpace(r.FormValue("url")), "/")
+	key := s.formKey(r, kind, addr)
 	if key == "" {
 		jsonFail(w, http.StatusBadRequest, "Paste the key first.")
 		return
@@ -479,8 +513,9 @@ func (s *Server) instanceNameFree(name, kind, urlKey, addr string) bool {
 
 // setupAppOptions checks a key and returns the choices for that app.
 func (s *Server) setupAppOptions(w http.ResponseWriter, r *http.Request) {
-	kind, key := r.FormValue("kind"), strings.TrimSpace(r.FormValue("key"))
+	kind := r.FormValue("kind")
 	addr := strings.TrimRight(strings.TrimSpace(r.FormValue("url")), "/")
+	key := s.formKey(r, kind, addr)
 	if key == "" {
 		jsonFail(w, http.StatusBadRequest, "Paste the key first.")
 		return

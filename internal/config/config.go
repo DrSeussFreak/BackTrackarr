@@ -15,6 +15,7 @@ type Config struct {
 	DataDir       string
 	BaseURL       string
 	PrivateURL    string // how apps on the network reach this app; blank = BaseURL
+	AppConfigDir  string // other apps' config folders, mounted read-only, to read their keys
 	AdminUser     string
 	AdminPassword string
 	WebhookToken  string
@@ -203,6 +204,7 @@ func Load() *Config {
 		DataDir:           env("DATA_DIR", "./data"),
 		BaseURL:           strings.TrimRight(env("BASE_URL", ""), "/"),
 		PrivateURL:        strings.TrimRight(env("PRIVATE_URL", ""), "/"),
+		AppConfigDir:      env("APP_CONFIG_DIR", "/configs"),
 		AdminUser:         env("ADMIN_USER", "admin"),
 		AdminPassword:     env("ADMIN_PASSWORD", ""),
 		WebhookToken:      env("WEBHOOK_TOKEN", ""),

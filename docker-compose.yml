@@ -29,6 +29,9 @@ services:
       - backtrackarr-data:/data
       # Drop CLZ and streaming-service exports here to import them automatically:
       # - ./imports:/data/import
+      # Your other apps' config folders, read-only, so Setup can connect
+      # Sonarr, Radarr, Jellyseerr and Tautulli without pasting keys:
+      # - /opt/appdata:/configs:ro
     deploy:
       resources:
         limits:

@@ -209,6 +209,7 @@ func buildSettings() {
 	add(g, "TZ", "Time zone", "tz", "", "A name like America/Chicago. Blank uses the system's.")
 	add(g, "BASE_URL", "Public address", "url", "", "What you open in a browser. Used for sign-in and passkeys.")
 	add(g, "PRIVATE_URL", "Private address", "url", "", "How apps on your network reach this app. Used for webhook links. Blank uses the public address.")
+	add(g, "APP_CONFIG_DIR", "Other apps' config folder", "text", "/configs", "Mounted read-only. Setup reads Sonarr, Radarr, Seerr and Tautulli keys from it.")
 	add(g, "TRUST_PROXY", "Behind a reverse proxy", "bool", "false", "Turn on only if every request passes through your proxy.")
 	add(g, "SESSION_DAYS", "Sign-in lasts (days)", "number", "30", "")
 	add(g, "WEBHOOK_TOKEN", "Webhook token", "secret", "", "Changing it breaks webhook URLs already pasted into other apps.")

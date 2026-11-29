@@ -235,10 +235,17 @@
       msg.className = "small ok"; msg.textContent = "✓ Key works. Check these, then save.";
     }
 
+    if (app.has_key) {
+      // Its key was read from the app's own config folder: nothing to paste.
+      open.hidden = true; input.hidden = true;
+      help.textContent = "Key found in " + app.key_from + ". Nothing to paste.";
+    }
+
     save.onclick = async () => {
       save.disabled = true; msg.className = "small"; msg.textContent = "Checking…";
       try {
         const fields = { kind: app.kind, url: app.url, key: input.value };
+        if (app.has_key && !input.value) fields.auto = "1";
         if (!opts) {
           const o = await post("/setup/app/options", fields);
           if (o.is_arr) { showOptions(o); save.disabled = false; return; }

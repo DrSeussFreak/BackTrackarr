@@ -62,6 +62,14 @@ your network instead of going out and back in.
   share a Docker network.
 - Blank uses `BASE_URL`. Setup suggests a value and can test it.
 
+**`APP_CONFIG_DIR`**: Where are your other apps' config folders mounted?
+Optional. Default `/configs`. Mount the folder that holds them read-only, for
+example `- /opt/appdata:/configs:ro`, and Setup connects Sonarr, Radarr,
+Whisparr, Jellyseerr or Overseerr, and Tautulli in one click, reading each
+key from that app's own config file (`config.xml`, `settings.json`,
+`config.ini`). Nothing there is ever written, and a key is only sent to the
+app it belongs to. Other apps still need their key pasted once.
+
 **`TRUST_PROXY`**: Is BackTrackarr behind a reverse proxy (Caddy, Nginx
 Proxy Manager, Traefik, a Cloudflare tunnel) that every request goes
 through? `true` or `false`. Default `false`.

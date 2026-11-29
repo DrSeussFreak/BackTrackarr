@@ -18,14 +18,15 @@ const (
 )
 
 var settingInfo = map[string]Info{
-	"ADMIN_USER":    {"The username you sign in with.", "Signing in. The default, admin, is fine.", optional},
-	"TZ":            {"Your local time zone.", "Correct times on history, logs and daily backups.", recommended},
-	"BASE_URL":      {"The address you open this app at in a browser.", "Passkeys, secure sign-in and links you open yourself.", essential},
-	"PRIVATE_URL":   {"How other apps on your network reach this app, such as http://localhost:8787 with your server's address.", "Webhook links for Plex, Jellyfin, Emby, Sonarr and Radarr. Leave blank to use the public address.", recommended},
-	"TRUST_PROXY":   {"Tells the app it sits behind a proxy such as SWAG.", "Passkeys and login lockouts behind a proxy. Leave off if you connect directly.", essential},
-	"SESSION_DAYS":  {"How long you stay signed in since your last visit.", "Nothing. Skip unless you want longer or shorter sign-ins.", optional},
-	"WEBHOOK_TOKEN": {"The private part of your webhook links, like a password for them.", "Plex, Jellyfin and Emby webhooks and the browser scrobbler. Leave blank and one is made for you. Change it only if a link leaked, then update those apps.", advanced},
-	"LOG_LEVEL":     {"How much detail goes in the logs.", "Troubleshooting only.", advanced},
+	"ADMIN_USER":     {"The username you sign in with.", "Signing in. The default, admin, is fine.", optional},
+	"TZ":             {"Your local time zone.", "Correct times on history, logs and daily backups.", recommended},
+	"BASE_URL":       {"The address you open this app at in a browser.", "Passkeys, secure sign-in and links you open yourself.", essential},
+	"PRIVATE_URL":    {"How other apps on your network reach this app, such as http://localhost:8787 with your server's address.", "Webhook links for Plex, Jellyfin, Emby, Sonarr and Radarr. Leave blank to use the public address.", recommended},
+	"APP_CONFIG_DIR": {"A folder holding your other apps' config folders, mounted read-only.", "Connecting Sonarr, Radarr, Whisparr, Jellyseerr and Tautulli in one click, with no key to paste.", optional},
+	"TRUST_PROXY":    {"Tells the app it sits behind a proxy such as SWAG.", "Passkeys and login lockouts behind a proxy. Leave off if you connect directly.", essential},
+	"SESSION_DAYS":   {"How long you stay signed in since your last visit.", "Nothing. Skip unless you want longer or shorter sign-ins.", optional},
+	"WEBHOOK_TOKEN":  {"The private part of your webhook links, like a password for them.", "Plex, Jellyfin and Emby webhooks and the browser scrobbler. Leave blank and one is made for you. Change it only if a link leaked, then update those apps.", advanced},
+	"LOG_LEVEL":      {"How much detail goes in the logs.", "Troubleshooting only.", advanced},
 
 	"PLEX_URL":                   {"Your Plex server's address.", "Everything Plex: history, library archive, users. Setup fills this in.", essential},
 	"PLEX_TOKEN":                 {"The key that lets this app read your Plex server.", "Everything Plex. Setup fills this in when you sign in with Plex.", essential},
