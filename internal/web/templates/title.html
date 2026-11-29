@@ -1,0 +1,43 @@
+{{define "content"}}
+{{if .Missing}}
+<div class="head"><h1>Not found</h1></div>
+<section class="panel"><p>That title is no longer here. <a href="/history">Back to History</a></p></section>
+{{else}}
+<div class="head">
+  <h1>{{titlelinks .Media}}</h1>
+  <form method="get" class="inline">
+    <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
+      <option value="">Everyone</option>
+      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </form>
+</div>
+
+<section class="panel">
+  <div class="cards">
+    <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>
+    {{range .Ratings}}<div class="card"><div class="k">{{.User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}</span></div></div>{{end}}
+    {{if .Media.IDs.IMDB}}<div class="card"><div class="k">More about it</div><div class="v small"><a href="https://www.imdb.com/title/{{.Media.IDs.IMDB}}/" target="_blank" rel="noopener noreferrer">IMDb ↗</a></div></div>{{end}}
+  </div>
+  {{if not .Ratings}}<p class="muted small">No rating yet.</p>{{end}}
+</section>
+
+<section class="panel">
+  <h2>Each time it was watched</h2>
+  {{template "playtable" .Plays}}
+</section>
+
+{{if .CanMark}}
+<section class="panel">
+  <h2>Mark as watched</h2>
+  <form method="get" action="/mark" class="row markform">
+    <input type="hidden" name="kind" value="{{.Media.Kind}}">
+    <input type="hidden" name="id" value="{{.Media.ID}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    {{template "markfields" .}}
+    <button>Mark as watched…</button>
+  </form>
+</section>
+{{end}}
+{{end}}
+{{end}}

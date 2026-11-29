@@ -1,0 +1,178 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+)
+
+// Pages for one show, season, episode or movie read from here. A show is
+// known by its title, the same way plays name it.
+
+// EpisodePlays is one episode that has been recorded, with its plays for a
+// person ("" for everyone).
+type EpisodePlays struct {
+	MediaID int64
+	Season  int
+	Episode int
+	Title   string
+	Plays   int
+	First   int64
+	Last    int64
+}
+
+// ShowEpisodes lists the episodes of a show that are in the database.
+func (s *Store) ShowEpisodes(ctx context.Context, show, user string) ([]EpisodePlays, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.id, COALESCE(m.season,0), COALESCE(m.episode,0), m.title,
+		COUNT(p.id), COALESCE(MIN(p.watched_at),0), COALESCE(MAX(p.watched_at),0)
+		FROM media m LEFT JOIN plays p ON p.media_id=m.id AND (?2='' OR p.user=?2)
+		WHERE m.kind='episode' AND m.show_title=?1
+		GROUP BY m.id ORDER BY 2, 3, m.id`, show, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EpisodePlays
+	for rows.Next() {
+		var e EpisodePlays
+		if err := rows.Scan(&e.MediaID, &e.Season, &e.Episode, &e.Title, &e.Plays, &e.First, &e.Last); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ShowExists reports whether any episode of a show is recorded or archived.
+func (s *Store) ShowExists(ctx context.Context, show string) bool {
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media WHERE kind='episode' AND show_title=?1)
+		OR EXISTS(SELECT 1 FROM plex_items WHERE type='show' AND title=?1 AND deleted_at IS NULL)`, show).Scan(&n)
+	return n != 0
+}
+
+// MediaPlays returns every play of one item, newest first.
+func (s *Store) MediaPlays(ctx context.Context, mediaID int64, user string) ([]PlayRow, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+playCols+` FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE p.media_id=?1 AND (?2='' OR p.user=?2) ORDER BY p.watched_at DESC, p.id DESC LIMIT 500`, mediaID, user)
+	if err != nil {
+		return nil, err
+	}
+	return scanPlays(rows)
+}
+
+// HasPlay reports whether a person has any play of an item.
+func (s *Store) HasPlay(ctx context.Context, mediaID int64, user string) bool {
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM plays WHERE media_id=? AND user=?)`, mediaID, user).Scan(&n)
+	return n != 0
+}
+
+// UserRating is one person's rating of an item.
+type UserRating struct {
+	User   string
+	Rating float64
+	At     int64
+}
+
+func (s *Store) MediaRatings(ctx context.Context, mediaID int64) ([]UserRating, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT user, rating, rated_at FROM ratings WHERE media_id=? ORDER BY rated_at DESC`, mediaID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UserRating
+	for rows.Next() {
+		var r UserRating
+		if err := rows.Scan(&r.User, &r.Rating, &r.At); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ShowRatings averages each person's episode ratings for a show.
+func (s *Store) ShowRatings(ctx context.Context, show string) ([]UserRating, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.user, AVG(r.rating), MAX(r.rated_at) FROM ratings r JOIN media m ON m.id=r.media_id
+		WHERE m.kind='episode' AND m.show_title=? GROUP BY r.user ORDER BY r.user`, show)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UserRating
+	for rows.Next() {
+		var r UserRating
+		if err := rows.Scan(&r.User, &r.Rating, &r.At); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// FindMovie returns a recorded movie by title and (when not 0) year.
+func (s *Store) FindMovie(ctx context.Context, title string, year int) (model.Media, bool) {
+	var id int64
+	err := s.DB.QueryRowContext(ctx, `SELECT id FROM media WHERE kind='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2))
+		ORDER BY COALESCE(year,0)=?2 DESC, id LIMIT 1`, title, year).Scan(&id)
+	if err != nil {
+		return model.Media{}, false
+	}
+	m, err := s.GetMedia(ctx, id)
+	return m, err == nil
+}
+
+// PlexEntry is one item from the archived Plex library.
+type PlexEntry struct {
+	RatingKey string
+	Section   string
+	Title     string
+	Year      int
+	Season    int
+	Episode   int
+	Released  string // YYYY-MM-DD, when Plex knows it
+}
+
+func (s *Store) plexEntries(ctx context.Context, where string, args ...any) ([]PlexEntry, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(section_title,''), COALESCE(title,''), COALESCE(year,0),
+		COALESCE(parent_idx,0), COALESCE(idx,0), data FROM plex_items WHERE deleted_at IS NULL AND `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PlexEntry
+	for rows.Next() {
+		var p PlexEntry
+		var data []byte
+		if err := rows.Scan(&p.RatingKey, &p.Section, &p.Title, &p.Year, &p.Season, &p.Episode, &data); err != nil {
+			return nil, err
+		}
+		if raw, err := unpack(data); err == nil {
+			var d struct {
+				Released string `json:"originallyAvailableAt"`
+			}
+			if json.Unmarshal(raw, &d) == nil {
+				p.Released = d.Released
+			}
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PlexShows returns the archived Plex shows with this title (one per library).
+func (s *Store) PlexShows(ctx context.Context, show string) ([]PlexEntry, error) {
+	return s.plexEntries(ctx, `type='show' AND title=? ORDER BY id`, show)
+}
+
+// PlexEpisodes returns a show's archived episodes, in order.
+func (s *Store) PlexEpisodes(ctx context.Context, show string) ([]PlexEntry, error) {
+	return s.plexEntries(ctx, `type='episode' AND grandparent_title=? ORDER BY parent_idx, idx, id`, show)
+}
+
+// PlexMovies returns archived Plex movies matching a title and year.
+func (s *Store) PlexMovies(ctx context.Context, title string, year int) ([]PlexEntry, error) {
+	return s.plexEntries(ctx, `type='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2)) ORDER BY id`, title, year)
+}

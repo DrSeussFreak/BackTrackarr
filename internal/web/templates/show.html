@@ -1,0 +1,78 @@
+{{define "content"}}
+{{if .Missing}}
+<div class="head"><h1>Not found</h1></div>
+<section class="panel"><p>Nothing is recorded for {{if .Show}}<b>{{.Show}}</b>{{else}}that show{{end}} yet. <a href="/history">Back to History</a></p></section>
+{{else}}
+<div class="head">
+  <h1>{{if .IsSeason}}<a class="title" href="{{showurl .Show -1}}">{{.Show}}</a> · Season {{.Season}}{{else}}{{.Show}}{{end}}</h1>
+  <form method="get" class="inline">
+    <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
+    <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
+      <option value="">Everyone</option>
+      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </form>
+</div>
+
+<section class="panel">
+  <div class="cards">
+    <div class="card"><div class="k">Episodes watched</div><div class="v">{{.Watched}} <span class="muted small">of {{.Total}}</span></div></div>
+    <div class="card"><div class="k">Plays</div><div class="v">{{.Plays}}</div></div>
+    {{if .Last}}<div class="card"><div class="k">Last watched</div><div class="v small">{{ts .Last}}</div></div>{{end}}
+    {{range .Ratings}}<div class="card"><div class="k">{{.User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, average of rated episodes</span></div></div>{{end}}
+  </div>
+</section>
+
+{{if .IsSeason}}
+<section class="panel">
+  <h2>Episodes</h2>
+  <div class="scroll"><table class="plays">
+    <thead><tr><th>#</th><th>Episode</th><th>Released</th><th>Watched</th><th>Last watched</th><th></th></tr></thead>
+    <tbody>
+    {{range .Episodes}}
+    <tr>
+      <td class="mono">{{.Number}}</td>
+      <td>{{if .MediaID}}<a class="title" href="/title/{{.MediaID}}">{{if .Title}}{{.Title}}{{else}}Episode {{.Number}}{{end}}</a>{{else}}{{if .Title}}{{.Title}}{{else}}Episode {{.Number}}{{end}}{{end}}</td>
+      <td class="mono small nowrap">{{.Released}}</td>
+      <td>{{if .Plays}}<span class="ok">✓</span> {{.Plays}}×{{else}}<span class="muted">No</span>{{end}}</td>
+      <td class="mono small nowrap">{{if .Last}}{{ts .Last}}{{end}}</td>
+      <td>{{if not .Plays}}{{if .Aired}}<a class="small" href="/mark?kind=season&show={{$.Show}}&season={{.Season}}&episode={{.Number}}&user={{$.User}}&back={{$.Back}}">Mark watched</a>{{else}}<span class="muted small">Not out yet</span>{{end}}{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</section>
+{{else}}
+<section class="panel">
+  <h2>Seasons</h2>
+  <table class="plays">
+    <thead><tr><th>Season</th><th>Watched</th><th>Plays</th><th>Last watched</th></tr></thead>
+    <tbody>
+    {{range .Seasons}}
+    <tr>
+      <td><a class="title" href="{{showurl $.Show .Number}}{{if $.User}}&user={{$.User}}{{end}}">{{if .Number}}Season {{.Number}}{{else}}Specials{{end}}</a></td>
+      <td>{{.Watched}} of {{.Total}}{{if eq .Watched .Total}} <span class="ok">✓</span>{{end}}</td>
+      <td>{{.Plays}}</td>
+      <td class="mono small nowrap">{{if .Last}}{{ts .Last}}{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+<section class="panel">
+  <h2>Mark as watched</h2>
+  <p class="small">Marks every episode {{if .IsSeason}}of this season{{else}}of the show{{end}} that isn't recorded yet. You see exactly what will happen before anything changes.</p>
+  <form method="get" action="/mark" class="row markform">
+    <input type="hidden" name="kind" value="{{if .IsSeason}}season{{else}}show{{end}}">
+    <input type="hidden" name="show" value="{{.Show}}">
+    {{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}
+    <input type="hidden" name="back" value="{{.Back}}">
+    {{template "markfields" .}}
+    <button>Mark as watched…</button>
+  </form>
+</section>
+{{template "jobs" .Jobs}}
+{{end}}
+{{end}}

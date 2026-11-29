@@ -294,6 +294,12 @@ func (s *Server) recWatched(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, recsURL(user), "Couldn't mark it watched: "+err.Error())
 		return
 	}
+	if rec.Kind == "show" {
+		// A show has many plays to record: show what marking it would do.
+		s.flash(w, r, "/mark?kind=show&show="+url.QueryEscape(title)+"&user="+url.QueryEscape(user)+"&back="+url.QueryEscape(s.recBack(r, user)),
+			title+" won't be recommended again. You can also record its episodes as watched below.")
+		return
+	}
 	msg := "Marked " + title + " as already watched. It won't be recommended again."
 	if recorded {
 		msg = "Marked " + title + " as watched just now, and it won't be recommended again."

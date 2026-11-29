@@ -235,6 +235,27 @@ Plex's `lastViewedAt` and records the play at that moment, the time of the
 press. Every play is its own row, so rewatches are always kept. The
 dashboard shows your most rewatched titles.
 
+**Title pages.** Every title in History is a link. A show opens its seasons,
+a season its episodes, and an episode or movie its own page with each time it
+was watched and its rating.
+
+**Mark as watched here.** Each of those pages has **Mark as watched**, for a
+whole show, a season, one episode or a movie. Choose who it's for and when:
+now, the day it came out (each episode at its own air date), or a date you
+pick. A preview shows exactly what will happen before anything changes.
+
+- Plays already recorded are left alone, and episodes that aren't out yet are
+  skipped. Nothing is ever un-watched.
+- The plays go to your connected services like any other play. Plays from a
+  private library stay here.
+- **Plex is changed only where it disagrees:** an item Plex still shows as
+  unwatched is marked watched, and one it already has as watched keeps its
+  date and play count. Only the server owner's own account is ever marked,
+  and you can untick the Plex box in the preview. This doesn't need
+  `PLEX_ALLOW_WRITES`.
+- The episode list comes from your Plex library, or from TMDB (with a TMDB
+  key) for a show Plex doesn't have.
+
 ## Music
 
 Track plays from webhooks, the session poller and the history import are

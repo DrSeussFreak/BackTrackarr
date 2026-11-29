@@ -528,3 +528,32 @@ func (c *Client) Rate(ctx context.Context, ratingKey string, rating float64) err
 	return c.write(ctx, http.MethodPut, "/:/rate", url.Values{"key": {ratingKey},
 		"identifier": {"com.plexapp.plugins.library"}, "rating": {strconv.FormatFloat(rating, 'f', -1, 64)}}, nil)
 }
+
+// Leaves returns every episode under a show, with this client's user's
+// watch state.
+func (c *Client) Leaves(ctx context.Context, showKey string) ([]*LibItem, error) {
+	var out []*LibItem
+	err := c.All(ctx, "/library/metadata/"+url.PathEscape(showKey)+"/allLeaves", nil, 200, func(page []json.RawMessage) error {
+		for _, raw := range page {
+			if it, err := ParseLibItem(raw); err == nil {
+				out = append(out, it)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// MarkWatched marks one item watched for this client's user. Like
+// TerminateSession it doesn't need AllowWrites: it runs only after a person
+// confirms Mark as watched, only on the owner's own account, and only for an
+// item Plex still shows as unwatched. Nothing is ever un-watched.
+func (c *Client) MarkWatched(ctx context.Context, ratingKey string) error {
+	resp, err := c.request(ctx, http.MethodGet, "/:/scrobble", url.Values{"key": {ratingKey}, "identifier": {"com.plexapp.plugins.library"}})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	return nil
+}

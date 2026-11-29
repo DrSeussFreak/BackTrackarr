@@ -1,0 +1,37 @@
+{{define "content"}}
+<div class="head"><h1>Mark as watched</h1></div>
+<section class="panel">
+  <h2>{{.Plan.Title}}</h2>
+  {{if .Nothing}}
+  <p><b>Nothing to do.</b> {{if .Plan.Already}}{{.Plan.User}} already has {{if eq .Plan.Already 1}}this{{else}}all {{.Plan.Already}} of these{{end}} recorded.{{else}}There is nothing here to mark.{{end}}{{if .Plan.Unaired}} {{.Plan.Unaired}} not out yet.{{end}}</p>
+  <p class="muted small">{{.Plan.PlexNote}}</p>
+  <a class="btn ghost" href="{{.Back}}">Back</a>
+  {{else}}
+  <p>For <b>{{.Plan.User}}</b>, watched <b>{{.WhenText}}</b>.</p>
+  <table class="kv">
+    <tr><td>Recorded here</td><td><b>{{.Plan.Here}}</b>{{if gt .Plan.Here 1}} <span class="muted small">({{.Plan.First}} to {{.Plan.Last}})</span>{{end}}</td></tr>
+    {{if .Plan.Already}}<tr><td>Already recorded, left alone</td><td>{{.Plan.Already}}</td></tr>{{end}}
+    {{if .Plan.Unaired}}<tr><td>Not out yet, skipped</td><td>{{.Plan.Unaired}}</td></tr>{{end}}
+    <tr><td>Sent to other services</td><td>{{if .Plan.Services}}{{.Plan.Here}} each to {{range $i, $s := .Plan.Services}}{{if $i}}, {{end}}{{$s}}{{end}}{{else}}None. <span class="muted small">{{.Plan.NotSent}}</span>{{end}}</td></tr>
+    <tr><td>Marked watched in Plex</td><td><b>{{.Plan.Plex}}</b></td></tr>
+  </table>
+  {{if .Plan.NoDate}}<p class="small warn">{{.Plan.NoDate}} {{if eq .Plan.NoDate 1}}has{{else}}have{{end}} no exact release date, so {{if eq .Plan.NoDate 1}}it uses{{else}}they use{{end}} the best date known (the start of its year, or today).</p>{{end}}
+  {{if .Plan.Private}}{{if .Plan.Services}}<p class="small muted">{{.Plan.Private}} from a private library stay here and are not sent.</p>{{end}}{{end}}
+  <p class="small muted">{{.Plan.PlexNote}}</p>
+  <form method="post" action="/mark">
+    <input type="hidden" name="kind" value="{{.Req.Kind}}">
+    <input type="hidden" name="id" value="{{.Req.MediaID}}">
+    <input type="hidden" name="show" value="{{.Req.Show}}">
+    <input type="hidden" name="season" value="{{.Req.Season}}">
+    <input type="hidden" name="episode" value="{{.Req.Episode}}">
+    <input type="hidden" name="user" value="{{.Plan.User}}">
+    <input type="hidden" name="when" value="{{.Req.When}}">
+    <input type="hidden" name="at" value="{{.At}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    {{if .Plan.Plex}}<p><label class="check"><input type="checkbox" name="plex" value="1" checked> Also mark {{if eq .Plan.Plex 1}}it{{else}}these {{.Plan.Plex}}{{end}} watched in Plex</label></p>{{end}}
+    <div class="row"><button>Yes, mark as watched</button> <a class="btn ghost" href="{{.Back}}">Cancel</a></div>
+  </form>
+  <p class="small muted">Nothing is ever un-watched. To undo a play recorded here, delete it from the title's page.</p>
+  {{end}}
+</section>
+{{end}}

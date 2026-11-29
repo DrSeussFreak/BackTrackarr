@@ -431,6 +431,9 @@ func (e *Engine) scanSection(ctx context.Context, u PlexUser, sec plex.Section, 
 			if it.LastViewedAt > newest {
 				newest = it.LastViewedAt
 			}
+			if u.Owner && e.markedByThisApp(ctx, it.RatingKey, it.LastViewedAt) {
+				continue // Mark as watched here already recorded it
+			}
 			md := it.Metadata()
 			m, ok, err := e.Resolve(ctx, &md)
 			if err != nil || !ok {

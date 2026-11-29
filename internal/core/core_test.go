@@ -27,6 +27,7 @@ type fakePlex struct {
 	order    []string
 	writes   []string // "METHOD path?query token"
 	listHits int
+	marked   []string // "ratingKey token" for each /:/scrobble
 }
 
 func newFakePlex(machine string) *fakePlex {
@@ -90,6 +91,23 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, k := range keys {
 			md = append(md, f.items[k])
+		}
+		out = mc(map[string]any{"size": len(md), "totalSize": len(md), "Metadata": md})
+	case p == "/:/scrobble":
+		key := r.URL.Query().Get("key")
+		f.marked = append(f.marked, key+" "+tok)
+		if it, ok := f.items[key]; ok {
+			it["viewCount"] = 1
+			it["lastViewedAt"] = time.Now().Unix()
+		}
+		out = mc(map[string]any{})
+	case strings.HasPrefix(p, "/library/metadata/") && strings.HasSuffix(p, "/allLeaves"):
+		show := strings.TrimSuffix(strings.TrimPrefix(p, "/library/metadata/"), "/allLeaves")
+		var md []any
+		for _, k := range f.order {
+			if f.items[k]["grandparentRatingKey"] == show {
+				md = append(md, f.items[k])
+			}
 		}
 		out = mc(map[string]any{"size": len(md), "totalSize": len(md), "Metadata": md})
 	case strings.HasPrefix(p, "/library/metadata/"):

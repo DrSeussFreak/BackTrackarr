@@ -1,0 +1,97 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+)
+
+func TestTitlePagesAndMarkWatched(t *testing.T) {
+	ctx := context.Background()
+	h, st := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.3")
+	var first model.Media
+	for i := 1; i <= 3; i++ {
+		m := model.Media{Kind: model.Episode, ShowTitle: "Dark & Light", Season: 1, Episode: i, Title: fmt.Sprintf("Part %d", i), ShowIDs: model.IDs{TVDB: 77}}
+		if err := st.UpsertMedia(ctx, &m); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			first = m
+			st.RecordPlay(ctx, m.ID, "sam", time.Unix(1700000000, 0), "plex-webhook", "TV", false)
+			st.SetRating(ctx, m.ID, "sam", 8, time.Unix(1700000100, 0))
+		}
+	}
+	movie := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{IMDB: "tt0113277"}}
+	st.UpsertMedia(ctx, &movie)
+
+	// History links every part of a title.
+	hist := c.get("/history").Body.String()
+	for _, want := range []string{`href="/show?t=Dark+%26+Light"`, `href="/show?t=Dark+%26+Light&amp;s=1"`, fmt.Sprintf(`href="/title/%d"`, first.ID)} {
+		if !strings.Contains(hist, want) {
+			t.Errorf("history should link %s", want)
+		}
+	}
+	show := c.get("/show?t=" + url.QueryEscape("Dark & Light")).Body.String()
+	if !strings.Contains(show, "1 <span class=\"muted small\">of 3</span>") || !strings.Contains(show, "Season 1</a>") || !strings.Contains(show, "s rating</div>") {
+		t.Errorf("show page:\n%s", show)
+	}
+	season := c.get("/show?t=" + url.QueryEscape("Dark & Light") + "&s=1").Body.String()
+	if strings.Count(season, "Mark watched</a>") != 2 || !strings.Contains(season, "Part 1</a>") {
+		t.Errorf("season page should offer the two unwatched episodes:\n%s", season)
+	}
+	ep := c.get(fmt.Sprintf("/title/%d", first.ID)).Body.String()
+	if !strings.Contains(ep, "1×") || !strings.Contains(ep, "plex-webhook") || !strings.Contains(ep, "8.0") {
+		t.Errorf("episode page:\n%s", ep)
+	}
+	if w := c.get("/show?t=Nope"); w.Code != 404 {
+		t.Errorf("unknown show: %d", w.Code)
+	}
+	if w := c.get("/title/99999"); w.Code != 404 {
+		t.Errorf("unknown title: %d", w.Code)
+	}
+	if w := c.get("/find?kind=movie&title=Heat&year=1995"); w.Code != 303 || w.Header().Get("Location") != fmt.Sprintf("/title/%d", movie.ID) {
+		t.Errorf("find: %d %s", w.Code, w.Header().Get("Location"))
+	}
+
+	// The preview says what will happen, and changes nothing.
+	q := url.Values{"kind": {"season"}, "show": {"Dark & Light"}, "season": {"1"}, "user": {"sam"}, "when": {"now"}, "back": {"/show?t=Dark+%26+Light&s=1"}}
+	pre := c.get("/mark?" + q.Encode()).Body.String()
+	if !strings.Contains(pre, "Recorded here</td><td><b>2</b>") || !strings.Contains(pre, "Already recorded, left alone</td><td>1") || !strings.Contains(pre, "Marked watched in Plex</td><td><b>0</b>") {
+		t.Errorf("preview:\n%s", pre)
+	}
+	if strings.Contains(pre, `name="plex"`) {
+		t.Error("with nothing to change in Plex, there is no Plex box")
+	}
+	var n int
+	st.DB.QueryRow(`SELECT COUNT(*) FROM plays`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("the preview recorded plays: %d", n)
+	}
+	if w := c.form("/mark", q); w.Code != 303 {
+		t.Fatalf("mark: %d", w.Code)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for n != 3 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		st.DB.QueryRow(`SELECT COUNT(*) FROM plays`).Scan(&n)
+	}
+	if n != 3 {
+		t.Fatalf("plays after marking the season: %d", n)
+	}
+	// One movie, on a picked date. A return address off this site is ignored.
+	mq := url.Values{"kind": {"movie"}, "id": {fmt.Sprint(movie.ID)}, "user": {"sam"}, "when": {"at"}, "at": {"2020-05-01T21:30"}, "back": {"//evil.example"}}
+	w := c.form("/mark", mq)
+	if w.Code != 303 || w.Header().Get("Location") != "/history" {
+		t.Fatalf("movie mark: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	plays, _ := st.MediaPlays(ctx, movie.ID, "sam")
+	if len(plays) != 1 || time.Unix(plays[0].WatchedAt, 0).Format("2006-01-02T15:04") != "2020-05-01T21:30" {
+		t.Fatalf("movie plays: %+v", plays)
+	}
+}

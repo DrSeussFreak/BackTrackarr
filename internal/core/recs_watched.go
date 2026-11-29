@@ -37,7 +37,7 @@ func (e *Engine) RecWatched(ctx context.Context, recID int64) (title string, rec
 	}
 	m := model.Media{Kind: model.Movie, Title: rec.Title, Year: rec.Year}
 	m.IDs.IMDB, m.IDs.TMDB = rec.IMDB, rec.TMDB
-	ev := model.Event{Action: model.ActWatched, Media: m, User: who, Owner: true, Progress: 100, At: time.Now(), Source: "manual"}
+	ev := model.Event{Action: model.ActWatched, Media: m, User: who, Owner: true, Progress: 100, At: time.Now(), Source: manualSource}
 	if err := e.Ingest(ctx, ev, false); err != nil {
 		return rec.Title, false, err
 	}

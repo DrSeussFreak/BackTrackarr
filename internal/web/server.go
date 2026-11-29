@@ -117,7 +117,9 @@ var funcs = template.FuncMap{
 		}
 		return num(int64(n)) + " votes"
 	},
-	"imdbfind": func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
+	"titlelinks": titleLinks,
+	"showurl":    showURL,
+	"imdbfind":   func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
 }
 
 func num(n int64) string {
@@ -145,7 +147,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -197,6 +199,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesImport(root, admin)
 	s.routesAutoDelete(admin)
 	s.routesHealth(admin)
+	s.routesTitles(admin)
 	root.Handle("/", s.guard(admin))
 	return root
 }

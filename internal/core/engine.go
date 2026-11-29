@@ -233,7 +233,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 			return nil
 		}
 		// A library scan records a play. Nothing is playing because of it.
-		if ev.Source != plexMarkSource {
+		if ev.Source != plexMarkSource && ev.Source != manualSource {
 			if err := e.st.PutSession(ctx, store.Session{Key: key, MediaID: ev.Media.ID, User: ev.User,
 				State: shownAs(ev.Action), Progress: ev.Progress, Scrobbled: true, Player: ev.Player, Source: ev.Source}); err != nil {
 				return err
