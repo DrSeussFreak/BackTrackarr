@@ -67,6 +67,11 @@ type Store struct {
 	fams   []NameCount
 	famGen int64
 	famOK  bool
+	// Who has plays, and how many: asked on most pages, so kept until plays
+	// change (famMu).
+	users    []NameCount
+	usersGen int64
+	usersOK  bool
 	// What each person has played, for filtering recommendations (famMu).
 	seenSets map[string]cachedSeen
 
@@ -460,6 +465,14 @@ type NameCount struct {
 }
 
 func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
+	gen := s.gen.Load()
+	s.famMu.Lock()
+	if s.usersOK && s.usersGen == gen {
+		out := s.users
+		s.famMu.Unlock()
+		return out, nil
+	}
+	s.famMu.Unlock()
 	rows, err := s.DB.QueryContext(ctx, `SELECT user, COUNT(*) FROM plays GROUP BY user ORDER BY 2 DESC`)
 	if err != nil {
 		return nil, err
@@ -473,7 +486,13 @@ func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
 		}
 		out = append(out, n)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	s.famMu.Lock()
+	s.users, s.usersGen, s.usersOK = out, gen, true
+	s.famMu.Unlock()
+	return out, nil
 }
 
 // ---------- stats ----------

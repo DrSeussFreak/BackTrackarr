@@ -202,6 +202,11 @@ CREATE TABLE IF NOT EXISTS comics (
   imported_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS comics_series ON comics(series, issue);
+-- The Comics page lists by series ignoring case, and totals by publisher and
+-- read state. Without these it reads every comic's full record each time.
+CREATE INDEX IF NOT EXISTS comics_series_nc ON comics(series COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS comics_publisher ON comics(publisher);
+CREATE INDEX IF NOT EXISTS comics_read      ON comics(is_read);
 CREATE TABLE IF NOT EXISTS comic_reads (
   comic_id  INTEGER NOT NULL REFERENCES comics(id) ON DELETE CASCADE,
   read_at   INTEGER NOT NULL,
@@ -230,6 +235,7 @@ CREATE TABLE IF NOT EXISTS arr_items (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS arr_items_tmdb ON arr_items(tmdb) WHERE tmdb IS NOT NULL;
 CREATE INDEX IF NOT EXISTS arr_items_tvdb ON arr_items(tvdb) WHERE tvdb IS NOT NULL;
+CREATE INDEX IF NOT EXISTS arr_items_title ON arr_items(title COLLATE NOCASE, instance) WHERE deleted_at IS NULL;
 CREATE TABLE IF NOT EXISTS arr_config (
   instance    TEXT    NOT NULL,
   name        TEXT    NOT NULL,

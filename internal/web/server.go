@@ -60,6 +60,11 @@ type Server struct {
 	Throttle *throttle.Transport
 	uploads  uploads
 	autosave autosaveState
+	accounts struct {
+		mu    sync.Mutex
+		names []string
+		at    time.Time
+	}
 }
 
 var funcs = template.FuncMap{

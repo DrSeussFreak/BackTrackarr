@@ -12,11 +12,13 @@ import (
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 func (s *Server) routesAutoDelete(admin *http.ServeMux) {
 	admin.HandleFunc("GET /autodelete", s.autoDeletePage)
 	admin.HandleFunc("POST /autodelete/rule", s.autoDeleteRule)
+	admin.HandleFunc("POST /autodelete/rules", s.autoDeleteRules)
 	admin.HandleFunc("POST /autodelete/settings", s.autoDeleteSettings)
 	admin.HandleFunc("POST /autodelete/run", s.autoDeleteRun)
 	admin.HandleFunc("POST /autodelete/keep", s.autoDeleteKeep)
@@ -69,19 +71,37 @@ func (s *Server) importSource(w http.ResponseWriter, r *http.Request) {
 	back(w, r, "/import")
 }
 
-// knownUsers combines Plex accounts with anyone who has plays here.
-func (s *Server) knownUsers(ctx context.Context) []string {
-	seen := map[string]string{}
+// plexAccountNames asks Plex who its users are, at most every ten minutes:
+// the answer rarely changes and the call can be slow.
+func (s *Server) plexAccountNames(ctx context.Context) []string {
+	s.accounts.mu.Lock()
+	defer s.accounts.mu.Unlock()
+	if time.Since(s.accounts.at) < 10*time.Minute {
+		return s.accounts.names
+	}
+	var names []string
 	if s.cfg.PlexURL != "" && s.cfg.PlexToken != "" {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if acc, err := plex.NewClient(s.cfg.PlexURL, s.cfg.PlexToken).Accounts(cctx); err == nil {
-			for id, n := range acc {
-				if n != "" && id != "0" {
-					seen[strings.ToLower(n)] = n
-				}
+		acc, err := plex.NewClient(s.cfg.PlexURL, s.cfg.PlexToken).Accounts(cctx)
+		if err != nil {
+			return s.accounts.names // keep the last good answer, and ask again next time
+		}
+		for id, n := range acc {
+			if n != "" && id != "0" {
+				names = append(names, n)
 			}
 		}
+	}
+	s.accounts.names, s.accounts.at = names, time.Now()
+	return names
+}
+
+// knownUsers combines Plex accounts with anyone who has plays here.
+func (s *Server) knownUsers(ctx context.Context) []string {
+	seen := map[string]string{}
+	for _, n := range s.plexAccountNames(ctx) {
+		seen[strings.ToLower(n)] = n
 	}
 	if users, err := s.st.Users(ctx); err == nil {
 		for _, u := range users {
@@ -117,34 +137,61 @@ func picks(all, chosen []string) []pickRow {
 	return out
 }
 
+// deleteTitleRow is one show or movie in the catalog with its own rule.
 type deleteTitleRow struct {
 	Instance, Kind, Title string
 	ArrID                 int64
 	Year, GraceDays       int
 	Enabled               bool
-	Users                 []pickRow
-	Assigned              string
+	People                string // comma-separated, as the form carries it
+	Was                   string // the rule as loaded, to save only what changed
+}
+
+func ruleSig(on bool, people []string, grace int) string {
+	clean := make([]string, 0, len(people))
+	for _, p := range people {
+		if p = strings.TrimSpace(p); p != "" {
+			clean = append(clean, p)
+		}
+	}
+	sort.Slice(clean, func(a, b int) bool { return strings.ToLower(clean[a]) < strings.ToLower(clean[b]) })
+	return strconv.FormatBool(on) + "|" + strings.ToLower(strings.Join(clean, ",")) + "|" + strconv.Itoa(grace)
+}
+
+func splitPeople(v string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" && !seen[strings.ToLower(p)] {
+			seen[strings.ToLower(p)] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	search := strings.TrimSpace(q.Get("q"))
-	onlyOn := q.Get("on") == "1"
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	if offset < 0 {
-		offset = 0
+	f := store.TitleFilter{Search: strings.TrimSpace(q.Get("q")), OnlyOn: q.Get("on") == "1", Instance: q.Get("instance")}
+	if k := q.Get("kind"); k == "series" || k == "movie" {
+		f.Kind = k
 	}
-	titles, err := s.st.DeleteTitles(ctx, search, onlyOn, offset)
+	f.Offset, _ = strconv.Atoi(q.Get("offset"))
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	titles, err := s.st.CatalogTitles(ctx, f)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	total := s.st.CatalogCount(ctx, f)
 	users := s.knownUsers(ctx)
 	rows := make([]deleteTitleRow, 0, len(titles))
 	for _, t := range titles {
 		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceDays: t.GraceDays,
-			Enabled: t.Enabled, Users: picks(users, t.Users), Assigned: strings.Join(t.Users, ", ")})
+			Enabled: t.Enabled, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.Users, t.GraceDays)})
 	}
 	prev := &core.DeletePreview{}
 	if q.Get("preview") == "1" {
@@ -175,19 +222,101 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	}
 	libraries, _ := s.st.PlexLibraryNames(ctx)
 	log, _ := s.st.DeleteLog(ctx, 25)
-	next := url.Values{"offset": {strconv.Itoa(offset + 100)}}
-	if search != "" {
-		next.Set("q", search)
+	page := func(offset int) string {
+		v := url.Values{}
+		if f.Search != "" {
+			v.Set("q", f.Search)
+		}
+		if f.OnlyOn {
+			v.Set("on", "1")
+		}
+		if f.Kind != "" {
+			v.Set("kind", f.Kind)
+		}
+		if f.Instance != "" {
+			v.Set("instance", f.Instance)
+		}
+		if offset > 0 {
+			v.Set("offset", strconv.Itoa(offset))
+		}
+		return "?" + v.Encode()
 	}
-	if onlyOn {
-		next.Set("on", "1")
-	}
-	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Search": search, "OnlyOn": onlyOn,
-		"HasUsers": len(users) > 0, "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
-		"Servers": picks(servers, scope.Servers), "Libraries": picks(libraries, scope.Libraries), "Log": log, "NextURL": "?" + next.Encode(),
+	users2, _ := s.st.Users(ctx)
+	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
+		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
+		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "Log": log,
 		"Skipped": prev.Skipped, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
-		"HasMore": len(rows) == 100, "Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
+		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
+		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),
+		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
+}
+
+// autoDeleteRules saves every changed row of the catalog page at once. Each
+// show or movie keeps its own people and its own wait.
+func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/autodelete", "Could not read the form.")
+		return
+	}
+	to := "/autodelete"
+	if q := r.FormValue("return"); strings.HasPrefix(q, "?") {
+		to += q
+	}
+	fallback := splitPeople(r.FormValue("default_people"))
+	if len(fallback) == 0 {
+		users, _ := s.st.Users(r.Context())
+		if u := s.defaultUser(users); u != "" {
+			fallback = []string{u}
+		}
+	}
+	saved, on, failed := 0, 0, 0
+	for _, key := range r.PostForm["row"] {
+		instance, idText, ok := strings.Cut(key, "|")
+		id, err := strconv.ParseInt(idText, 10, 64)
+		if !ok || err != nil {
+			continue
+		}
+		enabled := r.PostForm.Get("on|"+key) == "1"
+		people := splitPeople(r.PostForm.Get("people|" + key))
+		if enabled && len(people) == 0 {
+			people = fallback // ticked with nobody chosen: the default people
+		}
+		grace, err := strconv.Atoi(r.PostForm.Get("grace|" + key))
+		if err != nil || grace < 0 {
+			grace = 1
+		}
+		if ruleSig(enabled, people, grace) == r.PostForm.Get("was|"+key) {
+			continue
+		}
+		if err := s.st.SaveDeleteRule(r.Context(), instance, id, people, enabled, grace); err != nil {
+			failed++
+			continue
+		}
+		saved++
+		if enabled && len(people) > 0 {
+			on++
+		}
+	}
+	msg := "No changes to save."
+	if saved > 0 {
+		msg = "Saved " + strconv.Itoa(saved) + plural(saved, " title", " titles") + "."
+		if on > 0 {
+			msg += " " + strconv.Itoa(on) + " will be deleted after " + plural(on, "its", "their") + " people watch, while the master switch is on."
+		}
+	}
+	if failed > 0 {
+		msg += " " + strconv.Itoa(failed) + " couldn't be saved because " + plural(failed, "it is", "they are") + " no longer in Sonarr or Radarr."
+	}
+	s.flash(w, r, to, msg)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func (s *Server) autoDeleteRule(w http.ResponseWriter, r *http.Request) {

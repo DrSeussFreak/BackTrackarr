@@ -93,8 +93,11 @@ downloaded again.
 - At most 25 files are removed per run, and every deletion is logged.
 - **Preview** shows what would go and deletes nothing.
 
-**Choosing titles.** Set a rule per show or movie on the Auto-delete page, or
-give it a tag in Sonarr or Radarr (`autodelete` by default; the name is a
+**Choosing titles.** The Auto-delete page lists everything in Sonarr and
+Radarr under *Your shows and movies*. Tick a show or movie, choose who must
+watch it and how long to wait, and press **Save changes**; each title keeps
+its own rule. Filter by name, shows or movies, or one Sonarr or Radarr. Or
+give a title a tag in Sonarr or Radarr (`autodelete` by default; the name is a
 setting). A tagged title is deleted after the people chosen for tags have
 watched it.
 

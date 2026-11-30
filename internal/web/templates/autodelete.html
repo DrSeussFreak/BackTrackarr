@@ -44,6 +44,66 @@
   <button onclick="const m=this.form.master; return !m.checked || {{if .On}}true{{else}}confirm('Turn on auto-delete? Files for titles with a rule will be permanently removed once all assigned users watch them.'){{end}}">Save</button>
 </form>
 
+<section class="panel step" id="catalog">
+  <h2>Your shows and movies</h2>
+  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait.</p>
+  <form method="get" class="filters">
+    <input type="search" name="q" value="{{.Filter.Search}}" placeholder="Find a show or movie" aria-label="Find a show or movie">
+    <select name="kind" aria-label="Shows or movies">
+      <option value="">Shows and movies</option>
+      <option value="series" {{if eq .Filter.Kind "series"}}selected{{end}}>Shows only</option>
+      <option value="movie" {{if eq .Filter.Kind "movie"}}selected{{end}}>Movies only</option>
+    </select>
+    <select name="instance" aria-label="From">
+      <option value="">Every Sonarr and Radarr</option>
+      {{$inst := .Filter.Instance}}{{range .ServerNames}}<option value="{{.}}" {{if eq . $inst}}selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    <label class="small"><input type="checkbox" name="on" value="1" {{if .Filter.OnlyOn}}checked{{end}}> only ticked titles</label>
+    <button>Show</button>
+  </form>
+  {{if not .HasUsers}}<p class="warn small">No people found yet. Connect Plex on <a href="/setup">Setup</a>.</p>{{end}}
+  {{if .Rows}}
+  <form method="post" action="/autodelete/rules" id="rules">
+    <input type="hidden" name="return" value="{{.Here}}">
+    <div class="row catalog-bar">
+      <label class="check"><input type="checkbox" id="tick-all"> Tick all {{len .Rows}} on this page</label>
+      <label class="small">People for newly ticked titles
+        <input name="default_people" class="people" value="{{.MainUser}}" size="18" placeholder="names, separated by commas"></label>
+      <button>Save changes</button>
+      <span class="muted small" id="unsaved" hidden>You have unsaved changes.</span>
+    </div>
+    <div class="scroll"><table class="catalog">
+      <thead><tr><th>Delete after watching</th><th>From</th><th>Watched by all of</th><th>Then wait</th></tr></thead>
+      <tbody>
+      {{range .Rows}}{{$k := printf "%s|%d" .Instance .ArrID}}
+      <tr class="{{if .Enabled}}on{{end}}">
+        <td><input type="hidden" name="row" value="{{$k}}"><input type="hidden" name="was|{{$k}}" value="{{.Was}}">
+          <label class="check"><input type="checkbox" class="tick" name="on|{{$k}}" value="1" {{if .Enabled}}checked{{end}}> <b>{{.Title}}</b>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</label></td>
+        <td class="small nowrap"><span class="tag {{if eq .Kind "series"}}episode{{else}}movie{{end}}">{{if eq .Kind "series"}}show{{else}}movie{{end}}</span> {{.Instance}}</td>
+        <td><input name="people|{{$k}}" class="people" value="{{.People}}" size="22" placeholder="nobody yet" aria-label="People who must watch {{.Title}}"></td>
+        <td class="small nowrap"><input type="number" name="grace|{{$k}}" min="0" value="{{.GraceDays}}" style="width:4.5em" aria-label="Days to wait for {{.Title}}"> days</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <div class="row">
+      <button>Save changes</button>
+      <span class="muted small">Showing {{.From}} to {{.To}} of {{.Total}}.</span>
+      {{if .HasPrev}}<a class="btn ghost" href="{{.PrevURL}}#catalog">← Back</a>{{end}}
+      {{if .HasMore}}<a class="btn ghost" href="{{.NextURL}}#catalog">More →</a>{{end}}
+    </div>
+    <p class="muted small">Save before moving to another page of the list. A ticked title with nobody chosen uses the people in "newly ticked titles".</p>
+  </form>
+  <dialog id="people-picker" class="np-dialog">
+    <h2>Who must watch it first?</h2>
+    <p class="muted small" id="people-for"></p>
+    <div class="people-list">{{range .AllUsers}}<label class="check"><input type="checkbox" value="{{.}}"> {{.}}</label>{{end}}</div>
+    <div class="row"><button type="button" id="people-done">Done</button><button type="button" class="ghost" id="people-cancel">Cancel</button></div>
+  </dialog>
+  <script src="{{asset "autodelete.js"}}" defer></script>
+  {{else}}<p class="muted">Nothing matches. {{if not .ServerNames}}Connect Sonarr or Radarr on <a href="/setup">Setup</a>, then run the archive on the Library page.{{end}}</p>{{end}}
+</section>
+
 <section class="panel step">
   <h2>What would be deleted now</h2>
   <div class="row">
@@ -97,34 +157,6 @@
   <button onclick="return confirm('Save? Watched recordings of the chosen shows will be permanently deleted from Plex after the wait, while the master switch is on.')">Save</button>
   {{end}}
 </form>
-
-<form method="get" class="filters">
-  <input type="search" name="q" value="{{.Search}}" placeholder="Find a show or movie">
-  <label class="small"><input type="checkbox" name="on" value="1" {{if .OnlyOn}}checked{{end}}> only titles with a rule</label>
-  <button>Filter</button>
-</form>
-<section class="panel">
-  <h2>Shows and movies</h2>
-  {{if not .HasUsers}}<p class="warn small">No users found yet. Connect Plex on <a href="/setup">Setup</a>.</p>{{end}}
-  {{range .Rows}}
-  <details class="rule">
-    <summary><b>{{.Title}}</b>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}} <span class="muted small">{{.Instance}}</span>
-      {{if .Enabled}}<span class="level Essential">deletes after: {{.Assigned}}</span>{{else}}<span class="muted small">keeps everything</span>{{end}}</summary>
-    <form method="post" action="/autodelete/rule">
-      <input type="hidden" name="instance" value="{{.Instance}}"><input type="hidden" name="arr_id" value="{{.ArrID}}">
-      <fieldset class="services"><legend>Delete after all of these users watch {{if eq .Kind "series"}}an episode{{else}}it{{end}}</legend>
-        {{range .Users}}<label class="check"><input type="checkbox" name="users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>{{end}}
-      </fieldset>
-      <div class="row">
-        <label class="small">Wait <input type="number" name="grace" min="0" value="{{.GraceDays}}" style="width:4.5em"> days after the last watch</label>
-        <label class="check"><input type="checkbox" name="enabled" value="1" {{if .Enabled}}checked{{end}}> Turn on for this title</label>
-        <button>Save</button>
-      </div>
-    </form>
-  </details>
-  {{else}}<p class="muted">No titles yet. Connect Sonarr or Radarr, then run the archive on the Library page.</p>{{end}}
-  {{if .HasMore}}<p class="pager"><a class="btn" href="{{.NextURL}}">More →</a></p>{{end}}
-</section>
 
 {{if .Log}}
 <section class="panel">

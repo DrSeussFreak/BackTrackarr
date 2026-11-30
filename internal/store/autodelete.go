@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -99,20 +100,49 @@ func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	return out, rows.Err()
 }
 
+// TitleFilter narrows the catalog on the Auto-delete page.
+type TitleFilter struct {
+	Search   string
+	Kind     string // series | movie | "" for both
+	Instance string // one Sonarr or Radarr, "" for all
+	OnlyOn   bool   // only titles that will be deleted after watching
+	Offset   int
+}
+
+const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1) AND (?2=0 OR r.enabled=1)
+	AND (?3='' OR a.kind=?3) AND (?4='' OR a.instance=?4)`
+
+func (f TitleFilter) args() []any {
+	like := ""
+	if f.Search != "" {
+		like = "%" + f.Search + "%"
+	}
+	return []any{like, f.OnlyOn, f.Kind, f.Instance}
+}
+
 // DeleteTitles lists Sonarr, Radarr and Whisparr titles with their rules.
 func (s *Store) DeleteTitles(ctx context.Context, search string, onlyOn bool, offset int) ([]DeleteRule, error) {
-	like := ""
-	if search != "" {
-		like = "%" + search + "%"
-	}
+	return s.CatalogTitles(ctx, TitleFilter{Search: search, OnlyOn: onlyOn, Offset: offset})
+}
+
+// CatalogTitles is one page (100) of the catalog, by title.
+func (s *Store) CatalogTitles(ctx context.Context, f TitleFilter) ([]DeleteRule, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+deleteRuleCols+` FROM arr_items a
 		LEFT JOIN autodelete_rules r ON r.instance=a.instance AND r.arr_id=a.arr_id
-		WHERE a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1) AND (?2=0 OR r.enabled=1)
-		ORDER BY a.title COLLATE NOCASE, a.instance LIMIT 100 OFFSET ?3`, like, onlyOn, offset)
+		WHERE `+titleFilterWhere+`
+		ORDER BY a.title COLLATE NOCASE, a.instance LIMIT 100 OFFSET ?5`, append(f.args(), max(f.Offset, 0))...)
 	if err != nil {
 		return nil, err
 	}
 	return scanDeleteRules(rows)
+}
+
+// CatalogCount is how many titles match, for "showing 1 to 100 of N".
+func (s *Store) CatalogCount(ctx context.Context, f TitleFilter) int {
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM arr_items a
+		LEFT JOIN autodelete_rules r ON r.instance=a.instance AND r.arr_id=a.arr_id WHERE `+titleFilterWhere, f.args()...).Scan(&n)
+	return n
 }
 
 // ActiveDeleteRules returns switched-on rules that name at least one user. A
@@ -263,22 +293,42 @@ func (s *Store) TitleLibraries(ctx context.Context, r DeleteRule) ([]string, err
 	return out, rows.Err()
 }
 
-// PlexLibraryNames lists libraries seen in the Plex archive.
+// PlexLibraryNames lists libraries seen in the Plex archive. It steps through
+// the (server, library) index instead of reading every item, which matters
+// on a large library.
 func (s *Store) PlexLibraryNames(ctx context.Context) ([]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT section_title FROM plex_items WHERE section_title IS NOT NULL AND deleted_at IS NULL ORDER BY 1`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT server_id, section_id FROM plex_items WHERE section_id IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []string
+	type lib struct{ server, id string }
+	var libs []lib
 	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
+		var l lib
+		if err := rows.Scan(&l.server, &l.id); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		out = append(out, v)
+		libs = append(libs, l)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range libs {
+		var title sql.NullString
+		err := s.DB.QueryRowContext(ctx, `SELECT section_title FROM plex_items WHERE server_id=? AND section_id=? AND deleted_at IS NULL
+			AND section_title IS NOT NULL LIMIT 1`, l.server, l.id).Scan(&title)
+		if err != nil || !title.Valid || seen[title.String] {
+			continue
+		}
+		seen[title.String] = true
+		out = append(out, title.String)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // DeleteLogRow records one deletion attempt.
