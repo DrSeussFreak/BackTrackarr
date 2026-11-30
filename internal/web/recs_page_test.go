@@ -23,7 +23,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	cfg := &config.Config{AdminUser: "admin", WebhookToken: "hook", SessionTTL: time.Hour, WatchedPercent: 80,
-		AnthropicKey: "test-key", AnthropicModel: "m", GeminiModel: "g", StreamingRegion: "US", RecRefresh: 24 * time.Hour,
+		AnthropicKey: "test-key", AnthropicModel: "claude-new-9", GeminiModel: "g", StreamingRegion: "US", RecRefresh: 24 * time.Hour,
 		Arr: []config.ArrInstance{{Kind: "radarr", Name: "radarr"}, {Kind: "radarr", Name: "radarr2", Adult: true}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := New(cfg, st, core.New(context.Background(), cfg, st, nil, nil, log), log).Handler()
@@ -39,7 +39,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 	if err := st.SaveRecRun(ctx, failed); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetKV(ctx, "ai_models|claude", `{"at":`+strconv.FormatInt(time.Now().Unix(), 10)+`,"models":[{"id":"claude-new-9","name":"Claude New 9"},{"id":"claude-mid-8","name":"Claude Mid 8"}]}`); err != nil {
+	if err := st.SetKV(ctx, "ai_models|claude", `{"at":`+strconv.FormatInt(time.Now().Unix(), 10)+`,"key":"`+core.AIKeyHash("test-key")+`","models":[{"id":"claude-new-9","name":"Claude New 9"},{"id":"claude-mid-8","name":"Claude Mid 8"}]}`); err != nil {
 		t.Fatal(err)
 	}
 	c := newClient(t, h, "10.0.4.1")
@@ -53,7 +53,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		`+ 2 more`, `/recs/` + strconv.FormatInt(run.Recs[0].ID, 10) + `/ignore`,
 		"Gemini is busy right now.", "Technical details", "Sources used: 3 of 4",
 		`name="allow_claude"`, `<option value="claude">Claude only</option>`, `/watched" class="inline"><button`, "Claude is never used unless you tick",
-		`<select name="claude_model">`, `<option value="">From Settings (m)</option>`, `<option value="claude-mid-8" >Claude Mid 8 (claude-mid-8)</option>`,
+		`<select name="claude_model">`, `<option value="">From Settings (claude-new-9)</option>`, `<option value="claude-mid-8" >Claude Mid 8 (claude-mid-8)</option>`,
 		`value="arr:radarr" checked`, `value="arr:radarr2" >`, "Refreshes on its own every 24 hours",
 	} {
 		if !strings.Contains(body, want) {

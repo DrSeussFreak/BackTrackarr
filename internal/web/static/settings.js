@@ -46,6 +46,8 @@
   let saving = null;
   let saveTimer = 0;
 
+  const MODEL_FOR = { ANTHROPIC_API_KEY: "CLAUDE_MODEL", GEMINI_API_KEY: "GEMINI_MODEL" };
+
   const rowFor = (key) => form.querySelector('tr[data-key="' + key + '"]');
   const labelFor = (key) => rowFor(key)?.querySelector("label b")?.textContent || key;
 
@@ -120,6 +122,7 @@
         const data = await res.json();
         batch.forEach((_, key) => { failed.delete(key); fieldNote(key, ""); });
         Object.entries(data.saved || {}).forEach(([key, f]) => applySaved(key, f));
+        Object.keys(data.saved || {}).forEach((key) => { if (MODEL_FOR[key]) loadModels(MODEL_FOR[key]); });
         Object.entries(data.errors || {}).forEach(([key, msg]) => { failed.set(key, msg); fieldNote(key, msg); });
         return;
       } catch {
@@ -189,6 +192,36 @@
   }
   window.addEventListener("beforeunload", leaving);
   form.addEventListener("submit", () => window.removeEventListener("beforeunload", leaving));
+
+  // ---------- AI model dropdowns ----------
+  // After a key is saved the app reloads and fetches that key's model list, so
+  // the dropdown is filled in as soon as it arrives.
+  const loading = new Map(); // model setting -> the newest load's number
+
+  async function loadModels(key) {
+    const mine = (loading.get(key) || 0) + 1;
+    loading.set(key, mine);
+    for (let attempt = 0; attempt < 30; attempt++) {
+      await new Promise((r) => setTimeout(r, attempt ? 2000 : 500));
+      if (loading.get(key) !== mine) return;
+      try {
+        const res = await fetch("/settings/ai-models", { credentials: "same-origin" });
+        if (!res.ok || res.redirected) continue;
+        const m = (await res.json())[key];
+        const el = form.elements.namedItem(key);
+        if (!m || !el) return;
+        if (!m.has_key || !m.ready) continue;
+        if (queue.has(key)) return;
+        el.replaceChildren(...m.options.map((o) => new Option(o.label, o.value, false, o.value === m.selected)));
+        el.disabled = false;
+        el.dataset.ready = "true";
+        const was = form.elements.namedItem("was_" + key);
+        if (was) was.value = m.selected;
+        return;
+      } catch { /* the app may be reloading */ }
+    }
+  }
+  form.querySelectorAll('select[data-model][data-ready="false"]').forEach((el) => loadModels(el.name));
 
   // ---------- connection tests ----------
   let probes = [];

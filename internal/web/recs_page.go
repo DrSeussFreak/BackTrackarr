@@ -36,6 +36,7 @@ type modelPicker struct {
 	InUse           string
 	Auto            bool
 	Models          []core.AIModel
+	Recommended     string
 }
 
 type recSourceGroup struct {
@@ -199,15 +200,12 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		if p == "gemini" {
 			setting = s.cfg.GeminiModel
 		}
-		if setting != "" && setting != core.ModelAuto {
-			mp.Setting = setting
-		}
-		known := mp.Choice == ""
-		for _, m := range mp.Models {
-			known = known || m.ID == mp.Choice
-		}
-		if !known { // a chosen model that's no longer listed still shows
-			mp.Models = append([]core.AIModel{{ID: mp.Choice, Name: mp.Choice}}, mp.Models...)
+		mp.Setting = core.ListedModel(setting, mp.Models)
+		mp.Recommended = core.RecommendedModel(p, mp.Models)
+		// A choice that's no longer listed shows as the default, which is what's used.
+		mp.Choice = core.ListedModel(mp.Choice, mp.Models)
+		if len(mp.Models) == 0 && mp.Choice != "" { // no list yet: keep it
+			mp.Models = []core.AIModel{{ID: mp.Choice, Name: mp.Choice}}
 		}
 		pickers = append(pickers, mp)
 	}

@@ -345,6 +345,9 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 				break
 			}
 			attempts = append(attempts, model+": "+err.Error())
+			if isRetiredModel(err) {
+				e.dropAIModel(ctx, p, model)
+			}
 		}
 		run.ErrorDetail = strings.Join(attempts, "\n\n") // also kept when a later model worked
 		if err != nil {

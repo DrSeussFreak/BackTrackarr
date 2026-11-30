@@ -382,11 +382,15 @@ func (e *Engine) connProbes() []*ConnProbe {
 			}
 			t.add("Key accepted, %s available", plural(len(res.Data), "model"))
 			want, found := t.v("CLAUDE_MODEL"), false
+			if want == ModelAuto {
+				t.add("Using the recommended model")
+				return
+			}
 			for _, m := range res.Data {
 				found = found || m.ID == want
 			}
 			if want != "" && !found {
-				t.warn("Key works, but the chosen model isn't available", "Change Claude model in Settings to one your key can use.")
+				t.warn("Key works, but the chosen model isn't available", "The recommended model is used instead. To pick another, change Claude model in Settings.")
 			} else if want != "" {
 				t.add("Using %s", want)
 			}
@@ -412,14 +416,14 @@ func (e *Engine) connProbes() []*ConnProbe {
 			t.add("Key accepted, %s available", plural(len(res.Models), "model"))
 			want, found := t.v("GEMINI_MODEL"), false
 			if want == ModelAuto {
-				t.add("Using the newest model automatically")
+				t.add("Using the recommended model")
 				return
 			}
 			for _, m := range res.Models {
 				found = found || strings.TrimPrefix(m.Name, "models/") == want
 			}
 			if want != "" && !found {
-				t.warn("Key works, but the chosen model isn't available", "Change Gemini model in Settings to one your key can use.")
+				t.warn("Key works, but the chosen model isn't available", "The recommended model is used instead. To pick another, change Gemini model in Settings.")
 			} else if want != "" {
 				t.add("Using %s", want)
 			}

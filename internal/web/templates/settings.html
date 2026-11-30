@@ -99,6 +99,7 @@
     <summary><b>{{.Name}}</b>{{with .Help}}<span class="muted small">{{.}}</span>{{end}}</summary>
     <table>
       {{range .Rows}}
+      {{$key := .Key}}
       <tr data-level="{{.Info.Level}}" data-key="{{.Key}}" data-type="{{.Type}}">
         <td><label for="{{.Key}}"><b>{{.Label}}</b></label>{{with .Info.Level}}<span class="level {{.}}">{{.}}</span>{{end}}
           <div class="needed">{{.Info.What}}</div>
@@ -107,6 +108,16 @@
           {{if ne .Type "secret"}}<input type="hidden" name="was_{{.Key}}" value="{{.Value}}">{{end}}
           {{if eq .Type "bool"}}
             <select id="{{.Key}}" name="{{.Key}}"><option value="true" {{if eq .Value "true"}}selected{{end}}>On</option><option value="false" {{if eq .Value "false"}}selected{{end}}>Off</option></select>
+          {{else if eq .Type "model"}}
+            {{with .Model}}
+              {{if .HasKey}}
+                {{$sel := .Selected}}
+                <select id="{{$key}}" name="{{$key}}" data-model="{{.Provider}}" data-ready="{{.Ready}}">{{range .Options}}<option value="{{.Value}}" {{if eq .Value $sel}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+                <button type="submit" class="link small" form="ai-refresh-{{.Provider}}">Refresh list</button>
+              {{else}}
+                <select id="{{$key}}" name="{{$key}}" data-model="{{.Provider}}" disabled><option value="">Add a key first</option></select>
+              {{end}}
+            {{end}}
           {{else if eq .Type "choice"}}
             {{$v := .Value}}{{$d := .Default}}
             <select id="{{.Key}}" name="{{.Key}}">{{range .Options}}<option value="{{.}}" {{if or (eq . $v) (and (eq $v "") (eq . $d))}}selected{{end}}>{{.}}</option>{{end}}</select>
@@ -131,6 +142,7 @@
     <button>Save and apply</button>
   </div>
 </form>
-<p class="muted small">Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p>
+{{range .ModelPickers}}<form method="post" action="/settings/ai-models/refresh" id="ai-refresh-{{.Provider}}" hidden><input type="hidden" name="provider" value="{{.Provider}}"></form>
+{{end}}<p class="muted small">Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p>
 <script src="{{asset "settings.js"}}" defer></script>
 {{end}}

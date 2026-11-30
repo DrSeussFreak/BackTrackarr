@@ -4,11 +4,15 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+// modelID is the shape of an AI model's id, or "auto" for the recommended one.
+var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
 
 // AdminPasswordKey is the settings row holding the hashed sign-in password.
 // It is managed by its own form, so it isn't in the Settings list.
@@ -23,7 +27,7 @@ const AdminPasswordKey = "ADMIN_PASSWORD_HASH"
 // Setting describes one value editable in the web UI.
 type Setting struct {
 	Key, Label, Group, Help, Default string
-	Type                             string // text, secret, number, percent, bool, url, choice, tz
+	Type                             string // text, secret, number, percent, bool, url, choice, model, tz
 	Options                          []string
 	Instance                         string // e.g. RADARR_2, for numbered servers
 	Number                           int
@@ -76,7 +80,7 @@ func Current(s Setting) (value, source string) {
 		}
 		return strconv.FormatBool(envBool(s.Key, d)), source
 	}
-	if s.Type == "choice" && value == "" {
+	if (s.Type == "choice" || s.Type == "model") && value == "" {
 		return s.Default, source // what the dropdown shows, so saving it is no change
 	}
 	return value, source
@@ -106,6 +110,10 @@ func Validate(s Setting, v string) (string, error) {
 		}
 	}
 	switch s.Type {
+	case "model":
+		if !modelID.MatchString(v) {
+			return "", fmt.Errorf("%s: choose one from the list", s.Label)
+		}
 	case "number":
 		if n, err := strconv.Atoi(v); err != nil || n < 0 {
 			return "", fmt.Errorf("%s: must be a whole number, 0 or more", s.Label)
@@ -255,9 +263,9 @@ func buildSettings() {
 
 	g = "AI recommendations"
 	add(g, "ANTHROPIC_API_KEY", "Anthropic API key", "secret", "", "")
-	add(g, "CLAUDE_MODEL", "Claude model", "text", "auto", "auto uses the newest model. You can also pick one on the Recommendations page.")
+	add(g, "CLAUDE_MODEL", "Claude model", "model", "auto", "Recommended moves to newer models on its own. The list updates daily.")
 	add(g, "GEMINI_API_KEY", "Gemini API key", "secret", "", "")
-	add(g, "GEMINI_MODEL", "Gemini model", "text", "auto", "auto uses the newest Pro model. You can also pick one on the Recommendations page.")
+	add(g, "GEMINI_MODEL", "Gemini model", "model", "auto", "Recommended is the newest Pro model, and moves to newer ones on its own. The list updates daily.")
 	add(g, "AI_INCLUDE_ADULT", "Include adult by default", "bool", "false", "")
 	add(g, "REC_REFRESH_HOURS", "Refresh recommendations every (hours)", "number", "24", "0 turns it off. Each refresh adds up to 25 titles with Gemini, and never uses Claude.")
 

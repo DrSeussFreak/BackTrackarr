@@ -255,13 +255,18 @@ Your titles and ratings are sent to whichever AI provider you use.
 
 **`ANTHROPIC_API_KEY`**: Want Claude recommendations? Create a key at
 <https://console.anthropic.com/settings/keys>.
-- **`CLAUDE_MODEL`**: Default `auto`, which uses the newest full-size Claude
-  model your key can use. You can pick another on the Recommendations page.
+- **`CLAUDE_MODEL`**: Default `auto` ("Recommended"), which uses the newest
+  full-size Claude model your key can use. Pick another from the dropdown in
+  Settings or on the Recommendations page.
 
 **`GEMINI_API_KEY`**: Want Gemini recommendations? Create a key at
 <https://aistudio.google.com/apikey>.
-- **`GEMINI_MODEL`**: Default `auto`, which uses the newest Pro model your key
-  can use. If a model fails, the next one is tried.
+- **`GEMINI_MODEL`**: Default `auto` ("Recommended"), which uses the newest
+  stable Pro model your key can use, or the newest Pro preview when there is no
+  stable one. If a model fails, the next one is tried.
+- The model dropdowns are filled from each service's own list, checked daily
+  and when a key changes. **Refresh list** checks right away. A saved model
+  that's no longer listed counts as Recommended.
 - **`REC_REFRESH_HOURS`**: How often recommendations refresh on their own.
   Default `24`, `0` = off. Each refresh adds up to 25 titles with Gemini.
 

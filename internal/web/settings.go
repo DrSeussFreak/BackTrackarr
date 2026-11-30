@@ -16,6 +16,8 @@ import (
 
 func (s *Server) routesSettings(admin *http.ServeMux) {
 	admin.HandleFunc("GET /settings", s.settingsPage)
+	admin.HandleFunc("GET /settings/ai-models", s.settingsModels)
+	admin.HandleFunc("POST /settings/ai-models/refresh", s.settingsModelsRefresh)
 	admin.HandleFunc("POST /settings", s.settingsSave)
 	admin.HandleFunc("POST /settings/arr-options", s.settingsArrOptions)
 	admin.HandleFunc("POST /settings/autosave", s.settingsAutosave)
@@ -32,6 +34,7 @@ type settingRow struct {
 	Source string
 	IsSet  bool
 	Info   config.Info
+	Model  *modelSelect // set for AI model settings
 }
 
 type settingGroup struct {
@@ -88,7 +91,9 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	if s.Throttle != nil {
 		paused = s.Throttle.Paused()
 	}
-	s.render(w, "settings", M{"Title": "Settings", "Nav": "settings", "Groups": visibleSettings(), "EnvCount": envCount,
+	groups := visibleSettings()
+	pickers := s.modelSelects(r, groups)
+	s.render(w, "settings", M{"Title": "Settings", "Nav": "settings", "Groups": groups, "ModelPickers": pickers, "EnvCount": envCount,
 		"HasPassword": s.cfg.AdminPassword != "", "Paused": paused, "ConnProbes": s.connProbesJSON(), "Ignored": config.IgnoreSaved(), "People": s.peopleData(r, false), "Flash": takeFlash(w, r)})
 }
 

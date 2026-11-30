@@ -226,14 +226,15 @@ func TestOneProviderFailingKeepsTheOther(t *testing.T) {
 }
 
 func TestFailedModelFallsBackToTheNextOne(t *testing.T) {
-	f := &aiFake{deadGemini: "gemini-old"}
+	f := &aiFake{deadGemini: "gemini-8.5-pro"}
 	eng, st := recEngine(t, f)
+	eng.cfg.GeminiModel = ModelAuto
 	ctx := context.Background()
 	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
-	// The newest Pro version is next; image, lite and embedding models never qualify.
-	if got := strings.Join(f.geminiModels, ","); got != "gemini-old,gemini-9.0-pro-preview" {
+	// The next Pro model is next; image, lite and embedding models never qualify.
+	if got := strings.Join(f.geminiModels, ","); got != "gemini-8.5-pro,gemini-9.0-pro-preview" {
 		t.Fatalf("models tried: %s", got)
 	}
 	runs, _ := st.RecRuns(ctx, 5)
@@ -242,6 +243,29 @@ func TestFailedModelFallsBackToTheNextOne(t *testing.T) {
 	}
 	if len(f.claudeBodies) != 0 {
 		t.Fatal("the other service shouldn't be used when a second model worked")
+	}
+	// The model that wasn't found is no longer offered, even after a daily refresh,
+	// until someone presses Refresh list.
+	ids := func() (out []string) {
+		for _, m := range eng.AIModels(ctx, "gemini") {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	if got := strings.Join(ids(), ","); got != "gemini-9.0-pro-preview,gemini-9.9-flash" {
+		t.Fatalf("after a 404: %s", got)
+	}
+	if _, err := eng.refreshAIModels(ctx, "gemini"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ids(), ","); got != "gemini-9.0-pro-preview,gemini-9.9-flash" {
+		t.Fatalf("after a refresh: %s", got)
+	}
+	if err := eng.RefreshAIModelsNow(ctx, "gemini"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ids(), ","); got != "gemini-8.5-pro,gemini-9.0-pro-preview,gemini-9.9-flash" {
+		t.Fatalf("after Refresh list: %s", got)
 	}
 }
 
@@ -286,7 +310,7 @@ func TestGeminiQuotaFallsBackToFlash(t *testing.T) {
 	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "gemini", Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(f.geminiModels, ","); got != "gemini-9.0-pro-preview,gemini-8.5-pro,gemini-9.9-flash" {
+	if got := strings.Join(f.geminiModels, ","); got != "gemini-8.5-pro,gemini-9.0-pro-preview,gemini-9.9-flash" {
 		t.Fatalf("models tried: %s", got)
 	}
 	runs, _ := st.RecRuns(ctx, 5)
@@ -307,7 +331,7 @@ func TestNewestModelIsTheDefault(t *testing.T) {
 	if got := strings.Join(f.claudeModels, ","); got != "claude-new-9" {
 		t.Fatalf("claude used %s", got)
 	}
-	if got := strings.Join(f.geminiModels, ","); got != "gemini-9.0-pro-preview" {
+	if got := strings.Join(f.geminiModels, ","); got != "gemini-8.5-pro" {
 		t.Fatalf("gemini used %s", got)
 	}
 	if m, auto := eng.AIModelInUse(ctx, "claude"); m != "claude-new-9" || !auto {
@@ -324,7 +348,7 @@ func TestNewestModelIsTheDefault(t *testing.T) {
 	for _, m := range eng.AIModels(ctx, "gemini") {
 		ids = append(ids, m.ID)
 	}
-	if got := strings.Join(ids, ","); got != "gemini-9.0-pro-preview,gemini-8.5-pro,gemini-9.9-flash" {
+	if got := strings.Join(ids, ","); got != "gemini-8.5-pro,gemini-9.0-pro-preview,gemini-9.9-flash" {
 		t.Fatalf("gemini list: %s", got)
 	}
 
@@ -385,12 +409,13 @@ func TestOlderClaudeModelWithoutStructuredOutput(t *testing.T) {
 		return 0, ""
 	}
 	eng, st := recEngine(t, f)
+	eng.cfg.AnthropicModel = "claude-old-4"
 	ctx := context.Background()
 	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatal(err)
 	}
 	runs, _ := st.RecRuns(ctx, 1)
-	if len(f.claudeBodies) != 2 || strings.Contains(f.claudeBodies[1], "output_config") || len(runs[0].Recs) != 3 || runs[0].Model != "claude-test" {
+	if len(f.claudeBodies) != 2 || strings.Contains(f.claudeBodies[1], "output_config") || len(runs[0].Recs) != 3 || runs[0].Model != "claude-old-4" {
 		t.Fatalf("plain retry failed: %d calls, run %+v", len(f.claudeBodies), runs[0])
 	}
 }

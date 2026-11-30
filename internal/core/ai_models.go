@@ -2,20 +2,25 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Which AI model is used: the newest one each service offers this key, unless
-// a specific model is chosen. The lists come from the services themselves, so
-// a new model is picked up without an update.
+// Which AI model is used: the recommended one (the newest each service offers
+// this key), unless a specific model is chosen. The lists come from the
+// services themselves, so a new model is picked up without an update.
 
-// ModelAuto means "use the newest model".
+// ModelAuto means "use the recommended model".
 const ModelAuto = "auto"
 
 // Used only until the first model list arrives, or if it can't be fetched.
@@ -25,7 +30,14 @@ const (
 	aiModelsKey         = "ai_models|"
 	aiModelChoiceKey    = "ai_model_choice|"
 	aiModelsMaxAge      = 12 * time.Hour
+	aiModelsCheckEvery  = time.Hour
 )
+
+// Gemini models Google still lists but refuses to run for new keys.
+var retiredGemini = map[string]bool{"gemini-2.5-pro": true, "gemini-2.5-flash": true}
+
+// A dated or numbered snapshot of a model, such as -05-06, -09-2025 or -001.
+var geminiSnapshot = regexp.MustCompile(`-(\d{2}-\d{2}|\d{2}-\d{4}|\d{3})$`)
 
 // AIModel is one model a key can use.
 type AIModel struct {
@@ -35,14 +47,36 @@ type AIModel struct {
 
 type aiModelCache struct {
 	At     int64     `json:"at"`
+	Key    string    `json:"key"` // a hash of the API key the list is for
 	Models []AIModel `json:"models"`
+	Gone   []string  `json:"gone,omitempty"` // listed, but refused with "not found"
 }
+
+// AIKey is the API key in use for a service, or "".
+func (e *Engine) AIKey(provider string) string {
+	switch provider {
+	case "claude":
+		return e.cfg.AnthropicKey
+	case "gemini":
+		return e.cfg.GeminiKey
+	}
+	return ""
+}
+
+// AIKeyHash identifies a key without storing it.
+func AIKeyHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (c aiModelCache) fresh() bool { return time.Since(time.Unix(c.At, 0)) <= aiModelsMaxAge }
 
 func (e *Engine) cachedAIModels(ctx context.Context, provider string) (aiModelCache, bool) {
 	var c aiModelCache
 	v, _ := e.st.GetKV(ctx, aiModelsKey+provider)
-	if v == "" || json.Unmarshal([]byte(v), &c) != nil {
-		return c, false
+	// A list made with another key doesn't count.
+	if v == "" || json.Unmarshal([]byte(v), &c) != nil || c.Key != AIKeyHash(e.AIKey(provider)) {
+		return aiModelCache{}, false
 	}
 	return c, true
 }
@@ -52,26 +86,96 @@ func (e *Engine) cachedAIModels(ctx context.Context, provider string) (aiModelCa
 // waits on the service.
 func (e *Engine) AIModels(ctx context.Context, provider string) []AIModel {
 	c, ok := e.cachedAIModels(ctx, provider)
-	if !ok || time.Since(time.Unix(c.At, 0)) > aiModelsMaxAge {
+	if e.AIKey(provider) != "" && (!ok || !c.fresh()) {
 		if e.aiRefreshing.CompareAndSwap(false, true) {
 			go func() {
 				defer e.aiRefreshing.Store(false)
 				rctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 				defer cancel()
-				for _, p := range e.AIProviders() {
-					_, _ = e.refreshAIModels(rctx, p)
-				}
+				e.refreshStaleAIModels(rctx)
 			}()
 		}
 	}
 	return c.Models
 }
 
+func (e *Engine) refreshStaleAIModels(ctx context.Context) {
+	for _, p := range e.AIProviders() {
+		if c, ok := e.cachedAIModels(ctx, p); !ok || !c.fresh() {
+			_, _ = e.refreshAIModels(ctx, p) // a failure keeps the old list
+		}
+	}
+}
+
+// RunAIModels keeps the model lists no more than a day old, from startup on,
+// whether or not anyone opens a page. A new key restarts the app, so its list
+// is fetched right away.
+func (e *Engine) RunAIModels(ctx context.Context) {
+	t := time.NewTicker(aiModelsCheckEvery)
+	defer t.Stop()
+	for {
+		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		e.refreshStaleAIModels(rctx)
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// RefreshAIModelsNow fetches a list because someone asked, and offers models
+// that were set aside as unavailable again.
+func (e *Engine) RefreshAIModelsNow(ctx context.Context, provider string) error {
+	if e.AIKey(provider) == "" {
+		return errors.New("add a key first")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	list, err := e.fetchAIModels(cctx, provider)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return errors.New("the service listed no usable models")
+	}
+	e.saveAIModels(ctx, provider, aiModelCache{At: time.Now().Unix(), Models: list})
+	return nil
+}
+
+// AIModelsReady reports whether there is a list for the key in use.
+func (e *Engine) AIModelsReady(ctx context.Context, provider string) bool {
+	c, ok := e.cachedAIModels(ctx, provider)
+	return ok && len(c.Models) > 0
+}
+
+// dropAIModel takes a model the service says doesn't exist out of the list.
+// It stays out until the key changes or someone presses Refresh list.
+func (e *Engine) dropAIModel(ctx context.Context, provider, model string) {
+	c, ok := e.cachedAIModels(ctx, provider)
+	if !ok {
+		return
+	}
+	n := len(c.Models)
+	c.Models = slices.DeleteFunc(c.Models, func(m AIModel) bool { return m.ID == model })
+	if len(c.Models) < n {
+		c.Gone = append(c.Gone, model)
+		e.saveAIModels(ctx, provider, c)
+	}
+}
+
+func (e *Engine) saveAIModels(ctx context.Context, provider string, c aiModelCache) {
+	c.Key = AIKeyHash(e.AIKey(provider))
+	b, _ := json.Marshal(c)
+	_ = e.st.SetKV(ctx, aiModelsKey+provider, string(b))
+}
+
 // freshAIModels is AIModels for a request that is about to call the service
 // anyway: it fetches the list when there isn't a recent one.
 func (e *Engine) freshAIModels(ctx context.Context, provider string) []AIModel {
 	c, ok := e.cachedAIModels(ctx, provider)
-	if ok && time.Since(time.Unix(c.At, 0)) <= aiModelsMaxAge && len(c.Models) > 0 {
+	if ok && c.fresh() && len(c.Models) > 0 {
 		return c.Models
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -82,20 +186,24 @@ func (e *Engine) freshAIModels(ctx context.Context, provider string) []AIModel {
 	return c.Models
 }
 
-func (e *Engine) refreshAIModels(ctx context.Context, provider string) ([]AIModel, error) {
-	var list []AIModel
-	var err error
+func (e *Engine) fetchAIModels(ctx context.Context, provider string) ([]AIModel, error) {
 	switch provider {
 	case "claude":
-		list, err = e.fetchClaudeModels(ctx)
+		return e.fetchClaudeModels(ctx)
 	case "gemini":
-		list, err = e.fetchGeminiModels(ctx)
+		return e.fetchGeminiModels(ctx)
 	}
+	return nil, nil
+}
+
+func (e *Engine) refreshAIModels(ctx context.Context, provider string) ([]AIModel, error) {
+	list, err := e.fetchAIModels(ctx, provider)
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	b, _ := json.Marshal(aiModelCache{At: time.Now().Unix(), Models: list})
-	_ = e.st.SetKV(ctx, aiModelsKey+provider, string(b))
+	old, _ := e.cachedAIModels(ctx, provider)
+	list = slices.DeleteFunc(list, func(m AIModel) bool { return slices.Contains(old.Gone, m.ID) })
+	e.saveAIModels(ctx, provider, aiModelCache{At: time.Now().Unix(), Models: list, Gone: old.Gone})
 	return list, nil
 }
 
@@ -159,8 +267,24 @@ func (e *Engine) fetchClaudeModels(ctx context.Context) ([]AIModel, error) {
 	return append(main, small...), nil
 }
 
-// fetchGeminiModels returns Gemini text models: Pro models newest first, then
-// Flash models, which have their own (often larger) free allowance.
+// usableGeminiModel reports whether a listed id belongs in a text picker.
+func usableGeminiModel(id string) bool {
+	if !strings.HasPrefix(id, "gemini-") || retiredGemini[id] || geminiSnapshot.MatchString(id) {
+		return false
+	}
+	for _, w := range []string{"tts", "image", "vision", "embedding", "audio", "live", "aqa", "robotics",
+		"computer", "gemma", "-exp", "lite", "customtools", "latest"} {
+		if strings.Contains(id, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// fetchGeminiModels returns Gemini text models: Pro models, then Flash models,
+// which have their own (often larger) free allowance. In each group stable
+// releases come first, newest first, then previews, so the first model is the
+// newest stable Pro, or the newest Pro preview when there is no stable one.
 func (e *Engine) fetchGeminiModels(ctx context.Context) ([]AIModel, error) {
 	var res struct {
 		Models []struct {
@@ -180,23 +304,17 @@ func (e *Engine) fetchGeminiModels(ctx context.Context) ([]AIModel, error) {
 	var pro, flash []scored
 	for _, m := range res.Models {
 		id := strings.TrimPrefix(m.Name, "models/")
-		if !strings.HasPrefix(id, "gemini-") {
-			continue
-		}
 		ok := false
 		for _, x := range m.Methods {
 			ok = ok || x == "generateContent"
 		}
-		for _, w := range []string{"tts", "image", "vision", "embedding", "audio", "live", "exp", "lite", "computer", "robotics", "customtools", "latest"} {
-			ok = ok && !strings.Contains(id, w)
-		}
-		if !ok {
+		if !ok || !usableGeminiModel(id) {
 			continue
 		}
 		v, _ := strconv.ParseFloat(strings.SplitN(strings.TrimPrefix(id, "gemini-"), "-", 2)[0], 64)
-		score := v * 100 // the newest version first
+		score := v // the newest version first
 		if !strings.Contains(id, "preview") {
-			score++ // a stable release beats a preview of the same version
+			score += 1000 // every stable release goes before any preview
 		}
 		name := m.Display
 		if name == "" {
@@ -237,10 +355,32 @@ func (e *Engine) configuredModel(provider string) (setting, fallback string) {
 	return e.cfg.AnthropicModel, claudeModelFallback
 }
 
+// ListedModel returns v if it can be used: a specific model that is in the
+// list, or any id while there's no list to check it against. Otherwise it
+// returns "", which means the recommended model.
+func ListedModel(v string, list []AIModel) string {
+	v = strings.TrimSpace(v)
+	if v == ModelAuto || len(list) > 0 && !slices.ContainsFunc(list, func(m AIModel) bool { return m.ID == v }) {
+		return ""
+	}
+	return v
+}
+
+// RecommendedModel is what "Recommended" resolves to for a list.
+func RecommendedModel(provider string, list []AIModel) string {
+	if len(list) > 0 {
+		return list[0].ID
+	}
+	if provider == "gemini" {
+		return geminiModelFallback
+	}
+	return claudeModelFallback
+}
+
 // pickModel returns the model to use and whether it was chosen automatically.
 func pickModel(choice, setting, fallback string, list []AIModel) (string, bool) {
 	for _, v := range []string{choice, setting} {
-		if v = strings.TrimSpace(v); v != "" && v != ModelAuto {
+		if v = ListedModel(v, list); v != "" {
 			return v, false
 		}
 	}

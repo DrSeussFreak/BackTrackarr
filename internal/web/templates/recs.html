@@ -30,7 +30,7 @@
       {{range .Pickers}}
       <label class="small">{{.Label}} model
         <select name="{{.Provider}}_model">
-          <option value="">{{if .Setting}}From Settings ({{.Setting}}){{else}}Newest{{if .Auto}} ({{.InUse}}){{end}}{{end}}</option>
+          <option value="">{{if .Setting}}From Settings ({{.Setting}}){{else}}Recommended — {{.Recommended}}{{end}}</option>
           {{$c := .Choice}}{{range .Models}}<option value="{{.ID}}" {{if eq .ID $c}}selected{{end}}>{{.Name}}{{if ne .Name .ID}} ({{.ID}}){{end}}</option>{{end}}
         </select>
       </label>
@@ -49,7 +49,7 @@
     </details>
   </form>
   <p class="muted small" id="rec-estimate" data-batch="20">A long list is built over several requests, about one for every 20 titles, and keeps filling in the background. New titles appear below as they arrive.</p>
-  <p class="muted small">Gemini is asked first. <b>Claude is never used unless you tick “Allow Claude”</b> for that request, and the automatic refresh never uses it. Each service uses its newest model unless you pick another; if a model fails, the next one is tried. Your titles and ratings are sent to the service that's asked.</p>
+  <p class="muted small">Gemini is asked first. <b>Claude is never used unless you tick “Allow Claude”</b> for that request, and the automatic refresh never uses it. Each service uses its recommended model unless you pick another; if a model fails, the next one is tried. Your titles and ratings are sent to the service that's asked.</p>
   <p class="muted small">{{if .LastRun}}Last added to {{ts .LastRun}}.{{else}}No recommendations yet. Press Recommend to get the first set.{{end}}
     {{if .RefreshHours}}{{if .NextRun}} Refreshes on its own every {{.RefreshHours}} hours, adding up to 25 titles; next after {{ts .NextRun}}.{{else}} After the first set, they refresh on their own every {{.RefreshHours}} hours.{{end}}{{else}} Automatic refresh is off.{{end}}</p>
   {{end}}
