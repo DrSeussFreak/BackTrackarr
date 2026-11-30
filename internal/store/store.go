@@ -409,22 +409,66 @@ func (s *Store) History(ctx context.Context, q HistoryQuery) ([]PlayRow, error) 
 	if q.Limit <= 0 || q.Limit > 500 {
 		q.Limit = 50
 	}
-	like := ""
-	if q.Search != "" {
-		like = "%" + q.Search + "%"
+	// Only the filters in use go into the query, so SQLite can pick an index
+	// for them (a person's plays, say) instead of reading every play.
+	var where []string
+	var args []any
+	if q.BeforeTS != 0 {
+		where = append(where, `(p.watched_at < ? OR (p.watched_at = ? AND p.id < ?))`)
+		args = append(args, q.BeforeTS, q.BeforeTS, q.BeforeID)
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+playCols+`
-		FROM plays p JOIN media m ON m.id = p.media_id
-		WHERE (?1 = 0 OR p.watched_at < ?1 OR (p.watched_at = ?1 AND p.id < ?2))
-		  AND (?3 = '' OR p.user = ?3)
-		  AND (?4 = '' OR m.kind = ?4)
-		  AND (?5 = '' OR m.title LIKE ?5 OR m.show_title LIKE ?5)
-		ORDER BY p.watched_at DESC, p.id DESC LIMIT ?6`,
-		q.BeforeTS, q.BeforeID, q.User, q.Kind, like, q.Limit)
+	if q.User != "" {
+		where = append(where, `p.user = ?`)
+		args = append(args, q.User)
+	}
+	if q.Kind != "" {
+		where = append(where, `m.kind = ?`)
+		args = append(args, q.Kind)
+	}
+	if q.Search != "" {
+		like := "%" + q.Search + "%"
+		where = append(where, `(m.title LIKE ? OR m.show_title LIKE ?)`)
+		args = append(args, like, like)
+	}
+	cond := ""
+	if len(where) > 0 {
+		cond = ` WHERE ` + strings.Join(where, ` AND `)
+	}
+	args = append(args, q.Limit)
+	const order = ` ORDER BY p.watched_at DESC, p.id DESC`
+	query := `SELECT ` + playCols + ` FROM plays p JOIN media m ON m.id = p.media_id` + cond + order + ` LIMIT ?`
+	if s.historyFromTitles(ctx, q) {
+		// Find the matching titles first, then their plays. CROSS JOIN keeps
+		// SQLite to that order; only the ids are sorted.
+		query = `SELECT ` + playCols + ` FROM plays p JOIN media m ON m.id = p.media_id
+			WHERE p.id IN (SELECT p.id FROM media m CROSS JOIN plays p ON p.media_id = m.id` + cond + order + ` LIMIT ?)` + order
+	}
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	return scanPlays(rows)
+}
+
+// historyFromTitles says whether a history page is quicker to build from the
+// matching titles than by walking plays newest first. Walking is right when
+// matches are common. It is slow when they are rare: a search for one title,
+// or movies among years of music, would read nearly every play to fill a page.
+func (s *Store) historyFromTitles(ctx context.Context, q HistoryQuery) bool {
+	if q.Search != "" {
+		return true
+	}
+	if q.Kind == "" {
+		return false
+	}
+	var titles, plays int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM media WHERE kind = ?), (SELECT COALESCE(MAX(id),0) FROM plays)`, q.Kind).
+		Scan(&titles, &plays); err != nil {
+		return false
+	}
+	// Walking reads about limit*plays/matches plays; going by title reads
+	// every match. Titles of the kind stand in for its plays.
+	return titles*titles < int64(q.Limit)*plays
 }
 
 // PlaysAfter returns a user's plays with id > afterID, oldest id first.
