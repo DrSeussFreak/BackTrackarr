@@ -19,6 +19,7 @@ func (s *Server) routesAutoDelete(admin *http.ServeMux) {
 	admin.HandleFunc("GET /autodelete", s.autoDeletePage)
 	admin.HandleFunc("POST /autodelete/rule", s.autoDeleteRule)
 	admin.HandleFunc("POST /autodelete/rules", s.autoDeleteRules)
+	admin.HandleFunc("GET /autodelete/suggest", s.autoDeleteSuggest)
 	admin.HandleFunc("POST /autodelete/settings", s.autoDeleteSettings)
 	admin.HandleFunc("POST /autodelete/run", s.autoDeleteRun)
 	admin.HandleFunc("POST /autodelete/keep", s.autoDeleteKeep)
@@ -173,14 +174,7 @@ func splitPeople(v string) []string {
 func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	f := store.TitleFilter{Search: strings.TrimSpace(q.Get("q")), OnlyOn: q.Get("on") == "1", Instance: q.Get("instance")}
-	if k := q.Get("kind"); k == "series" || k == "movie" {
-		f.Kind = k
-	}
-	f.Offset, _ = strconv.Atoi(q.Get("offset"))
-	if f.Offset < 0 {
-		f.Offset = 0
-	}
+	f := catalogFilter(q)
 	titles, err := s.st.CatalogTitles(ctx, f)
 	if err != nil {
 		s.fail(w, err)
@@ -222,24 +216,22 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	}
 	libraries, _ := s.st.PlexLibraryNames(ctx)
 	log, _ := s.st.DeleteLog(ctx, 25)
-	page := func(offset int) string {
-		v := url.Values{}
-		if f.Search != "" {
-			v.Set("q", f.Search)
-		}
-		if f.OnlyOn {
-			v.Set("on", "1")
-		}
-		if f.Kind != "" {
-			v.Set("kind", f.Kind)
-		}
-		if f.Instance != "" {
-			v.Set("instance", f.Instance)
-		}
-		if offset > 0 {
-			v.Set("offset", strconv.Itoa(offset))
-		}
-		return "?" + v.Encode()
+	page := func(offset int) string { return catalogURL(f, f.Sort, offset) }
+	// A column heading sorts by that column; pressed again, name flips to Z to A.
+	nameSort := "name-z"
+	if f.Sort == "name-z" {
+		nameSort = ""
+	}
+	// The person filter offers everyone known, and whoever it is set to now.
+	filterPeople := users
+	if f.Person != "" && !picksHas(users, f.Person) {
+		filterPeople = append(append([]string{}, users...), f.Person)
+	}
+	state := ""
+	if f.OnlyOn {
+		state = "on"
+	} else if f.OnlyOff {
+		state = "off"
 	}
 	users2, _ := s.st.Users(ctx)
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
@@ -249,7 +241,90 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
 		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),
+		"State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
+		"SortName": catalogURL(f, nameSort, 0), "SortSource": catalogURL(f, "source", 0), "SortTicked": catalogURL(f, "ticked", 0), "SortWait": catalogURL(f, "wait", 0),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
+}
+
+func picksHas(all []string, name string) bool {
+	for _, n := range all {
+		if strings.EqualFold(n, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// catalogFilter reads the catalog's filters and order from the address.
+func catalogFilter(q url.Values) store.TitleFilter {
+	f := store.TitleFilter{Search: strings.TrimSpace(q.Get("q")), Instance: q.Get("instance"), Person: strings.TrimSpace(q.Get("person"))}
+	if k := q.Get("kind"); k == "series" || k == "movie" {
+		f.Kind = k
+	}
+	switch {
+	case q.Get("state") == "on" || q.Get("on") == "1": // on=1: links saved before the state filter
+		f.OnlyOn = true
+	case q.Get("state") == "off":
+		f.OnlyOff = true
+	}
+	if _, ok := store.TitleSorts[q.Get("sort")]; ok {
+		f.Sort = q.Get("sort")
+	}
+	f.Offset, _ = strconv.Atoi(q.Get("offset"))
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	return f
+}
+
+// catalogURL is the address of a catalog page with these filters.
+func catalogURL(f store.TitleFilter, sortBy string, offset int) string {
+	v := url.Values{}
+	if f.Search != "" {
+		v.Set("q", f.Search)
+	}
+	if f.OnlyOn {
+		v.Set("state", "on")
+	} else if f.OnlyOff {
+		v.Set("state", "off")
+	}
+	if f.Kind != "" {
+		v.Set("kind", f.Kind)
+	}
+	if f.Instance != "" {
+		v.Set("instance", f.Instance)
+	}
+	if f.Person != "" {
+		v.Set("person", f.Person)
+	}
+	if sortBy != "" {
+		v.Set("sort", sortBy)
+	}
+	if offset > 0 {
+		v.Set("offset", strconv.Itoa(offset))
+	}
+	return "?" + v.Encode()
+}
+
+// autoDeleteSuggest answers the catalog's search box as you type, with titles
+// from the same Sonarr and Radarr list the page shows.
+func (s *Server) autoDeleteSuggest(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	typed := strings.TrimSpace(q.Get("q"))
+	if len(typed) > 100 {
+		typed = typed[:100]
+	}
+	f := catalogFilter(q)
+	hints, err := s.st.SuggestTitles(r.Context(), typed, f.Kind, f.Instance, 8)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if hints == nil {
+		hints = []store.TitleHint{}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, M{"titles": hints})
 }
 
 // autoDeleteRules saves every changed row of the catalog page at once. Each

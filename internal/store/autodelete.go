@@ -100,24 +100,45 @@ func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	return out, rows.Err()
 }
 
-// TitleFilter narrows the catalog on the Auto-delete page.
+// TitleFilter narrows and orders the catalog on the Auto-delete page.
 type TitleFilter struct {
 	Search   string
 	Kind     string // series | movie | "" for both
 	Instance string // one Sonarr or Radarr, "" for all
 	OnlyOn   bool   // only titles that will be deleted after watching
+	OnlyOff  bool   // only titles that won't
+	Person   string // only titles whose rule names this person
+	Sort     string // one of TitleSorts; "" is by name
 	Offset   int
 }
 
-const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1) AND (?2=0 OR r.enabled=1)
-	AND (?3='' OR a.kind=?3) AND (?4='' OR a.instance=?4)`
+// TitleSorts are the orders the catalog can be listed in.
+var TitleSorts = map[string]string{
+	"":       `a.title COLLATE NOCASE, a.instance`,
+	"name-z": `a.title COLLATE NOCASE DESC, a.instance`,
+	"newest": `COALESCE(a.year,0) DESC, a.title COLLATE NOCASE, a.instance`,
+	"oldest": `COALESCE(NULLIF(a.year,0),9999), a.title COLLATE NOCASE, a.instance`,
+	"ticked": `COALESCE(r.enabled,0) DESC, a.title COLLATE NOCASE, a.instance`,
+	"source": `a.instance, a.title COLLATE NOCASE`,
+	"wait":   `CASE WHEN r.enabled=1 THEN r.grace_days ELSE -1 END DESC, a.title COLLATE NOCASE, a.instance`,
+}
+
+const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1 ESCAPE '\') AND (?2=0 OR r.enabled=1)
+	AND (?3='' OR a.kind=?3) AND (?4='' OR a.instance=?4) AND (?5=0 OR COALESCE(r.enabled,0)=0)
+	AND (?6='' OR EXISTS (SELECT 1 FROM json_each(r.users) WHERE lower(value)=lower(?6)))`
+
+// likeText turns what someone typed into a LIKE pattern that matches it as
+// plain text: % and _ in a title are not wildcards.
+func likeText(v string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(v)
+}
 
 func (f TitleFilter) args() []any {
 	like := ""
 	if f.Search != "" {
-		like = "%" + f.Search + "%"
+		like = "%" + likeText(f.Search) + "%"
 	}
-	return []any{like, f.OnlyOn, f.Kind, f.Instance}
+	return []any{like, f.OnlyOn, f.Kind, f.Instance, f.OnlyOff, f.Person}
 }
 
 // DeleteTitles lists Sonarr, Radarr and Whisparr titles with their rules.
@@ -125,12 +146,16 @@ func (s *Store) DeleteTitles(ctx context.Context, search string, onlyOn bool, of
 	return s.CatalogTitles(ctx, TitleFilter{Search: search, OnlyOn: onlyOn, Offset: offset})
 }
 
-// CatalogTitles is one page (100) of the catalog, by title.
+// CatalogTitles is one page (100) of the catalog.
 func (s *Store) CatalogTitles(ctx context.Context, f TitleFilter) ([]DeleteRule, error) {
+	order, ok := TitleSorts[f.Sort]
+	if !ok {
+		order = TitleSorts[""]
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+deleteRuleCols+` FROM arr_items a
 		LEFT JOIN autodelete_rules r ON r.instance=a.instance AND r.arr_id=a.arr_id
 		WHERE `+titleFilterWhere+`
-		ORDER BY a.title COLLATE NOCASE, a.instance LIMIT 100 OFFSET ?5`, append(f.args(), max(f.Offset, 0))...)
+		ORDER BY `+order+` LIMIT 100 OFFSET ?7`, append(f.args(), max(f.Offset, 0))...)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +168,43 @@ func (s *Store) CatalogCount(ctx context.Context, f TitleFilter) int {
 	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM arr_items a
 		LEFT JOIN autodelete_rules r ON r.instance=a.instance AND r.arr_id=a.arr_id WHERE `+titleFilterWhere, f.args()...).Scan(&n)
 	return n
+}
+
+// TitleHint is one suggestion under the catalog's search box.
+type TitleHint struct {
+	Title    string `json:"title"`
+	Year     int    `json:"year,omitempty"`
+	Kind     string `json:"kind"`
+	Instance string `json:"instance"`
+}
+
+// SuggestTitles returns a few catalog titles matching what has been typed so
+// far: those that start with it first, then those that contain it.
+func (s *Store) SuggestTitles(ctx context.Context, typed, kind, instance string, limit int) ([]TitleHint, error) {
+	if typed == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 8
+	}
+	t := likeText(typed)
+	rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(a.title,''), COALESCE(a.year,0), a.kind, a.instance FROM arr_items a
+		WHERE a.deleted_at IS NULL AND a.title LIKE ?1 ESCAPE '\' AND (?3='' OR a.kind=?3) AND (?4='' OR a.instance=?4)
+		ORDER BY (a.title LIKE ?2 ESCAPE '\') DESC, a.title COLLATE NOCASE, a.instance LIMIT ?5`,
+		"%"+t+"%", t+"%", kind, instance, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TitleHint
+	for rows.Next() {
+		var h TitleHint
+		if err := rows.Scan(&h.Title, &h.Year, &h.Kind, &h.Instance); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 // ActiveDeleteRules returns switched-on rules that name at least one user. A

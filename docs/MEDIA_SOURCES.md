@@ -96,7 +96,7 @@ downloaded again.
 **Choosing titles.** The Auto-delete page lists everything in Sonarr and
 Radarr under *Your shows and movies*. Tick a show or movie, choose who must
 watch it and how long to wait, and press **Save changes**; each title keeps
-its own rule. Filter by name, shows or movies, or one Sonarr or Radarr. Or
+its own rule. The search box suggests titles as you type. Filter by shows or movies, one Sonarr or Radarr, ticked or not, or a person, and sort by name, year, ticked first, wait or source. Or
 give a title a tag in Sonarr or Radarr (`autodelete` by default; the name is a
 setting). A tagged title is deleted after the people chosen for tags have
 watched it.

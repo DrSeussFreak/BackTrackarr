@@ -1,3 +1,68 @@
+// The search box suggests titles as you type; the other filters apply as soon
+// as they change. Without this script the Show button does the same job.
+(() => {
+  const filters = document.getElementById("catalog-filters");
+  const box = document.getElementById("catalog-q");
+  if (!filters || !box) return;
+  const go = () => (filters.requestSubmit ? filters.requestSubmit() : filters.submit());
+  filters.querySelectorAll("select").forEach((s) => s.addEventListener("change", go));
+
+  const list = document.createElement("ul");
+  list.className = "suggest-list"; list.id = "catalog-hints"; list.hidden = true;
+  list.setAttribute("role", "listbox");
+  box.setAttribute("role", "combobox");
+  box.setAttribute("aria-autocomplete", "list");
+  box.setAttribute("aria-controls", list.id);
+  box.setAttribute("aria-expanded", "false");
+  box.after(list);
+  let hints = [], at = -1, timer = 0, asked = 0;
+
+  const close = () => { list.hidden = true; at = -1; box.setAttribute("aria-expanded", "false"); box.removeAttribute("aria-activedescendant"); };
+  const mark = (i) => {
+    at = i;
+    [...list.children].forEach((li, n) => li.setAttribute("aria-selected", n === at ? "true" : "false"));
+    if (at >= 0) box.setAttribute("aria-activedescendant", "catalog-hint-" + at); else box.removeAttribute("aria-activedescendant");
+  };
+  const pick = (h) => { box.value = h.title; close(); go(); };
+  const draw = () => {
+    list.replaceChildren(...hints.map((h, i) => {
+      const li = document.createElement("li");
+      li.id = "catalog-hint-" + i; li.setAttribute("role", "option"); li.setAttribute("aria-selected", "false");
+      const name = document.createElement("b"); name.textContent = h.title;
+      const more = document.createElement("span"); more.className = "muted small";
+      more.textContent = [h.year || "", h.kind === "series" ? "show" : "movie", h.instance].filter(Boolean).join(" · ");
+      li.append(name, " ", more);
+      li.addEventListener("mousedown", (e) => { e.preventDefault(); pick(h); }); // before the box loses focus
+      return li;
+    }));
+    list.hidden = hints.length === 0;
+    box.setAttribute("aria-expanded", String(hints.length > 0));
+    at = -1;
+  };
+  const ask = async () => {
+    const typed = box.value.trim();
+    if (typed.length < 2) { hints = []; draw(); return; }
+    const mine = ++asked;
+    const p = new URLSearchParams({ q: typed, kind: filters.kind.value, instance: filters.instance.value });
+    try {
+      const r = await fetch("/autodelete/suggest?" + p, { headers: { Accept: "application/json" } });
+      if (!r.ok || mine !== asked) return; // a newer keystroke has already asked
+      hints = (await r.json()).titles || [];
+      if (document.activeElement === box) draw();
+    } catch { /* suggestions are a convenience: the search still works */ }
+  };
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(ask, 150); });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !list.hidden) { e.preventDefault(); close(); return; }
+    if (list.hidden || !hints.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); mark((at + 1) % hints.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); mark(at <= 0 ? hints.length - 1 : at - 1); }
+    else if (e.key === "Enter" && at >= 0) { e.preventDefault(); pick(hints[at]); }
+  });
+  box.addEventListener("blur", close);
+  box.addEventListener("search", () => { if (!box.value) go(); }); // the field's own clear button
+})();
+
 (() => {
   const form = document.getElementById("rules");
   if (!form) return;

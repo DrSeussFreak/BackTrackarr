@@ -47,8 +47,10 @@
 <section class="panel step" id="catalog">
   <h2>Your shows and movies</h2>
   <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait.</p>
-  <form method="get" class="filters">
-    <input type="search" name="q" value="{{.Filter.Search}}" placeholder="Find a show or movie" aria-label="Find a show or movie">
+  <form method="get" action="/autodelete#catalog" class="filters" id="catalog-filters">
+    <span class="suggest">
+      <input type="search" name="q" id="catalog-q" value="{{.Filter.Search}}" placeholder="Type a show or movie name" aria-label="Find a show or movie" autocomplete="off">
+    </span>
     <select name="kind" aria-label="Shows or movies">
       <option value="">Shows and movies</option>
       <option value="series" {{if eq .Filter.Kind "series"}}selected{{end}}>Shows only</option>
@@ -58,8 +60,27 @@
       <option value="">Every Sonarr and Radarr</option>
       {{$inst := .Filter.Instance}}{{range .ServerNames}}<option value="{{.}}" {{if eq . $inst}}selected{{end}}>{{.}}</option>{{end}}
     </select>
-    <label class="small"><input type="checkbox" name="on" value="1" {{if .Filter.OnlyOn}}checked{{end}}> only ticked titles</label>
+    <select name="state" aria-label="Ticked or not">
+      <option value="">Ticked or not</option>
+      <option value="on" {{if eq .State "on"}}selected{{end}}>Ticked only</option>
+      <option value="off" {{if eq .State "off"}}selected{{end}}>Not ticked only</option>
+    </select>
+    <select name="person" aria-label="Whose titles">
+      <option value="">Anyone's titles</option>
+      {{range .FilterPeople}}<option value="{{.Name}}" {{if .Checked}}selected{{end}}>{{.Name}} must watch</option>{{end}}
+    </select>
+    <label class="small nowrap">Sort by
+      <select name="sort">
+        <option value="">Name, A to Z</option>
+        <option value="name-z" {{if eq .Filter.Sort "name-z"}}selected{{end}}>Name, Z to A</option>
+        <option value="newest" {{if eq .Filter.Sort "newest"}}selected{{end}}>Year, newest first</option>
+        <option value="oldest" {{if eq .Filter.Sort "oldest"}}selected{{end}}>Year, oldest first</option>
+        <option value="ticked" {{if eq .Filter.Sort "ticked"}}selected{{end}}>Ticked first</option>
+        <option value="wait" {{if eq .Filter.Sort "wait"}}selected{{end}}>Longest wait first</option>
+        <option value="source" {{if eq .Filter.Sort "source"}}selected{{end}}>Sonarr or Radarr</option>
+      </select></label>
     <button>Show</button>
+    {{if .Filtered}}<a class="btn ghost" href="/autodelete{{if .Filter.Sort}}?sort={{.Filter.Sort}}{{end}}#catalog">Clear filters</a>{{end}}
   </form>
   {{if not .HasUsers}}<p class="warn small">No people found yet. Connect Plex on <a href="/setup">Setup</a>.</p>{{end}}
   {{if .Rows}}
@@ -73,7 +94,7 @@
       <span class="muted small" id="unsaved" hidden>You have unsaved changes.</span>
     </div>
     <div class="scroll"><table class="catalog">
-      <thead><tr><th>Delete after watching</th><th>From</th><th>Watched by all of</th><th>Then wait</th></tr></thead>
+      <thead><tr><th><a href="{{.SortName}}#catalog" title="Sort by name">Delete after watching{{if eq .Filter.Sort ""}} ↑{{else if eq .Filter.Sort "name-z"}} ↓{{end}}</a></th><th><a href="{{.SortSource}}#catalog" title="Sort by Sonarr or Radarr">From{{if eq .Filter.Sort "source"}} ↑{{end}}</a></th><th><a href="{{.SortTicked}}#catalog" title="Ticked titles first">Watched by all of{{if eq .Filter.Sort "ticked"}} ↓{{end}}</a></th><th><a href="{{.SortWait}}#catalog" title="Longest wait first">Then wait{{if eq .Filter.Sort "wait"}} ↓{{end}}</a></th></tr></thead>
       <tbody>
       {{range .Rows}}{{$k := printf "%s|%d" .Instance .ArrID}}
       <tr class="{{if .Enabled}}on{{end}}">
@@ -100,8 +121,8 @@
     <div class="people-list">{{range .AllUsers}}<label class="check"><input type="checkbox" value="{{.}}"> {{.}}</label>{{end}}</div>
     <div class="row"><button type="button" id="people-done">Done</button><button type="button" class="ghost" id="people-cancel">Cancel</button></div>
   </dialog>
+  {{else}}<p class="muted">Nothing matches.{{if .Filtered}} <a href="/autodelete#catalog">Clear filters</a>{{end}} {{if not .ServerNames}}Connect Sonarr or Radarr on <a href="/setup">Setup</a>, then run the archive on the Library page.{{end}}</p>{{end}}
   <script src="{{asset "autodelete.js"}}" defer></script>
-  {{else}}<p class="muted">Nothing matches. {{if not .ServerNames}}Connect Sonarr or Radarr on <a href="/setup">Setup</a>, then run the archive on the Library page.{{end}}</p>{{end}}
 </section>
 
 <section class="panel step">
