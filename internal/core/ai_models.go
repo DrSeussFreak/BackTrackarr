@@ -78,6 +78,9 @@ func (e *Engine) cachedAIModels(ctx context.Context, provider string) (aiModelCa
 	if v == "" || json.Unmarshal([]byte(v), &c) != nil || c.Key != AIKeyHash(e.AIKey(provider)) {
 		return aiModelCache{}, false
 	}
+	if provider == "gemini" { // a saved list follows today's filter too
+		c.Models = slices.DeleteFunc(c.Models, func(m AIModel) bool { return !usableGeminiModel(m.ID) })
+	}
 	return c, true
 }
 
@@ -273,7 +276,8 @@ func usableGeminiModel(id string) bool {
 		return false
 	}
 	for _, w := range []string{"tts", "image", "vision", "embedding", "audio", "live", "aqa", "robotics",
-		"computer", "gemma", "-exp", "lite", "customtools", "latest"} {
+		"computer", "gemma", "-exp", "lite", "customtools", "latest",
+		"omni"} { // omni makes video
 		if strings.Contains(id, w) {
 			return false
 		}

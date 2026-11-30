@@ -15,6 +15,7 @@ func TestGeminiModelFiltering(t *testing.T) {
 		"gemini-3.1-flash-live-preview": false, "gemini-embedding-001": false, "gemini-3-pro-aqa": false,
 		"gemini-robotics-er-2-pro": false, "gemini-3-computer-use-pro": false, "gemini-3-pro-exp": false,
 		"gemini-3.1-flash-lite": false, "gemini-pro-latest": false, "gemma-4-pro": false,
+		"gemini-omni-1.1-flash": false, "gemini-omni-flash-preview": false, // video
 	} {
 		if got := usableGeminiModel(id); got != want {
 			t.Errorf("%s: usable %v, want %v", id, got, want)
@@ -65,5 +66,18 @@ func TestModelListBelongsToItsKey(t *testing.T) {
 	}
 	if !eng.AIModelsReady(ctx, "gemini") {
 		t.Fatal("the earlier list was lost")
+	}
+}
+
+// A list saved before a filter change drops what's now filtered, without
+// waiting for the next refresh.
+func TestSavedGeminiListIsFiltered(t *testing.T) {
+	e, _ := recEngine(t, &aiFake{})
+	ctx := context.Background()
+	e.saveAIModels(ctx, "gemini", aiModelCache{At: 1, Models: []AIModel{
+		{ID: "gemini-3-pro"}, {ID: "gemini-omni-1.1-flash"}, {ID: "gemini-3.8-flash"}}})
+	c, ok := e.cachedAIModels(ctx, "gemini")
+	if !ok || len(c.Models) != 2 || c.Models[0].ID != "gemini-3-pro" || c.Models[1].ID != "gemini-3.8-flash" {
+		t.Errorf("saved list: %v %v", ok, c.Models)
 	}
 }
