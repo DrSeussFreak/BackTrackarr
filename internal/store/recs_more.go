@@ -206,16 +206,42 @@ func (s *Store) VisibleRecCount(ctx context.Context, user string) (int, error) {
 	return n, nil
 }
 
-// SeenSetNow is SeenSet, kept until plays change: the Recommendations page
-// asks on every load, and the full answer reads every play.
+// SeenSetNow is SeenSet for pages, which ask on every load. The answer is
+// kept until plays change. When they have, a quick history is read again on
+// the spot. A long one is not: the page gets the answer it already had, and
+// the new one is worked out behind it for the next load, so a play arriving
+// never makes the Recommendations page wait half a minute.
 func (s *Store) SeenSetNow(ctx context.Context, user string) (map[string]bool, error) {
 	gen := s.gen.Load()
 	s.famMu.Lock()
-	if c, ok := s.seenSets[user]; ok && c.gen == gen {
+	c, ok := s.seenSets[user]
+	if ok && (c.gen == gen || c.took > seenSetSlow) {
+		if c.gen != gen && !s.seenBusy[user] {
+			if s.seenBusy == nil {
+				s.seenBusy = map[string]bool{}
+			}
+			s.seenBusy[user] = true
+			go func() {
+				_, _ = s.loadSeenSet(context.Background(), user)
+				s.famMu.Lock()
+				delete(s.seenBusy, user)
+				s.famMu.Unlock()
+			}()
+		}
 		s.famMu.Unlock()
 		return c.set, nil
 	}
 	s.famMu.Unlock()
+	return s.loadSeenSet(ctx, user)
+}
+
+// seenSetSlow is how long building a watched set may take before pages stop
+// waiting for a fresh one.
+const seenSetSlow = 300 * time.Millisecond
+
+func (s *Store) loadSeenSet(ctx context.Context, user string) (map[string]bool, error) {
+	gen := s.gen.Load()
+	start := time.Now()
 	set, err := s.SeenSet(ctx, user)
 	if err != nil {
 		return nil, err
@@ -224,14 +250,15 @@ func (s *Store) SeenSetNow(ctx context.Context, user string) (map[string]bool, e
 	if s.seenSets == nil {
 		s.seenSets = map[string]cachedSeen{}
 	}
-	s.seenSets[user] = cachedSeen{gen, set}
+	s.seenSets[user] = cachedSeen{gen: gen, set: set, took: time.Since(start)}
 	s.famMu.Unlock()
 	return set, nil
 }
 
 type cachedSeen struct {
-	gen int64
-	set map[string]bool
+	gen  int64
+	set  map[string]bool
+	took time.Duration // how long it took to build
 }
 
 // RecentRecRuns returns a person's latest runs, without their titles.

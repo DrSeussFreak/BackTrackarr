@@ -74,6 +74,7 @@ type Store struct {
 	usersOK  bool
 	// What each person has played, for filtering recommendations (famMu).
 	seenSets map[string]cachedSeen
+	seenBusy map[string]bool // a watched set being rebuilt behind a page (famMu)
 
 	shelfBusy atomic.Bool
 	shelfCost atomic.Int64 // how long the last rebuild took, in nanoseconds

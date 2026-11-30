@@ -87,14 +87,12 @@ func (s *Store) rated(ctx context.Context, q string, args ...any) ([]Rated, erro
 // SeenSet returns normalized "kind|title|year" keys (and "kind|title|" for any
 // year) for everything a user has played, to filter recommendations.
 //
-// It goes through movies and episodes and asks whether each was played, one
-// index lookup apiece. Going through the person's plays instead would also
-// read every song they ever played, only to discard it.
+// On a long history this reads every play the person has, which takes a
+// while. Pages use SeenSetNow, which doesn't wait for it.
 func (s *Store) SeenSet(ctx context.Context, user string) (map[string]bool, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
 		COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0)
-		FROM media m WHERE m.kind IN ('movie','episode')
-		AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id AND (?1='' OR p.user=?1))`, user)
+		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1) AND m.kind!='track'`, user)
 	if err != nil {
 		return nil, err
 	}

@@ -127,7 +127,7 @@ func (s *Store) Comics(ctx context.Context, q ComicQuery) ([]Comic, error) {
 		COALESCE(format,''), is_read, COALESCE(rating,0), raw,
 		(SELECT COUNT(*) FROM comic_reads r WHERE r.comic_id=c.id), (SELECT COALESCE(MAX(read_at),0) FROM comic_reads r WHERE r.comic_id=c.id)
 		FROM comics c
-		WHERE c.id IN (SELECT id FROM comics
+		WHERE c.id IN (SELECT id FROM comics INDEXED BY comics_list -- it holds every column used here
 			WHERE (?1='' OR series LIKE ?1 OR title LIKE ?1 OR publisher LIKE ?1 OR barcode LIKE ?1) AND (?2=0 OR is_read=1) AND (?5=0 OR id=?5)
 			ORDER BY series COLLATE NOCASE, CAST(issue AS REAL), issue, variant LIMIT ?3 OFFSET ?4)
 		ORDER BY series COLLATE NOCASE, CAST(issue AS REAL), issue, variant`,

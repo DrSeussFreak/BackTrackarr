@@ -208,7 +208,10 @@ CREATE TABLE IF NOT EXISTS comics (
 CREATE INDEX IF NOT EXISTS comics_series ON comics(series, issue);
 -- The Comics page lists by series ignoring case, and totals by publisher and
 -- read state. Without these it reads every comic's full record each time.
-CREATE INDEX IF NOT EXISTS comics_series_nc ON comics(series COLLATE NOCASE);
+DROP INDEX IF EXISTS comics_series_nc;
+-- Everything the list sorts and filters by, and the totals count, in one
+-- index: each comic's row also holds its whole imported record.
+CREATE INDEX IF NOT EXISTS comics_list ON comics(series COLLATE NOCASE, issue, variant, is_read, title, publisher, barcode);
 CREATE INDEX IF NOT EXISTS comics_publisher ON comics(publisher);
 CREATE INDEX IF NOT EXISTS comics_read      ON comics(is_read);
 CREATE TABLE IF NOT EXISTS comic_reads (
@@ -331,6 +334,7 @@ CREATE TABLE IF NOT EXISTS shelf_items (
 );
 CREATE INDEX IF NOT EXISTS shelf_items_recent ON shelf_items(media_type, COALESCE(last_activity,0) DESC, title COLLATE NOCASE, id);
 CREATE INDEX IF NOT EXISTS shelf_items_norm   ON shelf_items(media_type, norm_key);
+CREATE INDEX IF NOT EXISTS shelf_items_status ON shelf_items(media_type, status); -- the status filter's choices, without reading every item
 
 -- Every read, listen or play is its own row. kind: session (time spent),
 -- finish (a completed read or game), play (activity without a duration),

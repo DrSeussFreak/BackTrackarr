@@ -590,6 +590,45 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 	return out, rows.Err()
 }
 
+// PlexShowNamesIn lists the shows in the given libraries for a page to offer:
+// key, name and library only. It never opens a show's stored Plex record,
+// which PlexShowsIn does for every show.
+func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]PlexEntry, error) {
+	libs, _, err := s.plexLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []PlexEntry
+	for _, want := range libraries {
+		for _, l := range libs {
+			if l.title != want {
+				continue
+			}
+			rows, err := s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(title,'') FROM plex_items
+				WHERE server_id=? AND section_id=? AND type='show' AND deleted_at IS NULL ORDER BY title COLLATE NOCASE`, l.server, l.id)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				p := PlexEntry{Section: want}
+				if err := rows.Scan(&p.RatingKey, &p.Title); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				out = append(out, p)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(out) == 0 && len(libraries) > 0 {
+		return s.PlexShowsIn(ctx, libraries) // items archived without a library id
+	}
+	return out, nil
+}
+
 // PlexShowsIn lists the archived shows in the given libraries.
 func (s *Store) PlexShowsIn(ctx context.Context, libraries []string) ([]PlexEntry, error) {
 	var out []PlexEntry
