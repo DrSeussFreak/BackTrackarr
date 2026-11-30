@@ -221,12 +221,16 @@ type ShelfQuery struct {
 	Status string
 	Offset int
 	Limit  int
+	// NoEventCount leaves each title's Events at 0, for pages that don't show it.
+	NoEventCount bool
 }
 
 const shelfCols = `i.id, i.media_type, i.source, i.ext_key, i.title, COALESCE(i.creator,''), COALESCE(i.series,''), COALESCE(i.platform,''),
 	COALESCE(i.isbn,''), COALESCE(i.asin,''), COALESCE(i.year,0), COALESCE(i.pages,0), COALESCE(i.duration_s,0), COALESCE(i.status,''),
 	COALESCE(i.rating,0), COALESCE(i.progress,0), COALESCE(i.playtime_s,0), COALESCE(i.last_activity,0),
-	(SELECT COUNT(*) FROM shelf_events e WHERE e.item_id=i.id AND e.kind='finish'), (SELECT COUNT(*) FROM shelf_events e WHERE e.item_id=i.id)`
+	(SELECT COUNT(*) FROM shelf_events e WHERE e.item_id=i.id AND e.kind='finish'), ` + shelfEventCount
+
+const shelfEventCount = `(SELECT COUNT(*) FROM shelf_events e WHERE e.item_id=i.id)`
 
 func scanShelfItem(rows *sql.Rows, extra ...any) (ShelfItem, error) {
 	var it ShelfItem
@@ -259,8 +263,19 @@ func (s *Store) ShelfItems(ctx context.Context, q ShelfQuery) ([]ShelfItem, erro
 		args = append(args, q.Status)
 	}
 	args = append(args, q.Limit, q.Offset)
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+shelfCols+` FROM shelf_items i
-		WHERE i.id IN (SELECT i.id FROM shelf_items i WHERE `+where+order+` LIMIT ? OFFSET ?)`+order, args...)
+	from := `shelf_items i`
+	if like == "" && q.Status == "" {
+		from += ` INDEXED BY shelf_items_recent` // it holds the type and every sort key
+	}
+	cols := shelfCols
+	if q.NoEventCount {
+		// An audiobook can have thousands of listening sessions; counting them
+		// for a hundred titles is most of the page's time, and the page
+		// doesn't show the number.
+		cols = strings.Replace(cols, shelfEventCount, `0`, 1)
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+cols+` FROM shelf_items i
+		WHERE i.id IN (SELECT i.id FROM `+from+` WHERE `+where+order+` LIMIT ? OFFSET ?)`+order, args...)
 	if err != nil {
 		return nil, err
 	}

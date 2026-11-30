@@ -84,6 +84,8 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox(sink, id) WHERE done_at IS NULL;
 CREATE INDEX IF NOT EXISTS outbox_done    ON outbox(done_at)  WHERE done_at IS NOT NULL;
+-- The Sync page's totals per service, without reading every queued payload.
+CREATE INDEX IF NOT EXISTS outbox_totals  ON outbox(sink, status, done_at);
 
 CREATE TABLE IF NOT EXISTS tokens (
   sink        TEXT PRIMARY KEY,

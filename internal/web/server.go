@@ -365,11 +365,13 @@ type sinkRow struct {
 
 func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tm := newSteps()
 	stats, err := s.st.OutboxStats(ctx)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("queue")
 	var rows []sinkRow
 	configured := map[string]bool{}
 	pending := false
@@ -409,6 +411,8 @@ func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 	users, _ := s.eng.VisibleUsers(ctx)
 	base := s.privateURL(r)
 	jobs := s.eng.Jobs.List()
+	tm.mark("services")
+	tm.header(w)
 	s.render(w, "sync", M{"Title": "Sync", "Nav": "sync", "Sinks": rows, "Missing": missing, "Users": users,
 		"DefaultUser": s.defaultUser(users), "Jobs": jobs, "HasPlex": s.eng.HasPlex(),
 		"WebhookURL": base + "/webhook/plex/" + s.cfg.WebhookToken,

@@ -18,10 +18,16 @@ func (s *Server) routesImport(root, admin *http.ServeMux) {
 
 func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tm := newSteps()
 	users, _ := s.eng.VisibleUsers(ctx)
+	tm.mark("users")
 	extras, _ := s.st.ImportExtraCounts(ctx)
+	tm.mark("extras")
+	sources := s.eng.HistorySources(ctx)
+	tm.mark("sources")
+	tm.header(w)
 	base, hooks := s.baseURL(r), s.privateURL(r)
-	s.render(w, "import", M{"Title": "Import", "Nav": "import", "Users": users, "DefaultUser": s.defaultUser(users), "Extras": extras, "Sources": s.eng.HistorySources(ctx),
+	s.render(w, "import", M{"Title": "Import", "Nav": "import", "Users": users, "DefaultUser": s.defaultUser(users), "Extras": extras, "Sources": sources,
 		"PlexURL": hooks + "/webhook/plex/" + s.cfg.WebhookToken, "JellyfinURL": hooks + "/webhook/jellyfin/" + s.cfg.WebhookToken,
 		"EmbyURL": hooks + "/webhook/emby/" + s.cfg.WebhookToken, "ScrobbleURL": base + "/api/scrobble/" + s.cfg.WebhookToken,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})

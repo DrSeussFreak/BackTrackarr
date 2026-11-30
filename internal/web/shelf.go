@@ -43,6 +43,7 @@ func (s *Server) shelfPage(w http.ResponseWriter, r *http.Request, covers string
 	sq := store.ShelfQuery{Type: shelfType(covers, q.Get("type")), Search: strings.TrimSpace(q.Get("q")),
 		Status: q.Get("status"), Offset: offset, Limit: 100}
 	tm := newSteps()
+	sq.NoEventCount = true
 	items, err := s.st.ShelfItems(ctx, sq)
 	tm.mark("items")
 	if err != nil {
