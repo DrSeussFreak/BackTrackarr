@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +147,12 @@ func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
+	if id == 0 {
+		// A new item may be the first of a new library: forget the library list.
+		plexLibCache.mu.Lock()
+		plexLibCache.at = time.Time{}
+		plexLibCache.mu.Unlock()
+	}
 	changed := oldHash != hash
 	if id != 0 && changed && len(oldData) > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plex_versions(kind,ref_id,captured_at,hash,data) VALUES('item',?,?,?,?)`,
@@ -556,30 +564,50 @@ type ArchiveSummary struct {
 
 func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	sum := &ArchiveSummary{ArrItems: map[string]int64{}}
-	rows, err := s.DB.QueryContext(ctx, `SELECT server_id, COALESCE(section_id,''), COALESCE(section_title,''), type,
-		SUM(deleted_at IS NULL), SUM(deleted_at IS NOT NULL) FROM plex_items GROUP BY 1,2,3,4 ORDER BY 3, 1`)
+	// Counted from an index that holds exactly these columns. Reading the
+	// items themselves would open every archived record, and a large library
+	// is millions of them. Library names come from the same index, by hops.
+	libs, servers, err := s.plexLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, l := range libs {
+		names[l.server+"|"+l.id] = l.title
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT server_id, COALESCE(section_id,''), type,
+		SUM(deleted_at IS NULL), SUM(deleted_at IS NOT NULL) FROM plex_items GROUP BY server_id, section_id, type`)
 	if err != nil {
 		return nil, err
 	}
 	idx := map[string]*ArchiveSection{}
 	for rows.Next() {
-		var srv, sec, title, typ string
+		var srv, sec, typ string
 		var live, del int64
-		if err := rows.Scan(&srv, &sec, &title, &typ, &live, &del); err != nil {
+		if err := rows.Scan(&srv, &sec, &typ, &live, &del); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		k := srv + "|" + sec
 		a := idx[k]
 		if a == nil {
-			a = &ArchiveSection{ServerID: srv, SectionID: sec, Title: title, Counts: map[string]int64{}}
+			a = &ArchiveSection{ServerID: srv, SectionID: sec, Title: names[k], Counts: map[string]int64{}}
 			idx[k] = a
 			sum.Sections = append(sum.Sections, a)
 		}
-		a.Counts[typ] = live
+		a.Counts[typ] += live
 		a.Deleted += del
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(sum.Sections, func(a, b int) bool {
+		if sum.Sections[a].Title != sum.Sections[b].Title {
+			return sum.Sections[a].Title < sum.Sections[b].Title
+		}
+		return sum.Sections[a].ServerID < sum.Sections[b].ServerID
+	})
 	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(kind='playlist' AND deleted_at IS NULL),0),
 		COALESCE(SUM(kind='collection' AND deleted_at IS NULL),0) FROM plex_lists`).Scan(&sum.Playlists, &sum.Collections); err != nil {
 		return nil, err
@@ -587,9 +615,15 @@ func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plex_versions`).Scan(&sum.Versions); err != nil {
 		return nil, err
 	}
-	if sum.Servers, err = s.strings(ctx, `SELECT server_id FROM plex_items UNION SELECT server_id FROM plex_lists ORDER BY 1`); err != nil {
+	if sum.Servers, err = s.strings(ctx, `SELECT DISTINCT server_id FROM plex_lists`); err != nil {
 		return nil, err
 	}
+	for _, srv := range servers {
+		if !slices.Contains(sum.Servers, srv) {
+			sum.Servers = append(sum.Servers, srv)
+		}
+	}
+	sort.Strings(sum.Servers)
 	if sum.Owners, err = s.strings(ctx, `SELECT DISTINCT owner FROM plex_lists WHERE kind='playlist' AND owner!='' ORDER BY 1`); err != nil {
 		return nil, err
 	}

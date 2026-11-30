@@ -107,12 +107,16 @@ func (s *Server) baseURL(r *http.Request) string {
 
 func (s *Server) streamingPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tm := newSteps()
 	sources, err := s.st.SourceCounts(ctx)
+	tm.mark("sources")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	users, _ := s.eng.VisibleUsers(ctx)
+	tm.mark("users")
+	tm.header(w)
 	traktPull, _ := s.st.GetKV(ctx, "pull|trakt")
 	simklPull, _ := s.st.GetKV(ctx, "pull|simkl")
 	base := s.baseURL(r)

@@ -94,8 +94,10 @@ func pick(v string, allowed ...string) string {
 
 func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tm := newSteps()
 	users, _ := s.eng.VisibleUsers(ctx)
 	user := s.recsUser(r, users)
+	tm.mark("users")
 	q := r.URL.Query()
 	view := recView{User: user, Kind: pick(q.Get("kind"), "movie", "show"), Where: pick(q.Get("where"), "plex", "notplex", "mine"),
 		Sort: pick(q.Get("sort"), "rating", "year", "title")}
@@ -105,16 +107,19 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("list")
 	ignored, err := s.st.IgnoredRecs(ctx, user)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("ignored")
 	runs, err := s.st.RecentRecRuns(ctx, user, 8)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("runs")
 	var last int64
 	var problem *store.RecRun // the newest request, if it failed
 	if len(runs) > 0 {
@@ -225,6 +230,8 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	if last > 0 && every > 0 {
 		data["NextRun"] = time.Unix(last, 0).Add(every).Unix()
 	}
+	tm.mark("rest")
+	tm.header(w)
 	s.render(w, "recs", data)
 }
 

@@ -131,13 +131,17 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	f := catalogFilter(q)
+	tm := newSteps()
 	titles, err := s.st.CatalogTitles(ctx, f)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("titles")
 	total := s.st.CatalogCount(ctx, f)
+	tm.mark("count")
 	users := s.knownUsers(ctx)
+	tm.mark("people")
 	opts := s.eng.AutoDeleteOptions(ctx)
 	rows := make([]deleteTitleRow, 0, len(titles))
 	for _, t := range titles {
@@ -155,6 +159,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ready, problems := prev.Ready, prev.Problems
+	tm.mark("preview")
 	dvr := s.eng.DVRRules(ctx)
 	type dvrShow struct {
 		Key, Title, Library string
@@ -168,13 +173,16 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		}
 		dvrShows = append(dvrShows, dvrShow{sh.RatingKey, sh.Title, sh.Section, on})
 	}
+	tm.mark("dvr")
 	scope := s.eng.AutoDeleteScope(ctx)
 	servers := make([]string, 0, len(s.cfg.Arr))
 	for _, a := range s.eng.ArrInstances() {
 		servers = append(servers, a.Name)
 	}
 	libraries, _ := s.st.PlexLibraryNames(ctx)
+	tm.mark("libraries")
 	log, _ := s.st.DeleteLog(ctx, 25)
+	tm.mark("log")
 	page := func(offset int) string { return catalogURL(f, f.Sort, offset) }
 	// A column heading sorts by that column; pressed again, name flips to Z to A.
 	nameSort := "name-z"
@@ -193,6 +201,8 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		state = "off"
 	}
 	users2, _ := s.eng.VisibleUsers(ctx)
+	tm.mark("users")
+	tm.header(w)
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
 		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
 		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "Log": log,

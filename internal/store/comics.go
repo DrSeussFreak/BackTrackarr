@@ -120,13 +120,17 @@ func (s *Store) Comics(ctx context.Context, q ComicQuery) ([]Comic, error) {
 	if q.Search != "" {
 		like = "%" + q.Search + "%"
 	}
+	// The page of ids is chosen first, sorting only ids and sort keys. Sorting
+	// whole rows would read every comic's full record to show a hundred.
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.id, c.ext_key, COALESCE(series,''), COALESCE(issue,''), COALESCE(variant,''),
 		COALESCE(title,''), COALESCE(publisher,''), COALESCE(release_date,''), COALESCE(cover_date,''), COALESCE(barcode,''),
 		COALESCE(format,''), is_read, COALESCE(rating,0), raw,
 		(SELECT COUNT(*) FROM comic_reads r WHERE r.comic_id=c.id), (SELECT COALESCE(MAX(read_at),0) FROM comic_reads r WHERE r.comic_id=c.id)
 		FROM comics c
-		WHERE (?1='' OR series LIKE ?1 OR title LIKE ?1 OR publisher LIKE ?1 OR barcode LIKE ?1) AND (?2=0 OR is_read=1) AND (?5=0 OR c.id=?5)
-		ORDER BY series COLLATE NOCASE, CAST(issue AS REAL), issue, variant LIMIT ?3 OFFSET ?4`,
+		WHERE c.id IN (SELECT id FROM comics
+			WHERE (?1='' OR series LIKE ?1 OR title LIKE ?1 OR publisher LIKE ?1 OR barcode LIKE ?1) AND (?2=0 OR is_read=1) AND (?5=0 OR id=?5)
+			ORDER BY series COLLATE NOCASE, CAST(issue AS REAL), issue, variant LIMIT ?3 OFFSET ?4)
+		ORDER BY series COLLATE NOCASE, CAST(issue AS REAL), issue, variant`,
 		like, q.ReadOnly, q.Limit, q.Offset, q.ID)
 	if err != nil {
 		return nil, err

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -355,39 +356,83 @@ func (s *Store) TitleLibraries(ctx context.Context, r DeleteRule) ([]string, err
 	return out, rows.Err()
 }
 
-// PlexLibraryNames lists libraries seen in the Plex archive. It steps through
-// the (server, library) index instead of reading every item, which matters
-// on a large library.
-func (s *Store) PlexLibraryNames(ctx context.Context) ([]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT server_id, section_id FROM plex_items WHERE section_id IS NOT NULL`)
-	if err != nil {
-		return nil, err
+// plexLibrary is one library of one Plex server, as the archive knows it.
+type plexLibrary struct{ server, id, title string }
+
+var plexLibCache struct {
+	mu   sync.Mutex
+	at   time.Time
+	libs []plexLibrary
+	srvs []string // every server in the archive, with or without libraries
+	of   *Store
+}
+
+// plexLibraries lists the libraries in the Plex archive. It hops from one
+// (server, library) to the next through their index, a seek each, instead of
+// reading every archived item: a large music library is millions of rows.
+// The answer is kept for five minutes; libraries rarely change.
+func (s *Store) plexLibraries(ctx context.Context) ([]plexLibrary, []string, error) {
+	plexLibCache.mu.Lock()
+	defer plexLibCache.mu.Unlock()
+	if plexLibCache.of == s && time.Since(plexLibCache.at) < 5*time.Minute {
+		return plexLibCache.libs, plexLibCache.srvs, nil
 	}
-	type lib struct{ server, id string }
-	var libs []lib
-	for rows.Next() {
-		var l lib
-		if err := rows.Scan(&l.server, &l.id); err != nil {
-			rows.Close()
-			return nil, err
+	var libs []plexLibrary
+	var servers []string
+	server := sql.NullString{}
+	for {
+		q, args := `SELECT MIN(server_id) FROM plex_items`, []any{}
+		if server.Valid {
+			q, args = `SELECT MIN(server_id) FROM plex_items WHERE server_id > ?`, []any{server.String}
 		}
-		libs = append(libs, l)
+		var next sql.NullString
+		if err := s.DB.QueryRowContext(ctx, q, args...).Scan(&next); err != nil {
+			return nil, nil, err
+		}
+		if !next.Valid {
+			break
+		}
+		server = next
+		servers = append(servers, server.String)
+		section := sql.NullString{}
+		for {
+			q, args := `SELECT MIN(section_id) FROM plex_items WHERE server_id = ? AND section_id IS NOT NULL`, []any{server.String}
+			if section.Valid {
+				q, args = `SELECT MIN(section_id) FROM plex_items WHERE server_id = ? AND section_id > ?`, []any{server.String, section.String}
+			}
+			var nextSec sql.NullString
+			if err := s.DB.QueryRowContext(ctx, q, args...).Scan(&nextSec); err != nil {
+				return nil, nil, err
+			}
+			if !nextSec.Valid {
+				break
+			}
+			section = nextSec
+			var title sql.NullString
+			err := s.DB.QueryRowContext(ctx, `SELECT section_title FROM plex_items WHERE server_id=? AND section_id=? AND deleted_at IS NULL
+				AND section_title IS NOT NULL LIMIT 1`, server.String, section.String).Scan(&title)
+			if err == nil && title.Valid {
+				libs = append(libs, plexLibrary{server.String, section.String, title.String})
+			}
+		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	plexLibCache.libs, plexLibCache.srvs, plexLibCache.at, plexLibCache.of = libs, servers, time.Now(), s
+	return libs, servers, nil
+}
+
+// PlexLibraryNames lists libraries seen in the Plex archive, by name.
+func (s *Store) PlexLibraryNames(ctx context.Context) ([]string, error) {
+	libs, _, err := s.plexLibraries(ctx)
+	if err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
 	var out []string
 	for _, l := range libs {
-		var title sql.NullString
-		err := s.DB.QueryRowContext(ctx, `SELECT section_title FROM plex_items WHERE server_id=? AND section_id=? AND deleted_at IS NULL
-			AND section_title IS NOT NULL LIMIT 1`, l.server, l.id).Scan(&title)
-		if err != nil || !title.Valid || seen[title.String] {
-			continue
+		if !seen[l.title] {
+			seen[l.title] = true
+			out = append(out, l.title)
 		}
-		seen[title.String] = true
-		out = append(out, title.String)
 	}
 	sort.Strings(out)
 	return out, nil
@@ -548,12 +593,30 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 // PlexShowsIn lists the archived shows in the given libraries.
 func (s *Store) PlexShowsIn(ctx context.Context, libraries []string) ([]PlexEntry, error) {
 	var out []PlexEntry
-	for _, lib := range libraries {
-		got, err := s.plexEntries(ctx, `type='show' AND section_title=? ORDER BY title COLLATE NOCASE`, lib)
-		if err != nil {
-			return nil, err
+	libs, servers, err := s.plexLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, want := range libraries {
+		// By the library's own index: its name alone would read the whole archive.
+		for _, l := range libs {
+			if l.title != want {
+				continue
+			}
+			got, err := s.plexEntries(ctx, `server_id=? AND section_id=? AND type='show' ORDER BY title COLLATE NOCASE`, l.server, l.id)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, got...)
 		}
-		out = append(out, got...)
+		// Items archived without a library id only carry its name.
+		for _, srv := range servers {
+			got, err := s.plexEntries(ctx, `server_id=? AND section_id IS NULL AND type='show' AND section_title=? ORDER BY title COLLATE NOCASE`, srv, want)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, got...)
+		}
 	}
 	return out, nil
 }

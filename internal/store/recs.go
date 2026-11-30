@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -85,10 +86,15 @@ func (s *Store) rated(ctx context.Context, q string, args ...any) ([]Rated, erro
 
 // SeenSet returns normalized "kind|title|year" keys (and "kind|title|" for any
 // year) for everything a user has played, to filter recommendations.
+//
+// It goes through movies and episodes and asks whether each was played, one
+// index lookup apiece. Going through the person's plays instead would also
+// read every song they ever played, only to discard it.
 func (s *Store) SeenSet(ctx context.Context, user string) (map[string]bool, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
 		COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0)
-		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1) AND m.kind!='track'`, user)
+		FROM media m WHERE m.kind IN ('movie','episode')
+		AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id AND (?1='' OR p.user=?1))`, user)
 	if err != nil {
 		return nil, err
 	}
@@ -383,5 +389,29 @@ func (s *Store) ArchiveRated(ctx context.Context, desc bool, limit int) ([]Rated
 // SourceCounts returns how many plays came from each source (plex-webhook,
 // netflix-import, disneyplus, trakt-pull...).
 func (s *Store) SourceCounts(ctx context.Context) ([]NameCount, error) {
-	return s.nameCounts(ctx, `SELECT source, COUNT(*) c FROM plays GROUP BY source ORDER BY c DESC`)
+	gen := s.gen.Load()
+	sourceCountCache.mu.Lock()
+	if sourceCountCache.of == s && sourceCountCache.gen == gen {
+		out := sourceCountCache.rows
+		sourceCountCache.mu.Unlock()
+		return out, nil
+	}
+	sourceCountCache.mu.Unlock()
+	out, err := s.nameCounts(ctx, `SELECT source, COUNT(*) c FROM plays GROUP BY source ORDER BY c DESC`)
+	if err != nil {
+		return nil, err
+	}
+	sourceCountCache.mu.Lock()
+	sourceCountCache.of, sourceCountCache.gen, sourceCountCache.rows = s, gen, out
+	sourceCountCache.mu.Unlock()
+	return out, nil
+}
+
+// sourceCountCache keeps the plays-per-source totals until a play is added
+// or removed. Callers must not change the rows.
+var sourceCountCache struct {
+	mu   sync.Mutex
+	of   *Store
+	gen  int64
+	rows []NameCount
 }

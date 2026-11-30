@@ -59,12 +59,15 @@ func takeFlash(w http.ResponseWriter, r *http.Request) string {
 
 func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tm := newSteps()
 	sum, err := s.st.ArchiveSummary(ctx)
+	tm.mark("summary")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	lists, err := s.st.Lists(ctx, "", "", "")
+	tm.mark("lists")
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -79,12 +82,15 @@ func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	tm.mark("items")
 	last, _ := s.st.GetKV(ctx, "plex_archive_at")
 	lastFull, _ := s.st.GetKV(ctx, "plex_archive_full_at")
 	machine := ""
 	if s.eng.HasPlex() {
 		machine, _ = s.eng.MachineID(ctx)
 	}
+	tm.mark("plex")
+	tm.header(w)
 	s.render(w, "library", M{"Title": "Library", "Nav": "library", "Sum": sum, "Lists": lists, "Items": items, "IQ": iq,
 		"Next": offset + 50, "HasMore": len(items) == 50, "LastRun": atoi64(last), "LastFull": atoi64(lastFull),
 		"HasPlex": s.eng.HasPlex(), "Machine": machine, "Arr": s.eng.ArrInstances(), "Cfg": s.cfg,
@@ -282,16 +288,20 @@ func (s *Server) comicsPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	cq := store.ComicQuery{Search: strings.TrimSpace(q.Get("q")), ReadOnly: q.Get("read") == "1", Offset: offset, Limit: 100}
+	tm := newSteps()
 	comics, err := s.st.Comics(ctx, cq)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("list")
 	st, err := s.st.ComicStats(ctx)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("totals")
+	tm.header(w)
 	s.render(w, "comics", M{"Title": "Comics", "Nav": "comics", "Comics": comics, "Stats": st, "Q": cq,
 		"Next": offset + 100, "HasMore": len(comics) == 100, "Dir": s.cfg.ClzImportDir,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})

@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS plays (
 );
 CREATE INDEX IF NOT EXISTS plays_watched      ON plays(watched_at);
 CREATE INDEX IF NOT EXISTS plays_user_watched ON plays(user, watched_at);
+CREATE INDEX IF NOT EXISTS plays_source       ON plays(source); -- plays per source, without reading every play
 
 CREATE TABLE IF NOT EXISTS ratings (
   media_id  INTEGER NOT NULL REFERENCES media(id),
@@ -136,7 +137,10 @@ CREATE TABLE IF NOT EXISTS plex_items (
 );
 CREATE INDEX IF NOT EXISTS plex_items_guid    ON plex_items(guid) WHERE guid IS NOT NULL;
 CREATE INDEX IF NOT EXISTS plex_items_file    ON plex_items(file) WHERE file IS NOT NULL;
-CREATE INDEX IF NOT EXISTS plex_items_section ON plex_items(server_id, section_id, type);
+-- With deleted_at, so counting a library's items never opens the items: each
+-- carries its whole Plex record, and deleted_at sits after it.
+DROP INDEX IF EXISTS plex_items_section;
+CREATE INDEX IF NOT EXISTS plex_items_sect ON plex_items(server_id, section_id, type, deleted_at);
 CREATE INDEX IF NOT EXISTS plex_items_title   ON plex_items(title);
 CREATE INDEX IF NOT EXISTS plex_items_show    ON plex_items(grandparent_title, parent_idx, idx) WHERE type = 'episode';
 
@@ -235,7 +239,10 @@ CREATE TABLE IF NOT EXISTS arr_items (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS arr_items_tmdb ON arr_items(tmdb) WHERE tmdb IS NOT NULL;
 CREATE INDEX IF NOT EXISTS arr_items_tvdb ON arr_items(tvdb) WHERE tvdb IS NOT NULL;
-CREATE INDEX IF NOT EXISTS arr_items_title ON arr_items(title COLLATE NOCASE, instance) WHERE deleted_at IS NULL;
+-- Everything the catalog lists, so it never opens a row: each row carries the
+-- whole Sonarr or Radarr record, and deleted_at sits after it.
+DROP INDEX IF EXISTS arr_items_title;
+CREATE INDEX IF NOT EXISTS arr_items_list ON arr_items(title COLLATE NOCASE, instance, kind, year, tvdb, tmdb, imdb, deleted_at) WHERE deleted_at IS NULL;
 CREATE TABLE IF NOT EXISTS arr_config (
   instance    TEXT    NOT NULL,
   name        TEXT    NOT NULL,

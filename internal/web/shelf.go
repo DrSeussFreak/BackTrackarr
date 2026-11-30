@@ -42,22 +42,28 @@ func (s *Server) shelfPage(w http.ResponseWriter, r *http.Request, covers string
 	}
 	sq := store.ShelfQuery{Type: shelfType(covers, q.Get("type")), Search: strings.TrimSpace(q.Get("q")),
 		Status: q.Get("status"), Offset: offset, Limit: 100}
+	tm := newSteps()
 	items, err := s.st.ShelfItems(ctx, sq)
+	tm.mark("items")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	stats, err := s.st.ShelfStats(ctx, sq.Type)
+	tm.mark("totals")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	recent, err := s.st.RecentShelfEvents(ctx, sq.Type, 15)
+	tm.mark("recent")
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	statuses, _ := s.st.ShelfStatuses(ctx, sq.Type)
+	tm.mark("statuses")
+	tm.header(w)
 	next := url.Values{"offset": {strconv.Itoa(offset + 100)}}
 	for k, v := range map[string]string{"q": sq.Search, "status": sq.Status, "type": q.Get("type")} {
 		if v != "" {
