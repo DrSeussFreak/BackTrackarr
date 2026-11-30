@@ -44,6 +44,7 @@ func (s *Server) Warm(ctx context.Context) {
 	if u := s.defaultUser(users); u != "" && ctx.Err() == nil {
 		_, _ = s.st.SeenSetNow(ctx, u)
 	}
+	_, _ = s.st.ImportExtraCounts(ctx)
 	for _, kind := range []string{"", "game"} { // Books and Games totals
 		if ctx.Err() == nil {
 			_, _ = s.st.ShelfStats(ctx, kind)

@@ -63,6 +63,12 @@ type Store struct {
 	shelfMu    sync.Mutex
 	shelfCache map[string]cachedShelf
 	famMu      sync.Mutex
+	// Totals of the records kept from imports (imports.go).
+	extrasGen atomic.Int64
+	extrasMu  sync.Mutex
+	extras    []NameCount
+	extrasAt  int64
+	extrasOK  bool
 	// Who has plays and how many, and how many plays came from each source:
 	// asked on many pages, and each reads every play (gencache.go).
 	usersC   genCache[[]NameCount]
