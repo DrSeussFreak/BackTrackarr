@@ -19,6 +19,42 @@
 </section>
 {{end}}
 
+{{with .People}}
+<section class="panel" id="people">
+  <h2>People</h2>
+  <p class="small">Who appears in the app's lists of people. <b>{{.Shown}} shown, {{.Hidden}} hidden.</b> Hiding someone only takes their name out of the lists: their history stays, and still counts in totals for everyone.</p>
+  <p class="muted small">A person is shown when Plex shares your server with them now, when they watched something lately, or when they are the main user. Change anyone below to always show or never show.</p>
+  {{if not .HasPlex}}<p class="warn small">Plex isn't connected, so nobody can be checked for access. Connect it on <a href="/setup">Setup</a>.</p>
+  {{else if not .PlexKnown}}<p class="warn small">Plex hasn't said who has access yet, so everyone is shown for now.</p>
+  {{else}}<p class="muted small">Plex was last asked who has access at {{.PlexChecked}}.</p>{{end}}
+  <form method="post" action="/settings/people">
+    <div class="row">
+      <label class="small">Also show anyone who watched in the last <input type="number" name="recent_days" min="0" value="{{.Set.RecentDays}}" style="width:5em"> days (0 turns this off)</label>
+      <label class="check"><input type="checkbox" name="show_everyone" value="1" {{if .Set.ShowEveryone}}checked{{end}}> Show everyone with history</label>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Person</th><th>Plays</th><th>Last watched</th><th>Plex access now</th><th>In lists</th><th>Why</th></tr></thead>
+      <tbody>{{range .List}}<tr>
+        <td><input type="hidden" name="name" value="{{.Name}}"><b>{{.Name}}</b>{{if .Main}} <span class="tag">main</span>{{end}}</td>
+        <td class="mono small">{{num .Plays}}</td>
+        <td class="mono small nowrap">{{if .LastPlay}}{{ts .LastPlay}}{{else}}never{{end}}</td>
+        <td class="small">{{if .Plex}}<span class="ok">yes</span>{{else}}no{{end}}</td>
+        <td><select name="choice" aria-label="Show {{.Name}} in lists">
+          <option value="auto" {{if eq .Choice "auto"}}selected{{end}}>Automatic</option>
+          <option value="show" {{if eq .Choice "show"}}selected{{end}}>Always show</option>
+          <option value="hide" {{if eq .Choice "hide"}}selected{{end}}>Never show</option>
+        </select></td>
+        <td class="small {{if .Visible}}muted{{else}}warn{{end}}">{{if .Visible}}Shown{{else}}Hidden{{end}}: {{.Why}}</td>
+      </tr>{{else}}<tr><td colspan="6" class="muted">Nobody has any history yet.</td></tr>{{end}}</tbody>
+    </table></div>
+    <div class="row">
+      <button>Save</button>
+      {{if .HasPlex}}<button class="ghost" name="refresh" value="1" title="Use after adding or removing someone in Plex">Ask Plex again</button>{{end}}
+    </div>
+  </form>
+</section>
+{{end}}
+
 <div class="grid2">
   <section class="panel">
     <h2>Sign-in password</h2>

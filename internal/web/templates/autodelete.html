@@ -31,7 +31,7 @@
     <fieldset>
       <legend>Time to change your mind</legend>
       <label class="small">Wait <input type="number" name="delay_hours" min="0" value="{{.Opts.DelayHours}}" style="width:5em"> hours after a file is ready before deleting it</label>
-      <p class="muted small">While it waits it is listed under "What would be deleted", with a Keep button.</p>
+      <p class="muted small">While it waits it is listed under "What would be deleted", with a Keep button. <b>0 means no second chance:</b> a file is deleted at the first check after it's ready, a couple of minutes after the watch.</p>
     </fieldset>
     <fieldset>
       <legend>Choose titles with a tag</legend>
@@ -46,7 +46,7 @@
 
 <section class="panel step" id="catalog">
   <h2>Your shows and movies</h2>
-  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait.</p>
+  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. <b>A wait of 0 days deletes as soon as it has been watched</b>{{if .Opts.DelayHours}}, after the {{.Opts.DelayHours}} hours set under "Time to change your mind" above{{end}}.</p>
   <form method="get" action="/autodelete#catalog" class="filters" id="catalog-filters">
     <span class="suggest">
       <input type="search" name="q" id="catalog-q" value="{{.Filter.Search}}" placeholder="Type a show or movie name" aria-label="Find a show or movie" autocomplete="off">
@@ -90,6 +90,7 @@
       <label class="check"><input type="checkbox" id="tick-all"> Tick all {{len .Rows}} on this page</label>
       <label class="small">People for newly ticked titles
         <input name="default_people" class="people" value="{{.MainUser}}" size="18" placeholder="names, separated by commas"></label>
+      <label class="small nowrap">and their wait <input type="number" name="default_grace" min="0" value="{{.NewWait}}" style="width:4.5em" aria-label="Days to wait for newly ticked titles"> days</label>
       <button>Save changes</button>
       <span class="muted small" id="unsaved" hidden>You have unsaved changes.</span>
     </div>

@@ -94,7 +94,7 @@ func pick(v string, allowed ...string) string {
 
 func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	users, _ := s.st.Users(ctx)
+	users, _ := s.eng.VisibleUsers(ctx)
 	user := s.recsUser(r, users)
 	q := r.URL.Query()
 	view := recView{User: user, Kind: pick(q.Get("kind"), "movie", "show"), Where: pick(q.Get("where"), "plex", "notplex", "mine"),

@@ -39,6 +39,7 @@ type Engine struct {
 
 	drive  driveState
 	hooks  arrHooks
+	soon   deleteSoon
 	health healthState
 }
 
@@ -223,6 +224,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 			return err
 		}
 		if done {
+			e.autoDeleteSoon(ev) // it was watched, and now nobody is playing it
 			return nil
 		}
 		if ev.Progress >= e.watchedAt(ev.Media.Kind) {
@@ -259,6 +261,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 			return nil
 		}
 		e.log.Info("watched", "user", ev.User, "title", ev.Media.Display())
+		e.autoDeleteSoon(ev)
 	}
 
 	if !e.allowed(ev) {

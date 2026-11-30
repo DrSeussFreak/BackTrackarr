@@ -506,6 +506,7 @@ func (s *Store) ExportPlays(ctx context.Context, fn func(PlayRow) error) error {
 type NameCount struct {
 	Name  string `json:"name"`
 	Count int64  `json:"count"`
+	Last  int64  `json:"last,omitempty"` // Users only: the person's latest play, unix seconds
 }
 
 func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
@@ -517,7 +518,7 @@ func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
 		return out, nil
 	}
 	s.famMu.Unlock()
-	rows, err := s.DB.QueryContext(ctx, `SELECT user, COUNT(*) FROM plays GROUP BY user ORDER BY 2 DESC`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT user, COUNT(*), MAX(watched_at) FROM plays GROUP BY user ORDER BY 2 DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -525,7 +526,7 @@ func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
 	var out []NameCount
 	for rows.Next() {
 		var n NameCount
-		if err := rows.Scan(&n.Name, &n.Count); err != nil {
+		if err := rows.Scan(&n.Name, &n.Count, &n.Last); err != nil {
 			return nil, err
 		}
 		out = append(out, n)

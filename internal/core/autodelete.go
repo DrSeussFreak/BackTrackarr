@@ -10,8 +10,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
@@ -40,13 +42,29 @@ const (
 	deleteOptionsKey  = "autodelete|options"
 	defaultDeleteTag  = "autodelete"
 	defaultDelayHours = 24
+	defaultWaitDays   = 1
 )
+
+// After a watch, the check waits this long so Plex has marked it watched too
+// and a burst of plays is handled in one go.
+var deleteSoonAfter = 90 * time.Second
 
 // DeleteOptions are the settings shared by every rule.
 type DeleteOptions struct {
 	DelayHours int      `json:"delay_hours"` // how long a ready file waits, so it can be kept
 	Tag        string   `json:"tag"`         // the Sonarr/Radarr tag that opts a title in
 	TagUsers   []string `json:"tag_users"`   // who must watch a tagged title
+	// WaitDays is the wait a title starts with when it is first ticked, and
+	// the wait for tagged titles. 0 deletes as soon as it has been watched.
+	WaitDays *int `json:"wait_days,omitempty"`
+}
+
+// NewWaitDays is the wait, in days, for titles that don't have their own yet.
+func (o DeleteOptions) NewWaitDays() int {
+	if o.WaitDays == nil || *o.WaitDays < 0 {
+		return defaultWaitDays
+	}
+	return *o.WaitDays
 }
 
 // AutoDeleteOptions returns the saved options, with defaults filled in.
@@ -220,6 +238,7 @@ func (e *Engine) tagRules(ctx context.Context, a arrClient, opts DeleteOptions) 
 		}
 		if len(r.Users) == 0 {
 			r.Users = who
+			r.GraceDays = opts.NewWaitDays() // no rule of its own, so no wait of its own
 		}
 		r.Enabled = true
 		out = append(out, r)
@@ -614,6 +633,37 @@ func (e *Engine) KeepFile(ctx context.Context, key, source, title, item string) 
 
 func (e *Engine) AllowFile(ctx context.Context, key string) error {
 	return e.st.DropPendingDelete(ctx, key)
+}
+
+// deleteSoon holds the one pending check that follows a watch.
+type deleteSoon struct {
+	mu sync.Mutex
+	t  *time.Timer
+}
+
+// autoDeleteSoon runs a check shortly after something was watched, and again
+// when its playback stops, so a wait of 0 means minutes, not "at the next
+// hourly check". A file is never deleted while it is still playing, so the
+// check after the stop is usually the one that deletes. Old plays arriving
+// from an import don't count: the hourly check covers those.
+func (e *Engine) autoDeleteSoon(ev model.Event) {
+	if ev.Media.Kind != model.Movie && ev.Media.Kind != model.Episode {
+		return
+	}
+	if time.Since(ev.At) > 6*time.Hour {
+		return
+	}
+	e.soon.mu.Lock()
+	defer e.soon.mu.Unlock()
+	if e.soon.t != nil {
+		e.soon.t.Stop()
+	}
+	e.soon.t = time.AfterFunc(deleteSoonAfter, func() {
+		if e.ctx.Err() != nil || !e.AutoDeleteOn(e.ctx) {
+			return
+		}
+		e.Jobs.Start(e.ctx, "auto-delete", e.RunAutoDeleteOnce)
+	})
 }
 
 // RunAutoDelete checks hourly. It does nothing while the master switch is off.

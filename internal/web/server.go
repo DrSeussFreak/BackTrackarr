@@ -60,11 +60,6 @@ type Server struct {
 	Throttle *throttle.Transport
 	uploads  uploads
 	autosave autosaveState
-	accounts struct {
-		mu    sync.Mutex
-		names []string
-		at    time.Time
-	}
 }
 
 var funcs = template.FuncMap{
@@ -282,7 +277,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	users, _ := s.st.Users(r.Context())
+	users, _ := s.eng.VisibleUsers(r.Context())
 	data := M{"Title": "Dashboard", "Nav": "dash", "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": s.homeLayout(r.Context()),
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
@@ -338,7 +333,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	users, _ := s.st.Users(r.Context())
+	users, _ := s.eng.VisibleUsers(r.Context())
 	s.render(w, "history", M{"Title": "History", "Nav": "history", "Rows": rows, "Q": hq, "Users": users,
 		"Next": nextCursor(rows, hq.Limit)})
 }
@@ -408,7 +403,7 @@ func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Strings(missing)
-	users, _ := s.st.Users(ctx)
+	users, _ := s.eng.VisibleUsers(ctx)
 	base := s.privateURL(r)
 	jobs := s.eng.Jobs.List()
 	s.render(w, "sync", M{"Title": "Sync", "Nav": "sync", "Sinks": rows, "Missing": missing, "Users": users,

@@ -112,7 +112,7 @@ func (s *Server) streamingPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	users, _ := s.st.Users(ctx)
+	users, _ := s.eng.VisibleUsers(ctx)
 	traktPull, _ := s.st.GetKV(ctx, "pull|trakt")
 	simklPull, _ := s.st.GetKV(ctx, "pull|simkl")
 	base := s.baseURL(r)

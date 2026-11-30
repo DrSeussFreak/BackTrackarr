@@ -80,7 +80,7 @@ func (s *Server) pickUser(r *http.Request, def string) string {
 func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	show := strings.TrimSpace(r.URL.Query().Get("t"))
-	users, _ := s.st.Users(ctx)
+	users, _ := s.eng.VisibleUsers(ctx)
 	user := s.pickUser(r, s.defaultUser(users))
 	eps, err := s.eng.ShowEpisodes(ctx, show, user)
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "title", M{"Title": "Not found", "Nav": "history", "Missing": true})
 		return
 	}
-	users, _ := s.st.Users(ctx)
+	users, _ := s.eng.VisibleUsers(ctx)
 	user := s.pickUser(r, s.defaultUser(users))
 	plays, _ := s.st.MediaPlays(ctx, id, user)
 	ratings, _ := s.st.MediaRatings(ctx, id)

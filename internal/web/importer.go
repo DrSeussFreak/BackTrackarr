@@ -18,7 +18,7 @@ func (s *Server) routesImport(root, admin *http.ServeMux) {
 
 func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	users, _ := s.st.Users(ctx)
+	users, _ := s.eng.VisibleUsers(ctx)
 	extras, _ := s.st.ImportExtraCounts(ctx)
 	base, hooks := s.baseURL(r), s.privateURL(r)
 	s.render(w, "import", M{"Title": "Import", "Nav": "import", "Users": users, "DefaultUser": s.defaultUser(users), "Extras": extras, "Sources": s.eng.HistorySources(ctx),

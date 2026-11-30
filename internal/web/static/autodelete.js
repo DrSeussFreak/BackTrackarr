@@ -70,6 +70,7 @@
   const boxes = picker ? [...picker.querySelectorAll("input[type=checkbox]")] : [];
   const unsaved = document.getElementById("unsaved");
   const fallback = form.querySelector("[name=default_people]");
+  const fallbackWait = form.querySelector("[name=default_grace]");
   let target = null;
 
   const split = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
@@ -130,6 +131,9 @@
     if (box.checked && !people.value.trim() && fallback) {
       people.value = fallback.value;
       draws.get(people)();
+      // A title with nobody yet has no rule: it starts with the usual wait.
+      const wait = row.querySelector("input[name^='grace|']");
+      if (wait && fallbackWait && fallbackWait.value !== "") wait.value = fallbackWait.value;
     }
   }
   form.addEventListener("change", (e) => {

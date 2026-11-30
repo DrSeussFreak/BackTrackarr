@@ -8,14 +8,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
-	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 func (s *Server) routesAutoDelete(admin *http.ServeMux) {
+	s.routesPeople(admin)
 	admin.HandleFunc("GET /autodelete", s.autoDeletePage)
 	admin.HandleFunc("POST /autodelete/rule", s.autoDeleteRule)
 	admin.HandleFunc("POST /autodelete/rules", s.autoDeleteRules)
@@ -72,53 +71,10 @@ func (s *Server) importSource(w http.ResponseWriter, r *http.Request) {
 	back(w, r, "/import")
 }
 
-// plexAccountNames asks Plex who its users are, at most every ten minutes:
-// the answer rarely changes and the call can be slow.
-func (s *Server) plexAccountNames(ctx context.Context) []string {
-	s.accounts.mu.Lock()
-	defer s.accounts.mu.Unlock()
-	if time.Since(s.accounts.at) < 10*time.Minute {
-		return s.accounts.names
-	}
-	var names []string
-	if s.cfg.PlexURL != "" && s.cfg.PlexToken != "" {
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		acc, err := plex.NewClient(s.cfg.PlexURL, s.cfg.PlexToken).Accounts(cctx)
-		if err != nil {
-			return s.accounts.names // keep the last good answer, and ask again next time
-		}
-		for id, n := range acc {
-			if n != "" && id != "0" {
-				names = append(names, n)
-			}
-		}
-	}
-	s.accounts.names, s.accounts.at = names, time.Now()
-	return names
-}
-
-// knownUsers combines Plex accounts with anyone who has plays here.
+// knownUsers is everyone who can be chosen for a rule: the people shown in
+// the app, including those with Plex access who haven't watched anything yet.
 func (s *Server) knownUsers(ctx context.Context) []string {
-	seen := map[string]string{}
-	for _, n := range s.plexAccountNames(ctx) {
-		seen[strings.ToLower(n)] = n
-	}
-	if users, err := s.st.Users(ctx); err == nil {
-		for _, u := range users {
-			if u.Name != "" {
-				if _, ok := seen[strings.ToLower(u.Name)]; !ok {
-					seen[strings.ToLower(u.Name)] = u.Name
-				}
-			}
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for _, n := range seen {
-		out = append(out, n)
-	}
-	sort.Slice(out, func(a, b int) bool { return strings.ToLower(out[a]) < strings.ToLower(out[b]) })
-	return out
+	return s.eng.PickablePeople(ctx)
 }
 
 type pickRow struct {
@@ -182,8 +138,12 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	}
 	total := s.st.CatalogCount(ctx, f)
 	users := s.knownUsers(ctx)
+	opts := s.eng.AutoDeleteOptions(ctx)
 	rows := make([]deleteTitleRow, 0, len(titles))
 	for _, t := range titles {
+		if !t.Enabled && len(t.Users) == 0 {
+			t.GraceDays = opts.NewWaitDays() // no rule yet: it would start with the usual wait
+		}
 		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceDays: t.GraceDays,
 			Enabled: t.Enabled, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.Users, t.GraceDays)})
 	}
@@ -195,7 +155,6 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ready, problems := prev.Ready, prev.Problems
-	opts := s.eng.AutoDeleteOptions(ctx)
 	dvr := s.eng.DVRRules(ctx)
 	type dvrShow struct {
 		Key, Title, Library string
@@ -233,7 +192,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	} else if f.OnlyOff {
 		state = "off"
 	}
-	users2, _ := s.st.Users(ctx)
+	users2, _ := s.eng.VisibleUsers(ctx)
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
 		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
 		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "Log": log,
@@ -241,7 +200,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
 		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),
-		"State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
+		"NewWait": opts.NewWaitDays(), "State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
 		"SortName": catalogURL(f, nameSort, 0), "SortSource": catalogURL(f, "source", 0), "SortTicked": catalogURL(f, "ticked", 0), "SortWait": catalogURL(f, "wait", 0),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }
@@ -341,12 +300,23 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 	}
 	fallback := splitPeople(r.FormValue("default_people"))
 	if len(fallback) == 0 {
-		users, _ := s.st.Users(r.Context())
+		users, _ := s.eng.VisibleUsers(r.Context())
 		if u := s.defaultUser(users); u != "" {
 			fallback = []string{u}
 		}
 	}
-	saved, on, failed := 0, 0, 0
+	// The wait newly ticked titles start with is remembered for next time.
+	opts := s.eng.AutoDeleteOptions(r.Context())
+	newWait := opts.NewWaitDays()
+	if n, err := strconv.Atoi(r.PostForm.Get("default_grace")); err == nil && n >= 0 && n != newWait {
+		newWait = n
+		opts.WaitDays = &n
+		if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	saved, on, asap, failed := 0, 0, 0, 0
 	for _, key := range r.PostForm["row"] {
 		instance, idText, ok := strings.Cut(key, "|")
 		id, err := strconv.ParseInt(idText, 10, 64)
@@ -360,7 +330,7 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		}
 		grace, err := strconv.Atoi(r.PostForm.Get("grace|" + key))
 		if err != nil || grace < 0 {
-			grace = 1
+			grace = newWait
 		}
 		if ruleSig(enabled, people, grace) == r.PostForm.Get("was|"+key) {
 			continue
@@ -372,6 +342,9 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		saved++
 		if enabled && len(people) > 0 {
 			on++
+			if grace == 0 {
+				asap++
+			}
 		}
 	}
 	msg := "No changes to save."
@@ -380,11 +353,22 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		if on > 0 {
 			msg += " " + strconv.Itoa(on) + " will be deleted after " + plural(on, "its", "their") + " people watch, while the master switch is on."
 		}
+		if asap > 0 {
+			msg += " " + strconv.Itoa(asap) + " with a wait of 0 " + plural(asap, "goes", "go") + " as soon as " + plural(asap, "it has", "they have") + " been watched" + s.delayNote(opts) + "."
+		}
 	}
 	if failed > 0 {
 		msg += " " + strconv.Itoa(failed) + " couldn't be saved because " + plural(failed, "it is", "they are") + " no longer in Sonarr or Radarr."
 	}
 	s.flash(w, r, to, msg)
+}
+
+// delayNote says what the shared wait adds on top of a title's own wait.
+func (s *Server) delayNote(o core.DeleteOptions) string {
+	if o.DelayHours == 0 {
+		return ""
+	}
+	return ", then " + strconv.Itoa(o.DelayHours) + plural(o.DelayHours, " hour", " hours") + " on the waiting list (set under Time to change your mind)"
 }
 
 func plural(n int, one, many string) string {
@@ -445,7 +429,8 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil || delay < 0 {
 		delay = 24
 	}
-	opts := core.DeleteOptions{DelayHours: delay, Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"]}
+	opts := core.DeleteOptions{DelayHours: delay, Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"],
+		WaitDays: s.eng.AutoDeleteOptions(r.Context()).WaitDays}
 	if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
 		s.fail(w, err)
 		return
