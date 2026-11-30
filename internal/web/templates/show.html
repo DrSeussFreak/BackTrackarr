@@ -9,7 +9,7 @@
     <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
     <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
       <option value="all" {{if not .User}}selected{{end}}>Everyone</option>
-      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}}</option>{{end}}
+      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}</option>{{end}}
     </select>
   </form>
 </div>
@@ -20,7 +20,7 @@
     <div class="card"><div class="k">Episodes watched</div><div class="v">{{.Watched}} <span class="muted small">of {{.Total}}</span></div></div>
     <div class="card"><div class="k">Plays</div><div class="v">{{.Plays}}</div></div>
     {{if .Last}}<div class="card"><div class="k">Last watched</div><div class="v small">{{ts .Last}}</div></div>{{end}}
-    {{range .Ratings}}<div class="card"><div class="k">{{.User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, average of rated episodes</span></div></div>{{end}}
+    {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, average of rated episodes</span></div></div>{{end}}
   </div>
 </section>
 

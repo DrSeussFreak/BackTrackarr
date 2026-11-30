@@ -11,7 +11,7 @@
   <select name="user">
     <option value="">All users</option>
     {{$cur := .Q.User}}
-    {{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}}</option>{{end}}
+    {{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}</option>{{end}}
   </select>
   <button>Filter</button>
 </form>

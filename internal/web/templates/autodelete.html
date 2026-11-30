@@ -37,7 +37,7 @@
       <legend>Choose titles with a tag</legend>
       <label class="small">Tag in Sonarr or Radarr <input name="tag" value="{{.Opts.Tag}}" size="14" placeholder="autodelete"></label>
       <p class="muted small">Any show or movie with this tag is treated as having a rule. Leave blank to turn tags off. Tagged titles are deleted after these people watch:</p>
-      {{range .TagUsers}}<label class="check"><input type="checkbox" name="tag_users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>{{end}}
+      {{range .TagUsers}}<label class="check"><input type="checkbox" name="tag_users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{person .Name}}</label>{{end}}
       <p class="muted small">With nobody ticked, the main user is used.</p>
     </fieldset>
   </div>
@@ -67,7 +67,7 @@
     </select>
     <select name="person" aria-label="Whose titles">
       <option value="">Anyone's titles</option>
-      {{range .FilterPeople}}<option value="{{.Name}}" {{if .Checked}}selected{{end}}>{{.Name}} must watch</option>{{end}}
+      {{range .FilterPeople}}<option value="{{.Name}}" {{if .Checked}}selected{{end}}>{{person .Name}} must watch</option>{{end}}
     </select>
     <label class="small nowrap">Sort by
       <select name="sort">
@@ -119,7 +119,7 @@
   <dialog id="people-picker" class="np-dialog">
     <h2>Who must watch it first?</h2>
     <p class="muted small" id="people-for"></p>
-    <div class="people-list">{{range .AllUsers}}<label class="check"><input type="checkbox" value="{{.}}"> {{.}}</label>{{end}}</div>
+    <div class="people-list">{{range .AllUsers}}<label class="check"><input type="checkbox" value="{{.}}" data-label="{{person .}}"> {{person .}}</label>{{end}}</div>
     <div class="row"><button type="button" id="people-done">Done</button><button type="button" class="ghost" id="people-cancel">Cancel</button></div>
   </dialog>
   {{else}}<p class="muted">Nothing matches.{{if .Filtered}} <a href="/autodelete#catalog">Clear filters</a>{{end}} {{if not .ServerNames}}Connect Sonarr or Radarr on <a href="/setup">Setup</a>, then run the archive on the Library page.{{end}}</p>{{end}}
@@ -136,7 +136,7 @@
   {{if .Previewed}}
   <table>
     <thead><tr><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
-    <tbody>{{range .Ready}}<tr><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{$u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
+    <tbody>{{range .Ready}}<tr><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
       <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}{{$.Opts.DelayHours}} h after the next check{{else}}never: the switch is off{{end}}</td>
       <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="7" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
   </table>
@@ -165,7 +165,7 @@
     </fieldset>
     <fieldset>
       <legend>Delete a recording after all of these people watch it</legend>
-      {{range .DVRUsers}}<label class="check"><input type="checkbox" name="users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>{{end}}
+      {{range .DVRUsers}}<label class="check"><input type="checkbox" name="users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{person .Name}}</label>{{end}}
       <label class="small">Wait <input type="number" name="grace" min="0" value="{{.DVR.GraceDays}}" style="width:4.5em"> days after the last watch</label>
     </fieldset>
   </div>
@@ -183,7 +183,7 @@
 {{if .Log}}
 <section class="panel">
   <h2>Deletion history</h2>
-  <table>{{range .Log}}<tr><td class="mono small nowrap">{{ts .At}}</td><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td>{{.Instance}}</td><td class="small">{{.Users}}</td><td class="{{if eq .Status "deleted"}}ok{{else}}bad{{end}} small">{{.Status}}</td></tr>{{end}}</table>
+  <table>{{range .Log}}<tr><td class="mono small nowrap">{{ts .At}}</td><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td>{{.Instance}}</td><td class="small">{{people .Users}}</td><td class="{{if eq .Status "deleted"}}ok{{else}}bad{{end}} small">{{.Status}}</td></tr>{{end}}</table>
 </section>
 {{end}}
 {{end}}

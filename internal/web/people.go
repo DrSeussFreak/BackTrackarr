@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
@@ -54,25 +55,90 @@ func (s *Server) peopleSave(w http.ResponseWriter, r *http.Request) {
 	if n, err := strconv.Atoi(r.PostForm.Get("recent_days")); err == nil && n >= 0 {
 		set.RecentDays = n
 	}
-	names, choices := r.PostForm["name"], r.PostForm["choice"]
+	names, choices, aliases := r.PostForm["name"], r.PostForm["choice"], r.PostForm["alias"]
+	// Names chosen for people not on this form (someone with no history any
+	// more) are kept.
+	set.Names = s.eng.PeopleSettings(ctx).Names
+	if set.Names == nil {
+		set.Names = map[string]string{}
+	}
+	real := map[string]bool{}
+	for _, n := range names {
+		real[strings.ToLower(strings.TrimSpace(n))] = true
+	}
 	for i, n := range names {
-		if i >= len(choices) || strings.TrimSpace(n) == "" {
+		key := strings.ToLower(strings.TrimSpace(n))
+		if key == "" {
 			continue
 		}
-		switch choices[i] {
-		case "show":
-			set.Show = append(set.Show, n)
-		case "hide":
-			set.Hide = append(set.Hide, n)
+		if i < len(choices) {
+			switch choices[i] {
+			case "show":
+				set.Show = append(set.Show, n)
+			case "hide":
+				set.Hide = append(set.Hide, n)
+			}
 		}
+		if i < len(aliases) {
+			a := strings.Join(strings.Fields(aliases[i]), " ")
+			if len([]rune(a)) > 40 {
+				a = string([]rune(a)[:40])
+			}
+			if a == "" || strings.EqualFold(a, n) {
+				delete(set.Names, key)
+			} else {
+				set.Names[key] = a
+			}
+		}
+	}
+	// Two people must not end up looking like the same person.
+	taken := map[string]string{}
+	for key, a := range set.Names {
+		la := strings.ToLower(a)
+		if real[la] && la != key {
+			s.flash(w, r, "/settings#people", "Not saved: \""+a+"\" is another person's own name. Pick a different name to show.")
+			return
+		}
+		if other, dup := taken[la]; dup && other != key {
+			s.flash(w, r, "/settings#people", "Not saved: two people would both be shown as \""+a+"\". Give each a different name.")
+			return
+		}
+		taken[la] = key
 	}
 	if err := s.eng.SetPeopleSettings(ctx, set); err != nil {
 		s.fail(w, err)
 		return
 	}
+	setDisplayNames(set.Names)
 	s.log.Info("people settings changed", "always_shown", len(set.Show), "hidden", len(set.Hide), "everyone", set.ShowEveryone)
 	d := s.peopleData(r, false)
 	shown, hidden := d["Shown"].(int), d["Hidden"].(int)
 	s.flash(w, r, "/settings#people", "Saved. "+strconv.Itoa(shown)+plural(shown, " person is", " people are")+" shown and "+
 		strconv.Itoa(hidden)+plural(hidden, " is", " are")+" hidden. Nobody's history was changed.")
+}
+
+// displayNames is the name chosen for each person, by their own name in lower
+// case. Templates read it through the "person" helper.
+var displayNames atomic.Pointer[map[string]string]
+
+func setDisplayNames(m map[string]string) { displayNames.Store(&m) }
+
+// personName is the name to show for a person: the one chosen for them on
+// Settings, or their own.
+func personName(name string) string {
+	if m := displayNames.Load(); m != nil {
+		if a := (*m)[strings.ToLower(name)]; a != "" {
+			return a
+		}
+	}
+	return name
+}
+
+// peopleNames does the same for a list written as "a, b, c".
+func peopleNames(list string) string {
+	parts := strings.Split(list, ",")
+	for i, p := range parts {
+		parts[i] = personName(strings.TrimSpace(p))
+	}
+	return strings.Join(parts, ", ")
 }

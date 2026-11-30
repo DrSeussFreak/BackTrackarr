@@ -29,6 +29,15 @@ type PeopleSettings struct {
 	RecentDays   int      `json:"recent_days"`   // someone who watched within this many days is shown; 0 turns that off
 	Show         []string `json:"show"`          // always shown
 	Hide         []string `json:"hide"`          // never shown
+	// Names maps a person's own name, in lower case, to the name shown for
+	// them. It is display only: plays, rules and Plex keep the real name.
+	Names map[string]string `json:"names,omitempty"`
+}
+
+// DisplayNames is the chosen name for each person who has one, keyed by
+// their own name in lower case.
+func (e *Engine) DisplayNames(ctx context.Context) map[string]string {
+	return e.PeopleSettings(ctx).Names
 }
 
 func (e *Engine) PeopleSettings(ctx context.Context) PeopleSettings {
@@ -103,6 +112,7 @@ type Person struct {
 	Plex     bool   // can use the Plex server now
 	Recent   bool   // watched within the recent window
 	Main     bool   // the main user, always shown unless hidden by hand
+	Display  string // the name chosen for them, if any
 	Choice   string // auto | show | hide
 	Visible  bool
 	Why      string // one plain reason for Visible
@@ -138,7 +148,7 @@ func (e *Engine) People(ctx context.Context, refresh bool) (people []Person, ple
 			return
 		}
 		seen[key] = true
-		p := Person{Name: name, Plays: plays, LastPlay: last, Plex: onPlex[key], Main: main[key], Choice: "auto",
+		p := Person{Name: name, Display: set.Names[key], Plays: plays, LastPlay: last, Plex: onPlex[key], Main: main[key], Choice: "auto",
 			Recent: set.RecentDays > 0 && last >= recentFrom}
 		switch {
 		case hide[key]:

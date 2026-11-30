@@ -8,7 +8,7 @@
   <p class="muted">No Plex Pass? Set <code>PLEX_URL</code>, <code>PLEX_TOKEN</code> and <code>PLEX_POLL_SECONDS=10</code> to watch sessions instead.
   {{if .HasPlex}}Plex server: <b>connected</b>{{if gt .Cfg.PlexPoll 0}}, polling every {{.Cfg.PlexPoll}}{{end}}.{{else}}Plex server: not configured (episode show IDs and history import need it).{{end}}</p>
   <p class="muted">Sent to external services:
-    {{if .Cfg.ScrobbleUsers}}{{range $i, $u := .Cfg.ScrobbleUsers}}{{if $i}}, {{end}}<b>{{$u}}</b>{{end}}{{else}}the server owner only{{end}}.
+    {{if .Cfg.ScrobbleUsers}}{{range $i, $u := .Cfg.ScrobbleUsers}}{{if $i}}, {{end}}<b>{{person $u}}</b>{{end}}{{else}}the server owner only{{end}}.
     Every user's plays are still stored here. Movies and TV count as watched at {{.Cfg.FinishPercent "movie"}}%. Change this in Settings, under Counts as finished.</p>
 </section>
 

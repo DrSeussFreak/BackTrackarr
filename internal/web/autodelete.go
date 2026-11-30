@@ -34,7 +34,9 @@ func (s *Server) apiNowPlaying(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	setDisplayNames(s.eng.DisplayNames(r.Context()))
 	for i := range rows {
+		rows[i].User = personName(rows[i].User) // this list is only shown, never sent back
 		rows[i].FinishAt = s.eng.FinishPercent(rows[i].Media.Kind)
 		rows[i].CanStop = s.eng.CanStopPlayback(rows[i].Source)
 	}
@@ -74,7 +76,13 @@ func (s *Server) importSource(w http.ResponseWriter, r *http.Request) {
 // knownUsers is everyone who can be chosen for a rule: the people shown in
 // the app, including those with Plex access who haven't watched anything yet.
 func (s *Server) knownUsers(ctx context.Context) []string {
-	return s.eng.PickablePeople(ctx)
+	out := s.eng.PickablePeople(ctx)
+	setDisplayNames(s.eng.DisplayNames(ctx))
+	// In the order they read on screen, which is by the name shown.
+	sort.SliceStable(out, func(a, b int) bool {
+		return strings.ToLower(personName(out[a])) < strings.ToLower(personName(out[b]))
+	})
+	return out
 }
 
 type pickRow struct {

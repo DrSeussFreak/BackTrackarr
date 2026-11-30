@@ -74,6 +74,9 @@
   let target = null;
 
   const split = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
+  // People are stored by their own name and shown by the name chosen for them.
+  const labels = new Map(boxes.map((b) => [b.value.toLowerCase(), b.dataset.label || b.value]));
+  const label = (n) => labels.get(n.toLowerCase()) || n;
   const dirty = () => { if (unsaved) unsaved.hidden = false; };
 
   // Each people field becomes a row of names with a Choose button. The text
@@ -87,7 +90,7 @@
     const draw = () => {
       const list = split(input.value);
       names.replaceChildren(...(list.length ? list.map((n) => {
-        const chip = document.createElement("span"); chip.className = "tag"; chip.textContent = n; return chip;
+        const chip = document.createElement("span"); chip.className = "tag"; chip.textContent = label(n); return chip;
       }) : [Object.assign(document.createElement("span"), { className: "muted small", textContent: input.placeholder || "nobody yet" })]));
     };
     choose.onclick = () => {

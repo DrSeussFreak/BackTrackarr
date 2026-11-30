@@ -76,7 +76,9 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d h", h)
 	},
-	"num": num,
+	"num":    num,
+	"person": personName,
+	"people": peopleNames,
 	"hm": func(sec int64) string {
 		if sec <= 0 {
 			return ""
@@ -212,6 +214,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data M) {
 	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" {
 		data["Alerts"] = s.eng.Alerts(context.Background())
 	}
+	setDisplayNames(s.eng.DisplayNames(context.Background())) // one small settings read: names change rarely, pages must agree
 	if err := s.tmpl[page].ExecuteTemplate(w, "layout", data); err != nil {
 		s.log.Error("render", "page", page, "err", err)
 	}

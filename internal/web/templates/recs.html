@@ -10,7 +10,7 @@
     <div class="row">
       <select name="user" title="Whose taste" onchange="location.href='/recs?user='+encodeURIComponent(this.value)">
         <option value="">Everyone</option>
-        {{$d := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{.Name}}</option>{{end}}
+        {{$d := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{person .Name}}</option>{{end}}
       </select>
 <select name="provider" title="Which AI service to ask">
         {{if .HasGemini}}<option value="auto">Gemini first</option>{{end}}
@@ -37,7 +37,7 @@
       {{end}}
     </div>
     <details class="rec-sources">
-      <summary>Sources used{{if .User}} for {{.User}}{{end}}: {{.SourcesChecked}} of {{.SourcesTotal}}</summary>
+      <summary>Sources used{{if .User}} for {{person .User}}{{end}}: {{.SourcesChecked}} of {{.SourcesTotal}}</summary>
       <input type="hidden" name="src_shown" value="1">
       {{range .SourceGroups}}
       <fieldset>
@@ -182,7 +182,7 @@
 {{if .Ignored}}
 <section class="panel" id="ignored">
   <details>
-    <summary><b>Set aside</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} ignored or already watched, which won't be recommended{{if .User}} to {{.User}}{{end}}</span></summary>
+    <summary><b>Set aside</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} ignored or already watched, which won't be recommended{{if .User}} to {{person .User}}{{end}}</span></summary>
     <table>
       <tbody>
       {{range .Ignored}}

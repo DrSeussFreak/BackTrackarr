@@ -28,7 +28,7 @@
     <div class="grid2">
       <fieldset>
         <legend>Send whose plays to Trakt and other services?</legend>
-        {{range .People}}<label class="check"><input type="checkbox" name="users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}{{if .Owner}} <span class="muted small">owner</span>{{end}}</label>{{end}}
+        {{range .People}}<label class="check"><input type="checkbox" name="users" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{person .Name}}{{if .Owner}} <span class="muted small">owner</span>{{end}}</label>{{end}}
         <p class="muted small">Everyone's plays are still saved here.</p>
       </fieldset>
       <fieldset>

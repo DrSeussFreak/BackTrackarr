@@ -3,7 +3,7 @@
 <div class="head"><h1>{{.Title}}</h1>
   <div class="row"><a class="btn ghost" href="/library">← Library</a><a class="btn ghost" href="/library/lists/{{.ID}}/m3u">Download M3U</a></div>
 </div>
-<p class="muted">{{.Kind}}{{if .ListType}} · {{.ListType}}{{end}}{{if .Owner}} · owned by <b>{{.Owner}}</b>{{end}}
+<p class="muted">{{.Kind}}{{if .ListType}} · {{.ListType}}{{end}}{{if .Owner}} · owned by <b>{{person .Owner}}</b>{{end}}
   {{if .Smart}} · <span class="tag movie">smart</span>{{end}} · {{num (i64 .ItemCount)}} items · server <code>{{.ServerID}}</code>
   {{if .DeletedAt}} · <span class="bad">deleted in Plex {{ts .DeletedAt}}</span>{{end}} · {{$.Versions}} earlier versions kept</p>
 {{if .Summary}}<p>{{.Summary}}</p>{{end}}

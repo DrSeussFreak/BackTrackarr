@@ -28,7 +28,7 @@
     <h2>2. Track live in your browser</h2>
     <p>Install a userscript manager (<a href="https://www.tampermonkey.net/" target="_blank" rel="noopener">Tampermonkey</a> or <a href="https://violentmonkey.github.io/" target="_blank" rel="noopener">Violentmonkey</a>), then:</p>
     <p class="row"><a class="btn" href="/streaming/backtrackarr.user.js">Install the scrobbler</a>
-      {{if .Users}}<span class="muted small">or for a user:</span> {{range .Users}}<a class="small" href="/streaming/backtrackarr.user.js?user={{.Name}}">{{.Name}}</a> {{end}}{{end}}</p>
+      {{if .Users}}<span class="muted small">or for a user:</span> {{range .Users}}<a class="small" href="/streaming/backtrackarr.user.js?user={{.Name}}">{{person .Name}}</a> {{end}}{{end}}</p>
     <p class="muted small">Works on Netflix, Disney+, Hulu, Prime Video, Max, Paramount+, Peacock, Apple TV+, Crunchyroll, Tubi, Pluto TV and more. It reports start, pause and stop, and marks a play watched at 90%. Streaming sites change often, so it's best effort: it reads the player's title, then the browser's media info, then the page title. It contains your webhook token, so install it only in your own browser.</p>
     <p class="muted small">Anything else can send plays too (phone shortcuts, scripts, other tools): <code class="copy">POST {{.ScrobbleURL}}</code> with JSON like <code>{"action":"watched","service":"Hulu","raw_title":"Shōgun","subtitle":"S1 E3 · Tomorrow Is Tomorrow"}</code>.</p>
   </section>

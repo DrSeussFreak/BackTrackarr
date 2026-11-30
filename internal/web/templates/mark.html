@@ -3,11 +3,11 @@
 <section class="panel">
   <h2>{{.Plan.Title}}</h2>
   {{if .Nothing}}
-  <p><b>Nothing to do.</b> {{if .Plan.Already}}{{.Plan.User}} already has {{if eq .Plan.Already 1}}this{{else}}all {{.Plan.Already}} of these{{end}} recorded.{{else}}There is nothing here to mark.{{end}}{{if .Plan.Unaired}} {{.Plan.Unaired}} not out yet.{{end}}</p>
+  <p><b>Nothing to do.</b> {{if .Plan.Already}}{{person .Plan.User}} already has {{if eq .Plan.Already 1}}this{{else}}all {{.Plan.Already}} of these{{end}} recorded.{{else}}There is nothing here to mark.{{end}}{{if .Plan.Unaired}} {{.Plan.Unaired}} not out yet.{{end}}</p>
   <p class="muted small">{{.Plan.PlexNote}}</p>
   <a class="btn ghost" href="{{.Back}}">Back</a>
   {{else}}
-  <p>For <b>{{.Plan.User}}</b>, watched <b>{{.WhenText}}</b>.</p>
+  <p>For <b>{{person .Plan.User}}</b>, watched <b>{{.WhenText}}</b>.</p>
   <table class="kv">
     <tr><td>Recorded here</td><td><b>{{.Plan.Here}}</b>{{if gt .Plan.Here 1}} <span class="muted small">({{.Plan.First}} to {{.Plan.Last}})</span>{{end}}</td></tr>
     {{if .Plan.Already}}<tr><td>Already recorded, left alone</td><td>{{.Plan.Already}}</td></tr>{{end}}

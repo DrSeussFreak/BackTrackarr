@@ -52,7 +52,7 @@
   <select name="user" onchange="this.form.submit()">
     <option value="">All users</option>
     {{$cur := .User}}
-    {{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{.Name}} ({{num .Count}})</option>{{end}}
+    {{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}} ({{num .Count}})</option>{{end}}
   </select>
 </form>
 {{end}}
@@ -103,7 +103,7 @@
     <tr>
       <td class="nowrap mono">{{ts .WatchedAt}}</td>
       <td><span class="tag {{.Media.Kind}}">{{.Media.Kind}}</span>{{if .Private}}<span class="tag private" title="Private library: never sent to other services">private</span>{{end}} {{titlelinks .Media}}</td>
-      <td>{{.User}}</td>
+      <td>{{person .User}}</td>
       <td class="muted">{{.Source}}{{if .Player}} · {{.Player}}{{end}}</td>
       <td><form method="post" action="/plays/{{.ID}}/delete" onsubmit="return confirm('Delete this play from local history?')"><button class="link" title="Delete">✕</button></form></td>
     </tr>
@@ -115,7 +115,7 @@
 {{end}}
 
 {{define "markfields"}}
-<label class="small">For <select name="user">{{$d := .DefaultUser}}{{if .User}}{{$d = .User}}{{end}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{.Name}}</option>{{else}}<option value="{{$d}}">{{$d}}</option>{{end}}</select></label>
+<label class="small">For <select name="user">{{$d := .DefaultUser}}{{if .User}}{{$d = .User}}{{end}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{person .Name}}</option>{{else}}<option value="{{$d}}">{{person $d}}</option>{{end}}</select></label>
 <label class="small">Watched <select name="when" class="mark-when">
   <option value="now">Now</option>
   <option value="release">When it came out</option>
