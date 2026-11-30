@@ -62,16 +62,11 @@ type Store struct {
 	shelfGen   atomic.Int64
 	shelfMu    sync.Mutex
 	shelfCache map[string]cachedShelf
-	// Where plays came from, for the Recommendations page (recs_more.go).
-	famMu  sync.Mutex
-	fams   []NameCount
-	famGen int64
-	famOK  bool
-	// Who has plays, and how many: asked on most pages, so kept until plays
-	// change (famMu).
-	users    []NameCount
-	usersGen int64
-	usersOK  bool
+	famMu      sync.Mutex
+	// Who has plays and how many, and how many plays came from each source:
+	// asked on many pages, and each reads every play (gencache.go).
+	usersC   genCache[[]NameCount]
+	sourcesC genCache[[]NameCount]
 	// What each person has played, for filtering recommendations (famMu).
 	seenSets map[string]cachedSeen
 	seenBusy map[string]bool // a watched set being rebuilt behind a page (famMu)
@@ -510,35 +505,25 @@ type NameCount struct {
 	Last  int64  `json:"last,omitempty"` // Users only: the person's latest play, unix seconds
 }
 
+// Users lists everyone with plays, most plays first. Callers must not change
+// the result: it is shared (see genCache).
 func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
-	gen := s.gen.Load()
-	s.famMu.Lock()
-	if s.usersOK && s.usersGen == gen {
-		out := s.users
-		s.famMu.Unlock()
-		return out, nil
-	}
-	s.famMu.Unlock()
-	rows, err := s.DB.QueryContext(ctx, `SELECT user, COUNT(*), MAX(watched_at) FROM plays GROUP BY user ORDER BY 2 DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []NameCount
-	for rows.Next() {
-		var n NameCount
-		if err := rows.Scan(&n.Name, &n.Count, &n.Last); err != nil {
+	return s.usersC.get(ctx, s, func(ctx context.Context) ([]NameCount, error) {
+		rows, err := s.DB.QueryContext(ctx, `SELECT user, COUNT(*), MAX(watched_at) FROM plays GROUP BY user ORDER BY 2 DESC`)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, n)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	s.famMu.Lock()
-	s.users, s.usersGen, s.usersOK = out, gen, true
-	s.famMu.Unlock()
-	return out, nil
+		defer rows.Close()
+		var out []NameCount
+		for rows.Next() {
+			var n NameCount
+			if err := rows.Scan(&n.Name, &n.Count, &n.Last); err != nil {
+				return nil, err
+			}
+			out = append(out, n)
+		}
+		return out, rows.Err()
+	})
 }
 
 // ---------- stats ----------

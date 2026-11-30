@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"sync"
 	"time"
 )
 
@@ -387,29 +386,7 @@ func (s *Store) ArchiveRated(ctx context.Context, desc bool, limit int) ([]Rated
 // SourceCounts returns how many plays came from each source (plex-webhook,
 // netflix-import, disneyplus, trakt-pull...).
 func (s *Store) SourceCounts(ctx context.Context) ([]NameCount, error) {
-	gen := s.gen.Load()
-	sourceCountCache.mu.Lock()
-	if sourceCountCache.of == s && sourceCountCache.gen == gen {
-		out := sourceCountCache.rows
-		sourceCountCache.mu.Unlock()
-		return out, nil
-	}
-	sourceCountCache.mu.Unlock()
-	out, err := s.nameCounts(ctx, `SELECT source, COUNT(*) c FROM plays GROUP BY source ORDER BY c DESC`)
-	if err != nil {
-		return nil, err
-	}
-	sourceCountCache.mu.Lock()
-	sourceCountCache.of, sourceCountCache.gen, sourceCountCache.rows = s, gen, out
-	sourceCountCache.mu.Unlock()
-	return out, nil
-}
-
-// sourceCountCache keeps the plays-per-source totals until a play is added
-// or removed. Callers must not change the rows.
-var sourceCountCache struct {
-	mu   sync.Mutex
-	of   *Store
-	gen  int64
-	rows []NameCount
+	return s.sourcesC.get(ctx, s, func(ctx context.Context) ([]NameCount, error) {
+		return s.nameCounts(ctx, `SELECT source, COUNT(*) c FROM plays GROUP BY source ORDER BY c DESC`)
+	})
 }

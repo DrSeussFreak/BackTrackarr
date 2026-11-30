@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,4 +27,22 @@ func (t *steps) mark(name string) {
 
 func (t *steps) header(w http.ResponseWriter) {
 	w.Header().Set("Server-Timing", strings.Join(t.parts, ", "))
+}
+
+// Warm works out, once at startup, the answers that take reading a long
+// history: who has plays, where plays came from, and what the main person
+// has watched. Without it the first visitor after a restart waits for them.
+func (s *Server) Warm(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(10 * time.Second): // let startup work and the first requests go first
+	}
+	start := time.Now()
+	users, _ := s.eng.VisibleUsers(ctx)
+	_, _ = s.st.SourceCounts(ctx)
+	if u := s.defaultUser(users); u != "" && ctx.Err() == nil {
+		_, _ = s.st.SeenSetNow(ctx, u)
+	}
+	s.log.Info("slow answers ready", "took", time.Since(start).Round(time.Millisecond).String())
 }

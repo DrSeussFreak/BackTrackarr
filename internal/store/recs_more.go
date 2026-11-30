@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 )
@@ -110,22 +111,28 @@ func (s *Store) LastRecRunAt(ctx context.Context, user string) (int64, error) {
 // It reads every play, so the answer is kept until plays change: the
 // Recommendations page asks on every load.
 func (s *Store) PlaySourceFamilies(ctx context.Context) ([]NameCount, error) {
-	gen := s.gen.Load()
-	s.famMu.Lock()
-	if s.famOK && s.famGen == gen {
-		out := s.fams
-		s.famMu.Unlock()
-		return out, nil
-	}
-	s.famMu.Unlock()
-	out, err := s.nameCounts(ctx, `SELECT substr(source,1,instr(source||'-','-')-1) f, COUNT(*) c FROM plays
-		WHERE source<>'' GROUP BY f ORDER BY c DESC`)
+	// Folded from the plays-per-source totals, which come from an index and
+	// are shared with the Streaming page, instead of a second pass over plays.
+	sources, err := s.SourceCounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.famMu.Lock()
-	s.fams, s.famGen, s.famOK = out, gen, true
-	s.famMu.Unlock()
+	at := map[string]int{}
+	var out []NameCount
+	for _, src := range sources {
+		if src.Name == "" {
+			continue
+		}
+		fam, _, _ := strings.Cut(src.Name, "-")
+		i, ok := at[fam]
+		if !ok {
+			i = len(out)
+			at[fam] = i
+			out = append(out, NameCount{Name: fam})
+		}
+		out[i].Count += src.Count
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].Count > out[b].Count })
 	return out, nil
 }
 

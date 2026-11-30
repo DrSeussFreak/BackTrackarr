@@ -188,6 +188,7 @@ func run() (bool, error) {
 	st.WarmShelfStats()
 
 	ui := web.New(cfg, st, eng, log)
+	go ui.Warm(ctx) // work out the slow answers now, so the first page after a restart doesn't wait for them
 	ui.Throttle = limiter
 	ui.Restart = func() {
 		restart.Store(true)

@@ -244,12 +244,23 @@ func (s *Store) ShelfItems(ctx context.Context, q ShelfQuery) ([]ShelfItem, erro
 	if q.Search != "" {
 		like = "%" + q.Search + "%"
 	}
+	// The page of ids is chosen first, and only the filters in use are part
+	// of the query. With none, the choice is made from the list's own index
+	// without opening a single item; sorting whole rows would read every
+	// book's stored record to show a hundred of them.
+	const order = ` ORDER BY COALESCE(i.last_activity,0) DESC, i.title COLLATE NOCASE, i.id`
+	where, args := `i.media_type IN `+shelfTypes(q.Type), []any{}
+	if like != "" {
+		where += ` AND (i.title LIKE ? OR i.creator LIKE ? OR i.series LIKE ? OR i.platform LIKE ? OR i.isbn LIKE ? OR i.asin LIKE ?)`
+		args = append(args, like, like, like, like, like, like)
+	}
+	if q.Status != "" {
+		where += ` AND i.status=?`
+		args = append(args, q.Status)
+	}
+	args = append(args, q.Limit, q.Offset)
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+shelfCols+` FROM shelf_items i
-		WHERE i.media_type IN `+shelfTypes(q.Type)+`
-		 AND (?1='' OR i.title LIKE ?1 OR i.creator LIKE ?1 OR i.series LIKE ?1 OR i.platform LIKE ?1 OR i.isbn LIKE ?1 OR i.asin LIKE ?1)
-		 AND (?2='' OR i.status=?2)
-		ORDER BY COALESCE(i.last_activity,0) DESC, i.title COLLATE NOCASE, i.id LIMIT ?3 OFFSET ?4`,
-		like, q.Status, q.Limit, q.Offset)
+		WHERE i.id IN (SELECT i.id FROM shelf_items i WHERE `+where+order+` LIMIT ? OFFSET ?)`+order, args...)
 	if err != nil {
 		return nil, err
 	}
