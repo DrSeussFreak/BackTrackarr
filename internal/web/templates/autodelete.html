@@ -5,7 +5,8 @@
 
 <form method="post" action="/autodelete/settings" class="panel step">
   <h2>Master switch and scope</h2>
-  <label class="check"><input type="checkbox" name="master" value="1" {{if .On}}checked{{end}}> <b>Auto-delete is {{if .On}}ON{{else}}off{{end}}</b></label>
+  <p class="{{if .On}}ok{{else}}warn{{end}}"><b>Auto-delete is {{if .On}}ON: watched titles are deleted after their wait{{else}}OFF: nothing is deleted on its own{{end}}.</b></p>
+  <label class="check"><input type="checkbox" name="master" value="1" {{if .On}}checked{{end}}> Turn auto-delete on (tick, then press Save at the bottom of this box)</label>
   <div class="grid2">
     <fieldset>
       <legend>Servers</legend>
@@ -28,11 +29,6 @@
     </fieldset>
   </div>
   <div class="grid2">
-    <fieldset>
-      <legend>Time to change your mind</legend>
-      <label class="small">Wait <input type="number" name="delay_hours" min="0" value="{{.Opts.DelayHours}}" style="width:5em"> hours after a file is ready before deleting it</label>
-      <p class="muted small">While it waits it is listed under "What would be deleted", with a Keep button. <b>0 means no second chance:</b> a file is deleted at the first check after it's ready, a couple of minutes after the watch.</p>
-    </fieldset>
     <fieldset>
       <legend>Choose titles with a tag</legend>
       <label class="small">Tag in Sonarr or Radarr <input name="tag" value="{{.Opts.Tag}}" size="14" placeholder="autodelete"></label>
@@ -58,7 +54,7 @@
   <table>
     <thead><tr><th><input type="checkbox" id="now-all" checked aria-label="Tick or untick every file" onchange="document.querySelectorAll('.now-tick').forEach(b => b.checked = this.checked)"></th><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
     <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
-      <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}{{$.Opts.DelayHours}} h after the next check{{else}}never: the switch is off{{end}}</td>
+      <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}at the next check, within 10 minutes{{else}}not while auto-delete is off (top of the page). Delete now works anyway{{end}}</td>
       <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="8" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
   </table>
   {{if .Ready}}
@@ -81,7 +77,7 @@
 
 <section class="panel step" id="catalog">
   <h2>Your shows and movies</h2>
-  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. <b>A wait of 0 hours deletes as soon as it has been watched</b>{{if .Opts.DelayHours}}, after the {{.Opts.DelayHours}} hours set under "Time to change your mind" above{{end}}.</p>
+  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. The wait is the hours after the last watch before the files go: <b>0 deletes as soon as it has been watched</b>, 3 deletes 3 hours after. While it waits, a file can be kept with Keep under "What would be deleted now".</p>
   <form method="get" action="/autodelete#catalog" class="filters" id="catalog-filters">
     <span class="suggest">
       <input type="search" name="q" id="catalog-q" value="{{.Filter.Search}}" placeholder="Type a show or movie name" aria-label="Find a show or movie" autocomplete="off">

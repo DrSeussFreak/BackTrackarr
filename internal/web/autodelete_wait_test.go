@@ -25,7 +25,7 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 	st.SaveDeleteRule(ctx, "radarr", 8, []string{"sam"}, true, 5) // its own wait, which must not change
 
 	page := c.get("/autodelete").Body.String()
-	for _, want := range []string{`name="default_grace" min="0" value="24"`, `name="grace|sonarr|5" min="0" value="24"`, `name="was|sonarr|5" value="false||24"`, "A wait of 0 hours deletes as soon as it has been watched", "> hours</td>"} {
+	for _, want := range []string{`name="default_grace" min="0" value="24"`, `name="grace|sonarr|5" min="0" value="24"`, `name="was|sonarr|5" value="false||24"`, "0 deletes as soon as it has been watched</b>, 3 deletes 3 hours after", "> hours</td>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}
@@ -40,7 +40,7 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 		t.Fatalf("save: %d", w.Code)
 	}
 	page = c.get("/autodelete").Body.String()
-	for _, want := range []string{"Saved 1 title.", "1 with a wait of 0 goes as soon as it has been watched, then 24 hours on the waiting list",
+	for _, want := range []string{"Saved 1 title.", "1 with a wait of 0 goes as soon as it has been watched.",
 		`name="default_grace" min="0" value="0"`, `name="grace|sonarr|5" min="0" value="0"`,
 		`name="grace|radarr|7" min="0" value="0"`, `name="was|radarr|7" value="false||0"`, // no rule yet: shows the new usual wait
 		`name="grace|radarr|8" min="0" value="5"`} {
@@ -58,9 +58,9 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 	}
 
 	// Saving the settings form keeps the remembered wait.
-	c.form("/autodelete/settings", url.Values{"server_mode": {"all"}, "library_mode": {"all"}, "delay_hours": {"0"}, "tag": {"autodelete"}})
+	c.form("/autodelete/settings", url.Values{"server_mode": {"all"}, "library_mode": {"all"}, "tag": {"autodelete"}})
 	page = c.get("/autodelete").Body.String()
-	if !strings.Contains(page, `name="default_grace" min="0" value="0"`) || !strings.Contains(page, `name="delay_hours" min="0" value="0"`) {
-		t.Error("the settings form should keep the wait for new titles, and accept 0 hours")
+	if !strings.Contains(page, `name="default_grace" min="0" value="0"`) {
+		t.Error("the settings form should keep the wait for new titles")
 	}
 }

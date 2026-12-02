@@ -438,6 +438,13 @@ func (s *Store) PlexLibraryNames(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// AddDeleteWait lengthens every title's own wait by some hours (see
+// core.FoldSharedWait).
+func (s *Store) AddDeleteWait(ctx context.Context, hours int) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE autodelete_rules SET grace_hours = grace_hours + ?`, hours)
+	return err
+}
+
 // DeleteLogRow records one deletion attempt.
 type DeleteLogRow struct {
 	At                                   int64

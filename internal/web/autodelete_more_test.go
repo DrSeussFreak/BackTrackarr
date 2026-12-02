@@ -11,17 +11,20 @@ func TestAutoDeletePageControls(t *testing.T) {
 	h, st := newTestServer(t, "")
 	c := newClient(t, h, "10.0.0.5")
 	body := c.get("/autodelete?preview=1").Body.String()
-	for _, want := range []string{`name="delay_hours" min="0" value="24"`, `name="tag" value="autodelete"`, "Plex DVR recordings", "Nothing is ready to delete"} {
+	for _, want := range []string{"Auto-delete is OFF: nothing is deleted on its own", `name="tag" value="autodelete"`, "Plex DVR recordings", "Nothing is ready to delete"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("auto-delete page should contain %q", want)
 		}
 	}
-	// Saving keeps the wait and the tag, and never turns the switch on by itself.
-	if w := c.form("/autodelete/settings", url.Values{"delay_hours": {"6"}, "tag": {"cleanup"}, "tag_users": {"sam"}}); w.Code != 303 {
+	if strings.Contains(body, `name="delay_hours"`) || strings.Contains(body, "Time to change your mind") {
+		t.Error("there is no shared wait any more: each title's own wait is the whole wait")
+	}
+	// Saving keeps the tag, and never turns the switch on by itself.
+	if w := c.form("/autodelete/settings", url.Values{"tag": {"cleanup"}, "tag_users": {"sam"}}); w.Code != 303 {
 		t.Fatalf("settings: %d", w.Code)
 	}
 	body = c.get("/autodelete").Body.String()
-	if !strings.Contains(body, `value="6"`) || !strings.Contains(body, `name="tag" value="cleanup"`) || !strings.Contains(body, "Auto-delete is off") {
+	if !strings.Contains(body, `name="tag" value="cleanup"`) || !strings.Contains(body, "Auto-delete is OFF") {
 		t.Errorf("saved settings should show:\n%s", body)
 	}
 	// Keep, then allow again.

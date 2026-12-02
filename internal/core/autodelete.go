@@ -41,7 +41,7 @@ const (
 
 	deleteOptionsKey  = "autodelete|options"
 	defaultDeleteTag  = "autodelete"
-	defaultDelayHours = 24
+	defaultDelayHours = 0 // the old shared wait; each title's own wait replaced it
 	defaultWaitHours  = 24
 )
 
@@ -51,7 +51,7 @@ var deleteSoonAfter = 90 * time.Second
 
 // DeleteOptions are the settings shared by every rule.
 type DeleteOptions struct {
-	DelayHours int      `json:"delay_hours"` // how long a ready file waits, so it can be kept
+	DelayHours int      `json:"delay_hours"` // the old shared wait, folded into each title's own (foldSharedWait)
 	Tag        string   `json:"tag"`         // the Sonarr/Radarr tag that opts a title in
 	TagUsers   []string `json:"tag_users"`   // who must watch a tagged title
 	// WaitHours is the wait a title starts with when it is first ticked, and
@@ -763,9 +763,44 @@ func (e *Engine) autoDeleteSoon(ev model.Event) {
 	})
 }
 
-// RunAutoDelete checks hourly. It does nothing while the master switch is off.
+// FoldSharedWait moves the old shared wait ("Time to change your mind") into
+// each title's own wait, once, so a title's number of hours is the whole
+// wait: a title at 0 with a shared 1 hour becomes 1 hour. The DVR wait and
+// the wait for newly ticked titles get the same. Safe to call repeatedly.
+func (e *Engine) FoldSharedWait(ctx context.Context) error {
+	o := e.AutoDeleteOptions(ctx)
+	if o.DelayHours <= 0 {
+		return nil
+	}
+	add := o.DelayHours
+	if err := e.st.AddDeleteWait(ctx, add); err != nil {
+		return err
+	}
+	n := o.NewWaitHours() + add
+	o.WaitHours, o.WaitDays, o.DelayHours = &n, nil, 0
+	if err := e.SetAutoDeleteOptions(ctx, o); err != nil {
+		return err
+	}
+	if d := e.DVRRules(ctx); true {
+		d.GraceHours += add
+		if err := e.SetDVRRules(ctx, d); err != nil {
+			return err
+		}
+	}
+	e.log.Info("auto-delete: the shared wait is now part of each title's wait", "hours_added", add)
+	return nil
+}
+
+// autoDeleteEvery is how often the master switch's check runs. A title's wait
+// counts from the last watch, so a 1-hour wait ends up to this long late.
+const autoDeleteEvery = 10 * time.Minute
+
+// RunAutoDelete checks every few minutes. It does nothing while the master switch is off.
 func (e *Engine) RunAutoDelete(ctx context.Context) {
-	t := time.NewTimer(10 * time.Minute)
+	if err := e.FoldSharedWait(ctx); err != nil {
+		e.log.Warn("auto-delete: couldn't fold the shared wait into each title", "err", err)
+	}
+	t := time.NewTimer(2 * time.Minute)
 	defer t.Stop()
 	for {
 		select {
@@ -776,6 +811,6 @@ func (e *Engine) RunAutoDelete(ctx context.Context) {
 		if e.AutoDeleteOn(ctx) {
 			e.Jobs.Start(ctx, "auto-delete", e.RunAutoDeleteOnce)
 		}
-		t.Reset(time.Hour)
+		t.Reset(autoDeleteEvery)
 	}
 }

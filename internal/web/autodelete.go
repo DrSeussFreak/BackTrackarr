@@ -140,6 +140,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	f := catalogFilter(q)
+	_ = s.eng.FoldSharedWait(ctx)
 	tm := newSteps()
 	titles, err := s.st.CatalogTitles(ctx, f)
 	if err != nil {
@@ -373,21 +374,13 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 			msg += " " + strconv.Itoa(on) + " will be deleted after " + plural(on, "its", "their") + " people watch, while the master switch is on."
 		}
 		if asap > 0 {
-			msg += " " + strconv.Itoa(asap) + " with a wait of 0 " + plural(asap, "goes", "go") + " as soon as " + plural(asap, "it has", "they have") + " been watched" + s.delayNote(opts) + "."
+			msg += " " + strconv.Itoa(asap) + " with a wait of 0 " + plural(asap, "goes", "go") + " as soon as " + plural(asap, "it has", "they have") + " been watched."
 		}
 	}
 	if failed > 0 {
 		msg += " " + strconv.Itoa(failed) + " couldn't be saved because " + plural(failed, "it is", "they are") + " no longer in Sonarr or Radarr."
 	}
 	s.flash(w, r, to, msg)
-}
-
-// delayNote says what the shared wait adds on top of a title's own wait.
-func (s *Server) delayNote(o core.DeleteOptions) string {
-	if o.DelayHours == 0 {
-		return ""
-	}
-	return ", then " + strconv.Itoa(o.DelayHours) + plural(o.DelayHours, " hour", " hours") + " on the waiting list (set under Time to change your mind)"
 }
 
 func plural(n int, one, many string) string {
@@ -444,11 +437,7 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	delay, err := strconv.Atoi(r.FormValue("delay_hours"))
-	if err != nil || delay < 0 {
-		delay = 24
-	}
-	opts := core.DeleteOptions{DelayHours: delay, Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"],
+	opts := core.DeleteOptions{Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"],
 		WaitHours: s.eng.AutoDeleteOptions(r.Context()).WaitHours, WaitDays: s.eng.AutoDeleteOptions(r.Context()).WaitDays}
 	if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
 		s.fail(w, err)
@@ -461,7 +450,10 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("auto-delete settings changed", "on", on)
 	if on {
-		s.flash(w, r, "/autodelete", "Auto-delete is ON for titles with a rule.")
+		// Check now rather than at the next round: anything already past its
+		// wait goes within a minute or two.
+		s.eng.Jobs.Start(s.eng.Context(), "auto-delete", s.eng.RunAutoDeleteOnce)
+		s.flash(w, r, "/autodelete", "Auto-delete is ON. Anything already past its wait is deleted in a minute or two; from now on each title goes its number of hours after it's watched.")
 		return
 	}
 	s.flash(w, r, "/autodelete", "Auto-delete is off. Nothing will be deleted.")
