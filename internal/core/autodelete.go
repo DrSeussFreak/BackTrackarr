@@ -537,6 +537,7 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 	now := time.Now()
 	delay := time.Duration(e.AutoDeleteOptions(ctx).DelayHours) * time.Hour
 	deleted, scheduled, waiting := 0, 0, 0
+	var nextDue int64 // when the soonest waiting file's turn comes
 	var failed []string
 	ready := map[string]bool{}
 	for _, c := range prev.Ready {
@@ -551,6 +552,9 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 		}
 		if now.Unix() < p.DueAt {
 			waiting++
+			if nextDue == 0 || p.DueAt < nextDue {
+				nextDue = p.DueAt
+			}
 			continue
 		}
 		if deleted >= deleteMaxPerRun {
@@ -580,6 +584,9 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 			_ = e.st.DropPendingDelete(ctx, key)
 		}
 	}
+	// Come back when the next wait ends, not at the next hourly check: a wait
+	// of one hour should mean one hour, not up to two.
+	e.autoDeleteWhenDue(nextDue)
 	msg := fmt.Sprintf("deleted %d", deleted)
 	if scheduled > 0 {
 		msg += fmt.Sprintf(", %d newly scheduled", scheduled)
@@ -635,11 +642,37 @@ func (e *Engine) AllowFile(ctx context.Context, key string) error {
 	return e.st.DropPendingDelete(ctx, key)
 }
 
-// deleteSoon holds the one pending check that follows a watch.
+// deleteSoon holds the one pending check that follows a watch, and the one
+// set for when the next waiting file is due.
 type deleteSoon struct {
-	mu sync.Mutex
-	t  *time.Timer
+	mu  sync.Mutex
+	t   *time.Timer
+	due *time.Timer
 }
+
+// autoDeleteWhenDue runs a check a few seconds after a waiting file's turn
+// comes. Zero means nothing is waiting.
+func (e *Engine) autoDeleteWhenDue(dueAt int64) {
+	e.soon.mu.Lock()
+	defer e.soon.mu.Unlock()
+	if e.soon.due != nil {
+		e.soon.due.Stop()
+		e.soon.due = nil
+	}
+	if dueAt == 0 {
+		return
+	}
+	wait := max(time.Until(time.Unix(dueAt, 0))+deleteDueSlack, deleteDueSlack)
+	e.soon.due = time.AfterFunc(wait, func() {
+		if e.ctx.Err() != nil || !e.AutoDeleteOn(e.ctx) {
+			return
+		}
+		e.Jobs.Start(e.ctx, "auto-delete", e.RunAutoDeleteOnce)
+	})
+}
+
+// deleteDueSlack keeps the due check clear of the second the wait ends.
+var deleteDueSlack = 5 * time.Second
 
 // autoDeleteSoon runs a check shortly after something was watched, and again
 // when its playback stops, so a wait of 0 means minutes, not "at the next
