@@ -69,12 +69,19 @@ func TestAutoDeleteChecksRightAfterAWatch(t *testing.T) {
 	})
 }
 
-func TestNewWaitDaysDefaults(t *testing.T) {
-	if (DeleteOptions{}).NewWaitDays() != 1 {
+func TestNewWaitHoursDefaults(t *testing.T) {
+	if (DeleteOptions{}).NewWaitHours() != 24 {
 		t.Fatal("the wait starts at one day")
 	}
-	zero := 0
-	if (DeleteOptions{WaitDays: &zero}).NewWaitDays() != 0 {
+	zero, two := 0, 2
+	if (DeleteOptions{WaitHours: &zero}).NewWaitHours() != 0 {
 		t.Fatal("0 must stay 0: it means as soon as it's watched")
+	}
+	// Saved before waits were in hours.
+	if (DeleteOptions{WaitDays: &two}).NewWaitHours() != 48 || (DeleteOptions{WaitDays: &zero}).NewWaitHours() != 0 {
+		t.Fatal("a wait saved in days is the same length in hours")
+	}
+	if (DeleteOptions{WaitDays: &two, WaitHours: &zero}).NewWaitHours() != 0 {
+		t.Fatal("hours win once saved")
 	}
 }

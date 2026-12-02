@@ -29,24 +29,32 @@ const dvrRulesKey = "autodelete|dvr"
 
 // DVRRules is which recordings may be deleted.
 type DVRRules struct {
-	Libraries []string `json:"libraries"`  // Plex libraries that hold recordings
-	Users     []string `json:"users"`      // everyone who must watch first
-	Whole     bool     `json:"whole"`      // every show in those libraries
-	Shows     []string `json:"shows"`      // else these, by Plex library key
-	GraceDays int      `json:"grace_days"` // days after the last watch
+	Libraries  []string `json:"libraries"`   // Plex libraries that hold recordings
+	Users      []string `json:"users"`       // everyone who must watch first
+	Whole      bool     `json:"whole"`       // every show in those libraries
+	Shows      []string `json:"shows"`       // else these, by Plex library key
+	GraceHours int      `json:"grace_hours"` // hours after the last watch
 }
 
 func (e *Engine) DVRRules(ctx context.Context) DVRRules {
-	r := DVRRules{GraceDays: 1}
+	r := DVRRules{GraceHours: 24}
 	if v, _ := e.st.GetKV(ctx, dvrRulesKey); v != "" {
 		_ = json.Unmarshal([]byte(v), &r)
+		// Saved before waits were in hours: the same length, in hours.
+		var old struct {
+			Days  *int `json:"grace_days"`
+			Hours *int `json:"grace_hours"`
+		}
+		if json.Unmarshal([]byte(v), &old) == nil && old.Hours == nil && old.Days != nil {
+			r.GraceHours = *old.Days * 24
+		}
 	}
 	return r
 }
 
 func (e *Engine) SetDVRRules(ctx context.Context, r DVRRules) error {
-	if r.GraceDays < 0 {
-		r.GraceDays = 0
+	if r.GraceHours < 0 {
+		r.GraceHours = 0
 	}
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -93,7 +101,7 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 	if err != nil {
 		return nil, nil, []string{"The Plex archive couldn't be read, so DVR recordings were skipped"}
 	}
-	cutoff := time.Now().Add(-time.Duration(rules.GraceDays) * 24 * time.Hour).Unix()
+	cutoff := time.Now().Add(-time.Duration(rules.GraceHours) * time.Hour).Unix()
 	var out []DeleteCandidate
 	var skipped []DeleteSkip
 	var problems []string

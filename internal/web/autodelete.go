@@ -21,6 +21,7 @@ func (s *Server) routesAutoDelete(admin *http.ServeMux) {
 	admin.HandleFunc("GET /autodelete/suggest", s.autoDeleteSuggest)
 	admin.HandleFunc("POST /autodelete/settings", s.autoDeleteSettings)
 	admin.HandleFunc("POST /autodelete/run", s.autoDeleteRun)
+	admin.HandleFunc("POST /autodelete/now", s.autoDeleteNow)
 	admin.HandleFunc("POST /autodelete/keep", s.autoDeleteKeep)
 	admin.HandleFunc("POST /autodelete/dvr", s.autoDeleteDVR)
 	admin.HandleFunc("GET /api/now-playing", s.apiNowPlaying)
@@ -106,7 +107,7 @@ func picks(all, chosen []string) []pickRow {
 type deleteTitleRow struct {
 	Instance, Kind, Title string
 	ArrID                 int64
-	Year, GraceDays       int
+	Year, GraceHours      int
 	Enabled               bool
 	People                string // comma-separated, as the form carries it
 	Was                   string // the rule as loaded, to save only what changed
@@ -154,10 +155,10 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	rows := make([]deleteTitleRow, 0, len(titles))
 	for _, t := range titles {
 		if !t.Enabled && len(t.Users) == 0 {
-			t.GraceDays = opts.NewWaitDays() // no rule yet: it would start with the usual wait
+			t.GraceHours = opts.NewWaitHours() // no rule yet: it would start with the usual wait
 		}
-		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceDays: t.GraceDays,
-			Enabled: t.Enabled, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.Users, t.GraceDays)})
+		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceHours: t.GraceHours,
+			Enabled: t.Enabled, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.Users, t.GraceHours)})
 	}
 	prev := &core.DeletePreview{}
 	if q.Get("preview") == "1" {
@@ -218,7 +219,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
 		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),
-		"NewWait": opts.NewWaitDays(), "State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
+		"NewWait": opts.NewWaitHours(), "State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
 		"SortName": catalogURL(f, nameSort, 0), "SortSource": catalogURL(f, "source", 0), "SortTicked": catalogURL(f, "ticked", 0), "SortWait": catalogURL(f, "wait", 0),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }
@@ -325,10 +326,10 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 	}
 	// The wait newly ticked titles start with is remembered for next time.
 	opts := s.eng.AutoDeleteOptions(r.Context())
-	newWait := opts.NewWaitDays()
+	newWait := opts.NewWaitHours()
 	if n, err := strconv.Atoi(r.PostForm.Get("default_grace")); err == nil && n >= 0 && n != newWait {
 		newWait = n
-		opts.WaitDays = &n
+		opts.WaitHours, opts.WaitDays = &n, nil
 		if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
 			s.fail(w, err)
 			return
@@ -404,7 +405,7 @@ func (s *Server) autoDeleteRule(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.FormValue("arr_id"), 10, 64)
 	grace, err := strconv.Atoi(r.FormValue("grace"))
 	if err != nil || grace < 0 {
-		grace = 1
+		grace = 24
 	}
 	users := r.PostForm["users"]
 	enabled := r.FormValue("enabled") == "1"
@@ -448,7 +449,7 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 		delay = 24
 	}
 	opts := core.DeleteOptions{DelayHours: delay, Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"],
-		WaitDays: s.eng.AutoDeleteOptions(r.Context()).WaitDays}
+		WaitHours: s.eng.AutoDeleteOptions(r.Context()).WaitHours, WaitDays: s.eng.AutoDeleteOptions(r.Context()).WaitDays}
 	if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
 		s.fail(w, err)
 		return
@@ -469,6 +470,29 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) autoDeleteRun(w http.ResponseWriter, r *http.Request) {
 	s.eng.Jobs.Start(s.eng.Context(), "auto-delete", s.eng.RunAutoDeleteOnce)
 	back(w, r, "/autodelete")
+}
+
+// autoDeleteNow deletes the files ticked on the preview at once, skipping
+// the wait. Each is checked again before it is touched.
+func (s *Server) autoDeleteNow(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/autodelete?preview=1", "Could not read the form.")
+		return
+	}
+	keys := r.PostForm["key"]
+	if len(keys) == 0 {
+		s.flash(w, r, "/autodelete?preview=1", "Nothing was ticked, so nothing was deleted.")
+		return
+	}
+	s.log.Info("delete now requested", "files", len(keys))
+	if !s.eng.Jobs.Start(s.eng.Context(), "delete now", func(ctx context.Context, report func(string)) error {
+		return s.eng.DeleteNow(ctx, keys, report)
+	}) {
+		s.flash(w, r, "/autodelete?preview=1", "A delete is already running. Wait for it to finish, then try again.")
+		return
+	}
+	s.flash(w, r, "/autodelete", "Deleting "+strconv.Itoa(len(keys))+plural(len(keys), " file", " files")+" now. Progress is under Jobs below, and each one is listed in Deletion history.")
 }
 
 // autoDeleteKeep takes one file off the schedule for good, or allows it again.
@@ -498,10 +522,10 @@ func (s *Server) autoDeleteDVR(w http.ResponseWriter, r *http.Request) {
 	}
 	grace, err := strconv.Atoi(r.FormValue("grace"))
 	if err != nil || grace < 0 {
-		grace = 1
+		grace = 24
 	}
 	rules := core.DVRRules{Libraries: r.PostForm["libraries"], Users: r.PostForm["users"], Whole: r.FormValue("whole") == "1",
-		Shows: r.PostForm["shows"], GraceDays: grace}
+		Shows: r.PostForm["shows"], GraceHours: grace}
 	if err := s.eng.SetDVRRules(r.Context(), rules); err != nil {
 		s.fail(w, err)
 		return

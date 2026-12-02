@@ -42,7 +42,7 @@ const (
 	deleteOptionsKey  = "autodelete|options"
 	defaultDeleteTag  = "autodelete"
 	defaultDelayHours = 24
-	defaultWaitDays   = 1
+	defaultWaitHours  = 24
 )
 
 // After a watch, the check waits this long so Plex has marked it watched too
@@ -54,17 +54,22 @@ type DeleteOptions struct {
 	DelayHours int      `json:"delay_hours"` // how long a ready file waits, so it can be kept
 	Tag        string   `json:"tag"`         // the Sonarr/Radarr tag that opts a title in
 	TagUsers   []string `json:"tag_users"`   // who must watch a tagged title
-	// WaitDays is the wait a title starts with when it is first ticked, and
+	// WaitHours is the wait a title starts with when it is first ticked, and
 	// the wait for tagged titles. 0 deletes as soon as it has been watched.
+	WaitHours *int `json:"wait_hours,omitempty"`
+	// WaitDays is how that was saved before waits were in hours.
 	WaitDays *int `json:"wait_days,omitempty"`
 }
 
-// NewWaitDays is the wait, in days, for titles that don't have their own yet.
-func (o DeleteOptions) NewWaitDays() int {
-	if o.WaitDays == nil || *o.WaitDays < 0 {
-		return defaultWaitDays
+// NewWaitHours is the wait, in hours, for titles that don't have their own yet.
+func (o DeleteOptions) NewWaitHours() int {
+	switch {
+	case o.WaitHours != nil && *o.WaitHours >= 0:
+		return *o.WaitHours
+	case o.WaitDays != nil && *o.WaitDays >= 0:
+		return *o.WaitDays * 24
 	}
-	return *o.WaitDays
+	return defaultWaitHours
 }
 
 // AutoDeleteOptions returns the saved options, with defaults filled in.
@@ -238,7 +243,7 @@ func (e *Engine) tagRules(ctx context.Context, a arrClient, opts DeleteOptions) 
 		}
 		if len(r.Users) == 0 {
 			r.Users = who
-			r.GraceDays = opts.NewWaitDays() // no rule of its own, so no wait of its own
+			r.GraceHours = opts.NewWaitHours() // no rule of its own, so no wait of its own
 		}
 		r.Enabled = true
 		out = append(out, r)
@@ -297,7 +302,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		} else if busy {
 			continue
 		}
-		cutoff := time.Now().Add(-time.Duration(r.GraceDays) * 24 * time.Hour).Unix()
+		cutoff := time.Now().Add(-time.Duration(r.GraceHours) * time.Hour).Unix()
 		var found []DeleteCandidate
 		if r.Kind == "series" {
 			found, err = e.seriesCandidates(ctx, a, r, cutoff)
@@ -599,6 +604,65 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 	}
 	if n := len(prev.Problems); n > 0 {
 		msg += fmt.Sprintf(", %d titles couldn't be checked", n)
+	}
+	report(msg)
+	if len(failed) > 0 {
+		return errors.New("couldn't delete: " + strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+// deleteNowMax caps one Delete now, so a mistake has a ceiling.
+const deleteNowMax = 200
+
+// DeleteNow deletes the chosen files at once, without the wait. It is what
+// the Delete now button does after its preview. Only files that pass every
+// check right now are touched: each is looked up again here, so a file that
+// has stopped being ready since the preview (someone started watching, a
+// rule changed, it was kept) is left alone. It works while the master switch
+// is off, because the person is choosing these files by hand.
+func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(string)) error {
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+	}
+	prev, err := e.PreviewDeletes(ctx)
+	if err != nil {
+		return err
+	}
+	deleted, over := 0, 0
+	var failed []string
+	for _, c := range prev.Ready {
+		if !want[c.Key] {
+			continue
+		}
+		delete(want, c.Key)
+		if ctx.Err() != nil {
+			break
+		}
+		if deleted+len(failed) >= deleteNowMax {
+			over++
+			continue
+		}
+		report(fmt.Sprintf("deleting %s %s", c.Title, c.Item))
+		status := "deleted now"
+		if err := e.deleteOne(ctx, c); err != nil {
+			status = "failed"
+			failed = append(failed, c.Title+" "+c.Item)
+			e.log.Warn("delete now", "title", c.Title, "item", c.Item, "err", err)
+		} else {
+			deleted++
+			_ = e.st.DropPendingDelete(ctx, c.Key)
+			e.log.Info("delete now removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
+		}
+		_ = e.st.LogDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
+	}
+	msg := fmt.Sprintf("deleted %d", deleted)
+	if n := len(want); n > 0 {
+		msg += fmt.Sprintf(", %d no longer ready so left alone", n)
+	}
+	if over > 0 {
+		msg += fmt.Sprintf(", %d left for another go (at most %d at a time)", over, deleteNowMax)
 	}
 	report(msg)
 	if len(failed) > 0 {

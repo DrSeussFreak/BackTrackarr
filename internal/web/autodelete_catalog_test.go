@@ -45,9 +45,9 @@ func TestAutoDeleteCatalogHasARulePerTitle(t *testing.T) {
 
 	// One save, three titles, each with its own rule.
 	form := url.Values{"row": {"sonarr|5", "sonarr|6", "radarr|7"}, "return": {"?kind=series"}, "default_people": {"sam"},
-		"was|sonarr|5": {"false||1"}, "on|sonarr|5": {"1"}, "people|sonarr|5": {"Alex, Sam"}, "grace|sonarr|5": {"3"},
-		"was|sonarr|6": {"false||1"}, "on|sonarr|6": {"1"}, "people|sonarr|6": {""}, "grace|sonarr|6": {"0"}, // ticked, nobody chosen
-		"was|radarr|7": {"false||1"}, "people|radarr|7": {""}, "grace|radarr|7": {"1"}} // untouched
+		"was|sonarr|5": {"false||24"}, "on|sonarr|5": {"1"}, "people|sonarr|5": {"Alex, Sam"}, "grace|sonarr|5": {"3"},
+		"was|sonarr|6": {"false||24"}, "on|sonarr|6": {"1"}, "people|sonarr|6": {""}, "grace|sonarr|6": {"0"}, // ticked, nobody chosen
+		"was|radarr|7": {"false||24"}, "people|radarr|7": {""}, "grace|radarr|7": {"24"}} // untouched
 	w := c.form("/autodelete/rules", form)
 	if w.Code != 303 || w.Header().Get("Location") != "/autodelete?kind=series" {
 		t.Fatalf("save: %d %s", w.Code, w.Header().Get("Location"))
@@ -55,7 +55,7 @@ func TestAutoDeleteCatalogHasARulePerTitle(t *testing.T) {
 	rules, _ := st.ActiveDeleteRules(ctx)
 	got := map[string]string{}
 	for _, r := range rules {
-		got[r.Title] = strings.Join(r.Users, "+") + "/" + string(rune('0'+r.GraceDays))
+		got[r.Title] = strings.Join(r.Users, "+") + "/" + string(rune('0'+r.GraceHours))
 	}
 	if len(got) != 2 || got["Andor"] != "Alex+Sam/3" || got["Jeopardy!"] != "sam/0" {
 		t.Fatalf("rules: %v", got)
@@ -82,7 +82,7 @@ func TestAutoDeleteCatalogHasARulePerTitle(t *testing.T) {
 		t.Fatalf("after unticking Andor: %+v", rules)
 	}
 	// A title that left Sonarr is reported, not silently dropped.
-	c.form("/autodelete/rules", url.Values{"row": {"sonarr|999"}, "was|sonarr|999": {"false||1"}, "on|sonarr|999": {"1"}, "people|sonarr|999": {"sam"}, "grace|sonarr|999": {"1"}})
+	c.form("/autodelete/rules", url.Values{"row": {"sonarr|999"}, "was|sonarr|999": {"false||24"}, "on|sonarr|999": {"1"}, "people|sonarr|999": {"sam"}, "grace|sonarr|999": {"1"}})
 	if p := c.get("/autodelete").Body.String(); !strings.Contains(p, "be saved because it is no longer in Sonarr or Radarr") {
 		t.Error("a vanished title should be reported")
 	}

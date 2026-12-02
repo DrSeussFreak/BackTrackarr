@@ -22,7 +22,8 @@ import (
 //	   only, created by schema.sql
 //	7: import_extras (watchlists, lists and more from imports); new table only
 //	8: sessions.player and source (Now Playing), auto-delete tables
-const schemaVersion = 12
+//	13: autodelete_rules.grace_hours: each title's own wait is in hours, not days
+const schemaVersion = 13
 
 func hasTable(db *sql.DB, name string) (bool, error) {
 	var n int
@@ -95,6 +96,21 @@ func migrate(db *sql.DB) error {
 	if ver < 12 {
 		if err := addColumn(db, "ratings", "source", "TEXT"); err != nil {
 			return fmt.Errorf("to version 12: %w", err)
+		}
+	}
+	if ver < 13 {
+		// Waits were whole days. Carry each one over as the same length in hours.
+		had, err := hasColumn(db, "autodelete_rules", "grace_hours")
+		if err != nil {
+			return fmt.Errorf("to version 13: %w", err)
+		}
+		if err := addColumn(db, "autodelete_rules", "grace_hours", "INTEGER NOT NULL DEFAULT 24"); err != nil {
+			return fmt.Errorf("to version 13: %w", err)
+		}
+		if ok, _ := hasTable(db, "autodelete_rules"); ok && !had {
+			if _, err := db.Exec(`UPDATE autodelete_rules SET grace_hours = grace_days * 24`); err != nil {
+				return fmt.Errorf("to version 13: %w", err)
+			}
 		}
 	}
 	return nil

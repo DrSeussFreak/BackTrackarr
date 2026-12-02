@@ -69,22 +69,22 @@ func (s *Store) NowPlaying(ctx context.Context) ([]NowPlayingRow, error) {
 
 // DeleteRule says who must watch a title before its files may be removed.
 type DeleteRule struct {
-	Instance  string
-	ArrID     int64
-	Kind      string // series or movie
-	Title     string
-	Year      int
-	TVDB      int
-	TMDB      int
-	IMDB      string
-	Users     []string
-	Enabled   bool
-	GraceDays int
-	Tagged    bool // chosen by its tag in Sonarr or Radarr, not by a rule here
+	Instance   string
+	ArrID      int64
+	Kind       string // series or movie
+	Title      string
+	Year       int
+	TVDB       int
+	TMDB       int
+	IMDB       string
+	Users      []string
+	Enabled    bool
+	GraceHours int
+	Tagged     bool // chosen by its tag in Sonarr or Radarr, not by a rule here
 }
 
 const deleteRuleCols = `a.instance, a.arr_id, a.kind, COALESCE(a.title,''), COALESCE(a.year,0), COALESCE(a.tvdb,0), COALESCE(a.tmdb,0),
-	COALESCE(a.imdb,''), COALESCE(r.users,'[]'), COALESCE(r.enabled,0), COALESCE(r.grace_days,1)`
+	COALESCE(a.imdb,''), COALESCE(r.users,'[]'), COALESCE(r.enabled,0), COALESCE(r.grace_hours,24)`
 
 func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	defer rows.Close()
@@ -92,7 +92,7 @@ func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	for rows.Next() {
 		var r DeleteRule
 		var users string
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceDays); err != nil {
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceHours); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(users), &r.Users)
@@ -121,7 +121,7 @@ var TitleSorts = map[string]string{
 	"oldest": `COALESCE(NULLIF(a.year,0),9999), a.title COLLATE NOCASE, a.instance`,
 	"ticked": `COALESCE(r.enabled,0) DESC, a.title COLLATE NOCASE, a.instance`,
 	"source": `a.instance, a.title COLLATE NOCASE`,
-	"wait":   `CASE WHEN r.enabled=1 THEN r.grace_days ELSE -1 END DESC, a.title COLLATE NOCASE, a.instance`,
+	"wait":   `CASE WHEN r.enabled=1 THEN r.grace_hours ELSE -1 END DESC, a.title COLLATE NOCASE, a.instance`,
 }
 
 const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1 ESCAPE '\') AND (?2=0 OR r.enabled=1)
@@ -231,7 +231,7 @@ func (s *Store) ActiveDeleteRules(ctx context.Context) ([]DeleteRule, error) {
 }
 
 // SaveDeleteRule stores who must watch a title. It must exist in the archive.
-func (s *Store) SaveDeleteRule(ctx context.Context, instance string, arrID int64, users []string, enabled bool, graceDays int) error {
+func (s *Store) SaveDeleteRule(ctx context.Context, instance string, arrID int64, users []string, enabled bool, graceHours int) error {
 	var n int
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM arr_items WHERE instance=? AND arr_id=? AND deleted_at IS NULL`, instance, arrID).Scan(&n); err != nil {
 		return err
@@ -246,10 +246,10 @@ func (s *Store) SaveDeleteRule(ctx context.Context, instance string, arrID int64
 		enabled = false
 	}
 	b, _ := json.Marshal(users)
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_rules(instance,arr_id,users,enabled,grace_days,updated_at) VALUES(?,?,?,?,?,?)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_rules(instance,arr_id,users,enabled,grace_hours,updated_at) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(instance,arr_id) DO UPDATE SET users=excluded.users, enabled=excluded.enabled,
-		grace_days=excluded.grace_days, updated_at=excluded.updated_at`,
-		instance, arrID, string(b), enabled, max(graceDays, 0), time.Now().Unix())
+		grace_hours=excluded.grace_hours, updated_at=excluded.updated_at`,
+		instance, arrID, string(b), enabled, max(graceHours, 0), time.Now().Unix())
 	return err
 }
 
@@ -565,7 +565,7 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 		var r DeleteRule
 		var users string
 		var data []byte
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceDays, &data); err != nil {
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceHours, &data); err != nil {
 			return nil, err
 		}
 		raw, err := unpack(data)

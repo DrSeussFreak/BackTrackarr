@@ -380,7 +380,8 @@ CREATE TABLE IF NOT EXISTS autodelete_rules (
   arr_id     INTEGER NOT NULL,
   users      TEXT    NOT NULL DEFAULT '[]',
   enabled    INTEGER NOT NULL DEFAULT 0,
-  grace_days INTEGER NOT NULL DEFAULT 1,
+  grace_days INTEGER NOT NULL DEFAULT 1,  -- before version 13; no longer read
+  grace_hours INTEGER NOT NULL DEFAULT 24, -- this title's own wait after the last watch
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (instance, arr_id)
 ) WITHOUT ROWID;
