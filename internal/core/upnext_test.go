@@ -74,6 +74,10 @@ func TestContinueWatching(t *testing.T) {
 	watch("sam", "Finished", 1, 1, 5*time.Hour)      // caught up
 	watch("sam", "Ghost Show", 1, 1, time.Hour)      // not in Plex
 	watch("alex", "Old Show", 1, 1, 3*time.Hour)
+	// Deleted after watching: episodes 1 and 2 are gone from Plex, 3 has just arrived.
+	plexEp("Tidy Show", 1, 3)
+	watch("jo", "Tidy Show", 1, 1, 30*time.Hour)
+	watch("jo", "Tidy Show", 1, 2, 4*time.Hour)
 
 	// Radarr: the Heat trilogy (1 watched, 2 here, 3 not downloaded), a pair nobody started, and a loner.
 	movie := func(id int64, title string, year, tmdb int, hasFile bool, series int, name string) {
@@ -110,6 +114,9 @@ func TestContinueWatching(t *testing.T) {
 	// Someone else's list is their own.
 	if a, _ := e.UpNext(ctx, "alex"); len(a.Episodes) != 1 || a.Episodes[0].Show != "Old Show" || a.Episodes[0].Episode != 2 || len(a.Movies) != 0 {
 		t.Fatalf("alex: %+v %+v", a.Episodes, a.Movies)
+	}
+	if j, _ := e.UpNext(ctx, "jo"); len(j.Episodes) != 1 || j.Episodes[0].Show != "Tidy Show" || j.Episodes[0].Episode != 3 {
+		t.Fatalf("watched episodes deleted from Plex: %+v", j.Episodes)
 	}
 	// Coming soon arrives behind the page.
 	deadline := time.Now().Add(5 * time.Second)

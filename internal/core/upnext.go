@@ -185,18 +185,22 @@ func (e *Engine) nextEpisodes(ctx context.Context, user string) ([]NextEpisode, 
 		if err != nil {
 			return nil, err
 		}
-		last := -1 // the furthest episode watched, by its place in Plex's list
-		for i, ep := range have {
-			if seen[[2]int{ep.Season, ep.Episode}] {
-				last = i
+		// The furthest episode watched, by season and number. It is taken from
+		// the history, not from Plex: someone who deletes what they've watched
+		// has none of those episodes left in Plex to find a place by.
+		far := [2]int{0, 0}
+		for k := range seen {
+			if k[0] > 0 && (k[0] > far[0] || (k[0] == far[0] && k[1] > far[1])) {
+				far = k
 			}
 		}
-		if last < 0 {
-			continue // watched, but none of what was watched is in Plex now: nothing to continue from
+		if far[0] == 0 {
+			continue // only specials, or nothing numbered: nothing to continue from
 		}
 		var next *NextEpisode
-		for _, ep := range have[last+1:] {
-			if seen[[2]int{ep.Season, ep.Episode}] {
+		for _, ep := range have {
+			after := ep.Season > far[0] || (ep.Season == far[0] && ep.Episode > far[1])
+			if !after || seen[[2]int{ep.Season, ep.Episode}] {
 				continue
 			}
 			if next == nil {
