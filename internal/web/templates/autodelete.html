@@ -44,6 +44,41 @@
   <button onclick="const m=this.form.master; return !m.checked || {{if .On}}true{{else}}confirm('Turn on auto-delete? Files for titles with a rule will be permanently removed once all assigned users watch them.'){{end}}">Save</button>
 </form>
 
+<section class="panel step" id="delete-preview">
+  <h2>What would be deleted now</h2>
+  <div class="row">
+    <a class="btn ghost" href="/autodelete?preview=1#ready">Preview (deletes nothing)</a>
+    <a class="btn" href="/autodelete?preview=1#ready">Delete now…</a>
+    <span class="muted small">Delete now shows what's ready first, then asks.</span>
+    {{if .On}}<form method="post" action="/autodelete/run" class="inline" onsubmit="return confirm('Delete everything that is ready now? This can\'t be undone.')"><button>Run now</button></form>{{end}}
+  </div>
+  {{range .Problems}}<p class="bad small">{{.}}</p>{{end}}
+  {{if .Previewed}}
+  <p class="small" id="ready">These files have been watched by everyone they need to be and pass every other check. The wait is the only thing between them and deletion.</p>
+  <table>
+    <thead><tr><th><input type="checkbox" id="now-all" checked aria-label="Tick or untick every file" onchange="document.querySelectorAll('.now-tick').forEach(b => b.checked = this.checked)"></th><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
+    <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
+      <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}{{$.Opts.DelayHours}} h after the next check{{else}}never: the switch is off{{end}}</td>
+      <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="8" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
+  </table>
+  {{if .Ready}}
+  <form method="post" action="/autodelete/now" id="delete-now" class="row" onsubmit="const n = document.querySelectorAll('.now-tick:checked').length; return n > 0 && confirm('Permanently delete ' + n + (n === 1 ? ' file' : ' files') + ' now? This can\'t be undone.')">
+    <button>Delete the ticked files now</button>
+    <span class="muted small">Skips the wait{{if not .On}}, and works while the master switch is off{{end}}. Each file is checked once more before it goes. Untick anything you want to leave, or press Keep to protect it for good.</span>
+  </form>
+  {{end}}
+  {{if .Skipped}}
+  <h3>Held back by a check</h3>
+  <table>{{range .Skipped}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
+  {{end}}
+  {{if .Kept}}
+  <h3>Kept</h3>
+  <table>{{range .Kept}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Source}}</td>
+    <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="allow" value="1"><button class="ghost">Allow deleting again</button></form></td></tr>{{end}}</table>
+  {{end}}
+  {{end}}
+</section>
+
 <section class="panel step" id="catalog">
   <h2>Your shows and movies</h2>
   <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. <b>A wait of 0 hours deletes as soon as it has been watched</b>{{if .Opts.DelayHours}}, after the {{.Opts.DelayHours}} hours set under "Time to change your mind" above{{end}}.</p>
@@ -124,41 +159,6 @@
   </dialog>
   {{else}}<p class="muted">Nothing matches.{{if .Filtered}} <a href="/autodelete#catalog">Clear filters</a>{{end}} {{if not .ServerNames}}Connect Sonarr or Radarr on <a href="/setup">Setup</a>, then run the archive on the Library page.{{end}}</p>{{end}}
   <script src="{{asset "autodelete.js"}}" defer></script>
-</section>
-
-<section class="panel step">
-  <h2>What would be deleted now</h2>
-  <div class="row">
-    <a class="btn ghost" href="/autodelete?preview=1#ready">Preview (deletes nothing)</a>
-    <a class="btn" href="/autodelete?preview=1#ready">Delete now…</a>
-    <span class="muted small">Delete now shows what's ready first, then asks.</span>
-    {{if .On}}<form method="post" action="/autodelete/run" class="inline" onsubmit="return confirm('Delete everything that is ready now? This can\'t be undone.')"><button>Run now</button></form>{{end}}
-  </div>
-  {{range .Problems}}<p class="bad small">{{.}}</p>{{end}}
-  {{if .Previewed}}
-  <p class="small" id="ready">These files have been watched by everyone they need to be and pass every other check. The wait is the only thing between them and deletion.</p>
-  <table>
-    <thead><tr><th><input type="checkbox" id="now-all" checked aria-label="Tick or untick every file" onchange="document.querySelectorAll('.now-tick').forEach(b => b.checked = this.checked)"></th><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
-    <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
-      <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}{{$.Opts.DelayHours}} h after the next check{{else}}never: the switch is off{{end}}</td>
-      <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="8" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
-  </table>
-  {{if .Ready}}
-  <form method="post" action="/autodelete/now" id="delete-now" class="row" onsubmit="const n = document.querySelectorAll('.now-tick:checked').length; return n > 0 && confirm('Permanently delete ' + n + (n === 1 ? ' file' : ' files') + ' now? This can\'t be undone.')">
-    <button>Delete the ticked files now</button>
-    <span class="muted small">Skips the wait{{if not .On}}, and works while the master switch is off{{end}}. Each file is checked once more before it goes. Untick anything you want to leave, or press Keep to protect it for good.</span>
-  </form>
-  {{end}}
-  {{if .Skipped}}
-  <h3>Held back by a check</h3>
-  <table>{{range .Skipped}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
-  {{end}}
-  {{if .Kept}}
-  <h3>Kept</h3>
-  <table>{{range .Kept}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Source}}</td>
-    <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="allow" value="1"><button class="ghost">Allow deleting again</button></form></td></tr>{{end}}</table>
-  {{end}}
-  {{end}}
 </section>
 
 {{template "jobs" .Jobs}}
