@@ -40,6 +40,7 @@ type Engine struct {
 	drive  driveState
 	hooks  arrHooks
 	soon   deleteSoon
+	next   upNextCache
 	health healthState
 }
 

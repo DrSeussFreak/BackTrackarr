@@ -123,6 +123,7 @@ var funcs = template.FuncMap{
 	"findurl":    findURL,
 	"ratedfrom":  ratedFrom,
 	"showurl":    showURL,
+	"day":        dayText,
 	"imdbfind":   func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
 }
 
@@ -190,6 +191,7 @@ func (s *Server) Handler() http.Handler {
 	admin.HandleFunc("POST /import/trakt", s.importTrakt)
 	admin.HandleFunc("POST /backup", s.backup)
 	admin.HandleFunc("GET /api/stats", s.apiStats)
+	admin.HandleFunc("GET /api/upnext", s.apiUpNext)
 	admin.HandleFunc("GET /api/history", s.apiHistory)
 	admin.HandleFunc("GET /api/export", s.apiExport)
 	s.routesExtra(admin)
@@ -281,7 +283,20 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	users, _ := s.eng.VisibleUsers(r.Context())
-	data := M{"Title": "Dashboard", "Nav": "dash", "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
+	// What to watch next is one person's: with "All users" it is the main person's.
+	nextFor := user
+	if nextFor == "" {
+		nextFor = s.defaultUser(users)
+	}
+	tm := newSteps()
+	next, err := s.eng.UpNext(r.Context(), nextFor)
+	if err != nil {
+		s.log.Warn("continue watching", "err", err)
+		next = nil
+	}
+	tm.mark("next")
+	tm.header(w)
+	data := M{"Title": "Dashboard", "Nav": "dash", "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": s.homeLayout(r.Context()),
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
 	// Books and games cover one account each, so they aren't split by Plex user.
@@ -553,6 +568,24 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
+}
+
+// apiUpNext is the Continue watching list as JSON, for widgets and scripts:
+// next episodes, sequels and prequels, and what is coming soon. Without
+// ?user= it answers for the main person.
+func (s *Server) apiUpNext(w http.ResponseWriter, r *http.Request) {
+	user := r.URL.Query().Get("user")
+	if user == "" {
+		users, _ := s.eng.VisibleUsers(r.Context())
+		user = s.defaultUser(users)
+	}
+	next, err := s.eng.UpNext(r.Context(), user)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, next)
 }
 
 func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {

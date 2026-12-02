@@ -19,6 +19,7 @@ type HomeSection struct {
 func homeDefaults() []HomeSection {
 	return []HomeSection{
 		{ID: "now", Title: "Now playing", Wide: true},
+		{ID: "next", Title: "Continue watching", Wide: true},
 		{ID: "stats", Title: "Totals", Wide: true},
 		{ID: "years", Title: "By year"},
 		{ID: "shows", Title: "Top shows"},

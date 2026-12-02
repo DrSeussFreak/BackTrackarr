@@ -30,6 +30,38 @@
     <h2>Now playing</h2>
     <div data-list><p class="muted small">Checking…</p></div>
   </section>
+{{else if eq .ID "next"}}
+  <section class="panel" id="continue-watching">
+    <h2>Continue watching{{if $.NextFor}} <span class="muted small">for {{person $.NextFor}}</span>{{end}}</h2>
+    {{with $.Next}}
+    <div class="upnext">
+      <div>
+        <h3>Next episodes</h3>
+        {{if .Episodes}}<ul class="plain">{{range .Episodes}}
+          <li><a class="title" href="/show?t={{.Show}}&s={{.Season}}&user={{$.NextFor}}">{{.Show}}</a>
+            <span class="mono small">S{{printf "%02d" .Season}}E{{printf "%02d" .Episode}}</span>{{if .More}} <span class="tag">+{{.More}} more</span>{{end}}
+            {{if .Title}}<div class="muted small">{{.Title}}</div>{{end}}</li>{{end}}</ul>
+        {{else}}<p class="muted small">You're caught up on everything you've been watching.</p>{{end}}
+      </div>
+      <div>
+        <h3>Sequels and prequels</h3>
+        {{if .Movies}}<ul class="plain">{{range .Movies}}
+          <li><a class="title" href="{{findurl "movie" .Title}}">{{.Title}}</a>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}} <span class="tag movie">{{.Kind}}</span>
+            <div class="muted small">You watched {{.After}}</div></li>{{end}}</ul>
+        {{else}}<p class="muted small">No unwatched movie in Radarr belongs to a series you've started.</p>{{end}}
+      </div>
+      <div>
+        <h3>Coming soon</h3>
+        {{if .Soon}}<ul class="plain">{{range .Soon}}
+          <li><span class="mono small nowrap">{{day .At}}</span> <b>{{.Title}}</b> <span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.What}}</span>{{if .Here}} <span class="tag">here early</span>{{end}}
+            {{if .Detail}}<div class="muted small">{{.Detail}}</div>{{end}}</li>{{end}}</ul>
+        {{else if .SoonPending}}<p class="muted small">Asking Sonarr and Radarr. Reload in a moment.</p>
+        {{else}}<p class="muted small">Nothing is due in the next two weeks for shows, or three months for movies.</p>{{end}}
+        {{if .SoonProblem}}<p class="warn small">{{.SoonProblem}}</p>{{end}}
+      </div>
+    </div>
+    {{else}}<p class="muted small">Couldn't work this out just now.</p>{{end}}
+  </section>
 {{else if eq .ID "stats"}}
   {{with $.Stats}}
   <section class="cards">

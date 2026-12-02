@@ -43,6 +43,7 @@ func (s *Server) Warm(ctx context.Context) {
 	_, _ = s.st.SourceCounts(ctx)
 	if u := s.defaultUser(users); u != "" && ctx.Err() == nil {
 		_, _ = s.st.SeenSetNow(ctx, u)
+		_, _ = s.eng.UpNext(ctx, u) // the dashboard's Continue watching
 	}
 	_, _ = s.st.ImportExtraCounts(ctx)
 	for _, kind := range []string{"", "game"} { // Books and Games totals
@@ -51,4 +52,24 @@ func (s *Server) Warm(ctx context.Context) {
 		}
 	}
 	s.log.Info("slow answers ready", "took", time.Since(start).Round(time.Millisecond).String())
+}
+
+// dayText is a date for a short list: "today", "tomorrow", a weekday within
+// the week, else the day and month.
+func dayText(unix int64) string {
+	t, now := time.Unix(unix, 0).Local(), time.Now()
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	days := int(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location()).Sub(today).Hours() / 24)
+	switch {
+	case days == 0:
+		return "today"
+	case days == 1:
+		return "tomorrow"
+	case days == -1:
+		return "yesterday"
+	case days > 1 && days < 7:
+		return t.Format("Monday")
+	}
+	return t.Format("Jan 2")
 }

@@ -1,0 +1,138 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+func TestContinueWatching(t *testing.T) {
+	now := time.Now()
+	iso := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	arr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("Continue watching must only read: %s %s", r.Method, r.URL.Path)
+		}
+		switch {
+		case r.URL.Path == "/api/v3/calendar" && r.Header.Get("X-Api-Key") == "sonarr-key":
+			fmt.Fprintf(w, `[{"seasonNumber":2,"episodeNumber":6,"title":"The Next One","airDateUtc":%q,"hasFile":false,"series":{"title":"Andor"}},
+				{"seasonNumber":2,"episodeNumber":5,"title":"Already Here","airDateUtc":%q,"hasFile":true,"series":{"title":"Andor"}},
+				{"seasonNumber":1,"episodeNumber":1,"title":"TBA","airDateUtc":%q,"hasFile":false,"series":{"title":"New Show"}}]`,
+				iso(48*time.Hour), iso(-3*time.Hour), iso(5*24*time.Hour))
+		case r.URL.Path == "/api/v3/calendar":
+			fmt.Fprintf(w, `[{"title":"Dune: Part Three","year":2026,"hasFile":false,"inCinemas":%q,"digitalRelease":%q},
+				{"title":"Got It Already","year":2026,"hasFile":true,"inCinemas":%q}]`, iso(-30*24*time.Hour), iso(20*24*time.Hour), iso(3*24*time.Hour))
+		default:
+			io.WriteString(w, `[]`)
+		}
+	}))
+	defer arr.Close()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ctx := context.Background()
+	cfg := &config.Config{Arr: []config.ArrInstance{{Kind: "sonarr", Name: "sonarr", URL: arr.URL, APIKey: "sonarr-key"}, {Kind: "radarr", Name: "radarr", URL: arr.URL, APIKey: "radarr-key"}}}
+	e := New(ctx, cfg, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	// Plex has Andor season 1 episodes 1-4 and a special; Old Show 1-2; Ghost Show has nothing.
+	plexEp := func(show string, season, ep int) {
+		t.Helper()
+		if _, err := st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_id,section_title,type,title,grandparent_title,parent_idx,idx,added_at,seen_at)
+			VALUES('srv',?, '2','TV','episode',?,?,?,?,?,1)`, fmt.Sprintf("%s-%d-%d", show, season, ep), fmt.Sprintf("%s %dx%d", show, season, ep), show, season, ep, now.Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for ep := 1; ep <= 4; ep++ {
+		plexEp("Andor", 1, ep)
+	}
+	plexEp("Andor", 0, 1)
+	plexEp("Old Show", 1, 1)
+	plexEp("Old Show", 1, 2)
+	plexEp("Finished", 1, 1)
+	watch := func(user, show string, season, ep int, ago time.Duration) {
+		t.Helper()
+		m := model.Media{Kind: model.Episode, Title: "x", ShowTitle: show, Season: season, Episode: ep}
+		if err := st.UpsertMedia(ctx, &m); err != nil {
+			t.Fatal(err)
+		}
+		st.RecordPlay(ctx, m.ID, user, now.Add(-ago), "test", "", false)
+	}
+	watch("sam", "Andor", 1, 2, 2*time.Hour)         // skipped episode 1, watched 2: next is 3
+	watch("sam", "Old Show", 1, 1, 400*24*time.Hour) // over six months ago: dropped
+	watch("sam", "Finished", 1, 1, 5*time.Hour)      // caught up
+	watch("sam", "Ghost Show", 1, 1, time.Hour)      // not in Plex
+	watch("alex", "Old Show", 1, 1, 3*time.Hour)
+
+	// Radarr: the Heat trilogy (1 watched, 2 here, 3 not downloaded), a pair nobody started, and a loner.
+	movie := func(id int64, title string, year, tmdb int, hasFile bool, series int, name string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"hasFile":%v,"collection":{"tmdbId":%d,"title":%q}}`, hasFile, series, name)
+		if series == 0 {
+			data = fmt.Sprintf(`{"hasFile":%v}`, hasFile)
+		}
+		if _, err := st.SaveArrItem(ctx, store.ArrItem{Instance: "radarr", ArrID: id, Kind: "movie", Title: title, Year: year, TMDB: tmdb, Data: []byte(data)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	movie(1, "Heat", 1995, 101, true, 9, "Heat Collection")
+	movie(2, "Heat 2", 1999, 102, true, 9, "Heat Collection")
+	movie(3, "Heat 3", 2004, 103, false, 9, "Heat Collection")
+	movie(4, "Before Heat", 1990, 104, true, 9, "Heat Collection")
+	movie(5, "Other One", 2001, 201, true, 8, "Other Collection")
+	movie(6, "Other Two", 2003, 202, true, 8, "Other Collection")
+	movie(7, "Loner", 2010, 301, true, 0, "")
+	m := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{TMDB: 101}}
+	st.UpsertMedia(ctx, &m)
+	st.RecordPlay(ctx, m.ID, "sam", now.Add(-24*time.Hour), "test", "", false)
+
+	got, err := e.UpNext(ctx, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Episodes) != 1 || got.Episodes[0].Show != "Andor" || got.Episodes[0].Season != 1 || got.Episodes[0].Episode != 3 || got.Episodes[0].More != 1 {
+		t.Fatalf("episodes: %+v", got.Episodes)
+	}
+	if len(got.Movies) != 1 || got.Movies[0].Title != "Heat 2" || got.Movies[0].Kind != "sequel" || got.Movies[0].After != "Heat" || got.Movies[0].Series != "Heat Collection" {
+		t.Fatalf("movies: %+v", got.Movies)
+	}
+	// Someone else's list is their own.
+	if a, _ := e.UpNext(ctx, "alex"); len(a.Episodes) != 1 || a.Episodes[0].Show != "Old Show" || a.Episodes[0].Episode != 2 || len(a.Movies) != 0 {
+		t.Fatalf("alex: %+v %+v", a.Episodes, a.Movies)
+	}
+	// Coming soon arrives behind the page.
+	deadline := time.Now().Add(5 * time.Second)
+	for got.SoonPending && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		got, _ = e.UpNext(ctx, "sam")
+	}
+	var lines []string
+	for _, s := range got.Soon {
+		lines = append(lines, s.Kind+"|"+s.Title+"|"+s.Detail+"|"+s.What)
+	}
+	want := "episode|Andor|S02E06 · The Next One|airs,episode|New Show|S01E01|airs,movie|Dune: Part Three|2026|digital release"
+	if strings.Join(lines, ",") != want || got.SoonProblem != "" {
+		t.Fatalf("coming soon:\n got %s\nwant %s\n(%s)", strings.Join(lines, ","), want, got.SoonProblem)
+	}
+	// Once the sequel is watched, the prequel that is here comes up; Heat 3 has no file.
+	m2 := model.Media{Kind: model.Movie, Title: "Heat 2", Year: 1999, IDs: model.IDs{TMDB: 102}}
+	st.UpsertMedia(ctx, &m2)
+	st.RecordPlay(ctx, m2.ID, "sam", now, "test", "", false)
+	e.next.mu.Lock()
+	e.next.people = nil
+	e.next.mu.Unlock()
+	if got, _ = e.UpNext(ctx, "sam"); len(got.Movies) != 1 || got.Movies[0].Title != "Before Heat" || got.Movies[0].Kind != "prequel" || got.Movies[0].After != "Heat 2" {
+		t.Fatalf("after the sequel: %+v", got.Movies)
+	}
+}
