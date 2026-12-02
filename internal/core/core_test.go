@@ -127,6 +127,10 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out = mc(map[string]any{})
 	case strings.HasPrefix(p, "/library/metadata/") && strings.HasSuffix(p, "/allLeaves"):
 		show := strings.TrimSuffix(strings.TrimPrefix(p, "/library/metadata/"), "/allLeaves")
+		if _, ok := f.items[show]; !ok {
+			http.NotFound(w, r)
+			return
+		}
 		var md []any
 		for _, k := range f.order {
 			if f.items[k]["grandparentRatingKey"] == show {

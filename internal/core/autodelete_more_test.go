@@ -277,9 +277,34 @@ func TestDVRRecordingsAreDeletedFromPlex(t *testing.T) {
 	if !strings.Contains(deleteLog(t, st), "Jeopardy! S40E01: deleted") {
 		t.Fatalf("log: %s", deleteLog(t, st))
 	}
+	// Every recording gone: Plex drops the show, and a new recording comes
+	// back under a new id. The old id is no error, and the chosen show is
+	// still found by its name.
+	delete(f.items, "20")
+	delete(f.items, "22")
+	delete(f.items, "23")
+	f.add(map[string]any{"ratingKey": "30", "type": "show", "title": "Jeopardy!", "librarySectionTitle": "DVR"})
+	f.add(map[string]any{"ratingKey": "31", "type": "episode", "title": "Show 31", "index": 4, "parentIndex": 40, "guid": "plex://episode/j31",
+		"grandparentTitle": "Jeopardy!", "grandparentRatingKey": "30", "viewCount": 1, "librarySectionTitle": "DVR",
+		"Media": []any{map[string]any{"Part": []any{map[string]any{"file": "/dvr/Jeopardy/S40E04.ts"}}}}})
+	st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_title,type,title,data,seen_at) VALUES('srvA','30','DVR','show','Jeopardy!',?,1)`, packForTest(t, `{}`))
+	m4 := model.Media{Kind: model.Episode, ShowTitle: "Jeopardy!", Season: 40, Episode: 4, Title: "x", PlexGUID: "plex://episode/j31", ShowIDs: model.IDs{TVDB: 77}}
+	st.UpsertMedia(ctx, &m4)
+	st.RecordPlay(ctx, m4.ID, "alice", time.Now().Add(-72*time.Hour), "plex-webhook", "", false)
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"20"}, GraceHours: 24})
+	prev, err = e.PreviewDeletes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prev.Problems) != 0 {
+		t.Fatalf("a show Plex no longer has is not a problem: %v", prev.Problems)
+	}
+	if len(prev.Ready) != 1 || prev.Ready[0].Item != "S40E04" || prev.Ready[0].PlexKey != "31" {
+		t.Fatalf("the new recording under the show's new id: %+v", prev.Ready)
+	}
 	// A library that isn't marked as DVR is never touched, whatever else is set.
 	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"Movies"}, Users: []string{"alice"}, Whole: true})
-	if err := e.deleteRecording(ctx, DeleteCandidate{PlexKey: "23", Title: "Jeopardy!", Item: "S40E03", Path: "/dvr/Jeopardy/S40E03.ts", FromPlex: true}); err == nil || !strings.Contains(err.Error(), "no longer in a DVR library") {
+	if err := e.deleteRecording(ctx, DeleteCandidate{PlexKey: "31", Title: "Jeopardy!", Item: "S40E04", Path: "/dvr/Jeopardy/S40E04.ts", FromPlex: true}); err == nil || !strings.Contains(err.Error(), "no longer in a DVR library") {
 		t.Fatalf("outside the DVR libraries: %v", err)
 	}
 }

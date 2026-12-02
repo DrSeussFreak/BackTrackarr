@@ -438,6 +438,23 @@ func (s *Store) PlexLibraryNames(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// PlexShowTitles gives the names of these archived shows, gone from Plex or
+// not, in lower case.
+func (s *Store) PlexShowTitles(ctx context.Context, keys []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, k := range keys {
+		var t sql.NullString
+		err := s.DB.QueryRowContext(ctx, `SELECT title FROM plex_items WHERE rating_key = ? AND type = 'show' ORDER BY deleted_at IS NOT NULL LIMIT 1`, k).Scan(&t)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if t.Valid && t.String != "" {
+			out[strings.ToLower(t.String)] = true
+		}
+	}
+	return out, nil
+}
+
 // AddDeleteWait lengthens every title's own wait by some hours (see
 // core.FoldSharedWait).
 func (s *Store) AddDeleteWait(ctx context.Context, hours int) error {

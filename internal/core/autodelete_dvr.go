@@ -101,12 +101,19 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 	if err != nil {
 		return nil, nil, []string{"The Plex archive couldn't be read, so DVR recordings were skipped"}
 	}
+	// Shows are chosen by Plex's id for them, and by name. Plex gives a show a
+	// new id when every recording of it was deleted and a new one arrives, so
+	// the name keeps the choice working after that.
+	chosen, err := e.st.PlexShowTitles(ctx, rules.Shows)
+	if err != nil {
+		return nil, nil, []string{"The Plex archive couldn't be read, so DVR recordings were skipped"}
+	}
 	cutoff := time.Now().Add(-time.Duration(rules.GraceHours) * time.Hour).Unix()
 	var out []DeleteCandidate
 	var skipped []DeleteSkip
 	var problems []string
 	for _, sh := range shows {
-		if !rules.Whole && !inList(rules.Shows, sh.RatingKey) {
+		if !rules.Whole && !inList(rules.Shows, sh.RatingKey) && !chosen[strings.ToLower(sh.Title)] {
 			continue
 		}
 		if e.st.ShowBeingWatched(ctx, sh.Title) {
@@ -115,11 +122,16 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 		// Plex's watched state, per person.
 		seen := map[string]map[string]bool{}
 		var leaves []*plex.LibItem
-		failed := false
+		failed, gone := false, false
 		for _, name := range rules.Users {
 			got, err := clients[strings.ToLower(name)].Leaves(ctx, sh.RatingKey)
+			if errors.Is(err, plex.ErrNotFound) {
+				gone = true // deleted from Plex since the last archive: nothing left to delete
+				break
+			}
 			if err != nil {
 				failed = true
+				e.log.Warn("auto-delete: couldn't read a DVR show from Plex", "show", sh.Title, "as", name, "err", err)
 				break
 			}
 			seen[name] = map[string]bool{}
@@ -131,6 +143,9 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			if leaves == nil {
 				leaves = got
 			}
+		}
+		if gone {
+			continue
 		}
 		if failed {
 			problems = append(problems, sh.Title+": couldn't read it from Plex")
