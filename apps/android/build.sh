@@ -33,6 +33,9 @@ fi
 # Icons, from the app's own logo.
 LOGO="../../internal/web/static/logo-512.png"
 cp -R res "$WORK/res"
+# Adaptive icon artwork (res/mipmap-anydpi-v26). The PNG mipmaps below are the plain fallback.
+mkdir -p "$WORK/res/drawable-nodpi"
+cp "$LOGO" "$WORK/res/drawable-nodpi/ic_launcher_logo.png"
 for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   dir="$WORK/res/mipmap-${pair%%:*}"
   mkdir -p "$dir"

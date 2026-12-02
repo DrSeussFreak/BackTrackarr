@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo at 75dp of the 108dp canvas: its outer ring of symbols ends just inside a round mask.
+     build.sh adds ic_launcher_logo from the app's logo-512.png. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_logo"
+    android:inset="16.5dp" />

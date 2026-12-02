@@ -373,6 +373,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         CookieManager.getInstance().flush();
+        UpNextWidget.refreshAll(this); // the widget shows what the app just saw
         super.onPause();
     }
 }

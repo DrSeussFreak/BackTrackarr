@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The logo's own background, so its rounded corners disappear into the layer behind it. -->
+    <color name="ic_launcher_background">#17171A</color>
+</resources>

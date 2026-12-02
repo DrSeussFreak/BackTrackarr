@@ -2,11 +2,15 @@ import Cocoa
 import WebKit
 
 /// A thin native wrapper around a self-hosted BackTrackarr server.
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private var window: NSWindow!
     private var web: WKWebView!
     private var destinations: [ObjectIdentifier: URL] = [:]
     private var showingError = false
+    private var statusItem: NSStatusItem!
+    private var upNext: [String: Any]?      // the last answer from /api/upnext
+    private var upNextNote = "Checking…"    // shown when there is no answer to show
+    private var upNextTimer: Timer?
 
     private var server: String {
         get {
@@ -41,6 +45,146 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         NSApp.activate(ignoringOtherApps: true)
 
         if server.isEmpty { changeServer(nil) } else { loadHome() }
+        setUpStatusItem()
+    }
+
+    // MARK: Continue watching, in the menu bar
+
+    /// A menu-bar item listing what to watch next: next episodes, sequels and
+    /// prequels, and what is coming soon. It reads the server's /api/upnext
+    /// with the sign-in the window already has. It only reads.
+    private func setUpStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            if #available(macOS 11.0, *), let image = NSImage(systemSymbolName: "play.tv", accessibilityDescription: "BackTrackarr: continue watching") {
+                button.image = image
+            } else {
+                button.title = "BT"
+            }
+            button.toolTip = "BackTrackarr: continue watching"
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        statusItem.menu = menu
+        rebuildUpNextMenu()
+        refreshUpNext()
+        upNextTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in self?.refreshUpNext() }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusItem?.menu else { return }
+        rebuildUpNextMenu()
+        refreshUpNext() // fresh for next time; the menu shows what it has now
+    }
+
+    private func refreshUpNext() {
+        guard let base = URL(string: server), let host = base.host, let url = URL(string: "/api/upnext", relativeTo: base) else {
+            upNextNote = "Enter your server's address in the BackTrackarr window."
+            return
+        }
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] cookies in
+            var request = URLRequest(url: url, timeoutInterval: 25)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let mine = cookies.filter { host == $0.domain || host.hasSuffix($0.domain.hasPrefix(".") ? $0.domain : "." + $0.domain) }
+            for (name, value) in HTTPCookie.requestHeaderFields(with: mine) { request.setValue(value, forHTTPHeaderField: name) }
+            URLSession.shared.dataTask(with: request) { data, response, error in
+                var parsed: [String: Any]?
+                var note = "Couldn't reach your server."
+                if let http = response as? HTTPURLResponse, error == nil {
+                    if http.statusCode == 200, let data = data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        parsed = obj
+                    } else if http.statusCode == 404 {
+                        note = "Your server needs updating to show this list."
+                    } else {
+                        note = "Open BackTrackarr and sign in." // a sign-in page came back instead of the list
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    // A failed refresh keeps the last list; the note shows only when there is none.
+                    if let parsed = parsed { self.upNext = parsed } else { self.upNextNote = note }
+                    self.rebuildUpNextMenu()
+                }
+            }.resume()
+        }
+    }
+
+    private func rebuildUpNextMenu() {
+        guard let menu = statusItem?.menu else { return }
+        menu.removeAllItems()
+        func heading(_ title: String) {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        func row(_ title: String, _ note: String, _ path: String) {
+            let item = NSMenuItem(title: note.isEmpty ? title : title + "   " + note, action: #selector(openUpNextRow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = path
+            menu.addItem(item)
+        }
+        func query(_ items: [String: String]) -> String {
+            var c = URLComponents()
+            c.queryItems = items.map { URLQueryItem(name: $0.key, value: $0.value) }
+            return c.percentEncodedQuery ?? ""
+        }
+        if let data = upNext {
+            let episodes = data["episodes"] as? [[String: Any]] ?? []
+            let movies = data["movies"] as? [[String: Any]] ?? []
+            let soon = data["coming_soon"] as? [[String: Any]] ?? []
+            if !episodes.isEmpty {
+                heading("Next episodes")
+                for e in episodes.prefix(10) {
+                    let show = e["show"] as? String ?? ""
+                    let season = e["season"] as? Int ?? 0, episode = e["episode"] as? Int ?? 0, more = e["more"] as? Int ?? 0
+                    row(show + String(format: "  S%02dE%02d", season, episode), more > 0 ? "+\(more) more" : "",
+                        "/show?" + query(["t": show, "s": String(season)]))
+                }
+            }
+            if !movies.isEmpty {
+                heading("Sequels and prequels")
+                for m in movies.prefix(8) {
+                    let title = m["title"] as? String ?? ""
+                    row(title, m["kind"] as? String ?? "", "/history?" + query(["q": m["after"] as? String ?? title]))
+                }
+            }
+            if !soon.isEmpty {
+                heading("Coming soon")
+                let day = DateFormatter()
+                day.dateFormat = "EEE d MMM"
+                for s in soon.prefix(10) {
+                    let when = day.string(from: Date(timeIntervalSince1970: TimeInterval(s["at"] as? Int ?? 0)))
+                    let detail = s["detail"] as? String ?? ""
+                    row((s["title"] as? String ?? "") + (detail.isEmpty ? "" : "  " + detail), when, "/")
+                }
+            }
+            if episodes.isEmpty && movies.isEmpty && soon.isEmpty {
+                heading("You're caught up, and nothing is due soon.")
+            }
+        } else {
+            heading(upNextNote)
+        }
+        menu.addItem(.separator())
+        let open = NSMenuItem(title: "Open BackTrackarr", action: #selector(openUpNextRow(_:)), keyEquivalent: "")
+        open.target = self
+        open.representedObject = ""
+        menu.addItem(open)
+        let again = NSMenuItem(title: "Refresh", action: #selector(refreshUpNextFromMenu(_:)), keyEquivalent: "")
+        again.target = self
+        menu.addItem(again)
+    }
+
+    @objc private func refreshUpNextFromMenu(_ sender: Any?) { refreshUpNext() }
+
+    /// Shows the window and, for a row, the page it points to.
+    @objc private func openUpNextRow(_ sender: NSMenuItem) {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        guard let path = sender.representedObject as? String, !path.isEmpty,
+              let base = URL(string: server), let url = URL(string: path, relativeTo: base) else { return }
+        web.load(URLRequest(url: url))
     }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
