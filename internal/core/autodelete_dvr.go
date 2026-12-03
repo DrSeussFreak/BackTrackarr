@@ -66,7 +66,26 @@ func (e *Engine) SetDVRRules(ctx context.Context, r DVRRules) error {
 // DVRShows lists the shows in the chosen DVR libraries, for the page.
 func (e *Engine) DVRShows(ctx context.Context) []store.PlexEntry {
 	shows, _ := e.st.PlexShowNamesIn(ctx, e.DVRRules(ctx).Libraries)
-	return shows
+	// Plex can list one show twice (a new id after every recording of it was
+	// deleted). It is one choice: keep the entry that is already chosen.
+	chosen := map[string]bool{}
+	for _, k := range e.DVRRules(ctx).Shows {
+		chosen[k] = true
+	}
+	at := map[string]int{}
+	out := shows[:0]
+	for _, sh := range shows {
+		key := strings.ToLower(sh.Section + "|" + sh.Title)
+		if i, dup := at[key]; dup {
+			if chosen[sh.RatingKey] && !chosen[out[i].RatingKey] {
+				out[i] = sh
+			}
+			continue
+		}
+		at[key] = len(out)
+		out = append(out, sh)
+	}
+	return out
 }
 
 func inList(list []string, v string) bool {

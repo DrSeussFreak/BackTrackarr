@@ -28,6 +28,14 @@
   {{if not .HasPlex}}<p class="warn small">Plex isn't connected, so nobody can be checked for access. Connect it on <a href="/setup">Setup</a>.</p>
   {{else if not .PlexKnown}}<p class="warn small">Plex hasn't said who has access yet, so everyone is shown for now.</p>
   {{else}}<p class="muted small">Plex was last asked who has access at {{.PlexChecked}}.</p>{{end}}
+  {{if .Same}}
+  <div class="flash">
+    <p><b>Same person, two names.</b> Plex lists each of these as one account: the name your server uses, and the plex.tv username Tautulli and imports use. So the same watch is recorded twice.</p>
+    <table>{{range .Same}}<tr><td><b>{{.Other}}</b> <span class="muted small">{{num .OtherPlays}} plays</span> is <b>{{.Keep}}</b> <span class="muted small">{{num .KeepPlays}} plays</span></td>
+      <td><form method="post" action="/settings/people/combine" class="inline" onsubmit="return confirm('Combine {{.Other}} into {{.Keep}}? Their history becomes one, and plays recorded twice are removed. This can\'t be undone.')"><input type="hidden" name="keep" value="{{.Keep}}"><input type="hidden" name="other" value="{{.Other}}"><button class="ghost">Combine into {{.Keep}}</button></form></td></tr>{{end}}</table>
+    {{if gt (len .Same) 1}}<form method="post" action="/settings/people/combine" onsubmit="return confirm('Combine all {{len .Same}}? This can\'t be undone.')"><input type="hidden" name="all" value="1"><button>Combine all {{len .Same}}</button></form>{{end}}
+  </div>
+  {{end}}
   <form method="post" action="/settings/people" data-float-save="People changed">
     <div class="row">
       <label class="small">Also show anyone who watched in the last <input type="number" name="recent_days" min="0" value="{{.Set.RecentDays}}" style="width:5em"> days (0 turns this off)</label>

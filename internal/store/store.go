@@ -349,6 +349,7 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 // show listed as S2026E00, is watched once a day: however many hours of it
 // are played, and in how many sittings, it counts as one watch that day.
 func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at time.Time, source, player string, private bool) (bool, error) {
+	user = s.canonical(ctx, user) // a name combined into another records as that one
 	ts := at.Unix()
 	from, to := ts-dedupeWindow, ts+dedupeWindow
 	if s.isDailyShow(ctx, mediaID) {
@@ -695,6 +696,7 @@ func (s *Store) SetRating(ctx context.Context, mediaID int64, user string, ratin
 
 // SetRatingFrom stores a rating and where it came from. 0 removes it.
 func (s *Store) SetRatingFrom(ctx context.Context, mediaID int64, user string, rating float64, at time.Time, source string) error {
+	user = s.canonical(ctx, user)
 	if rating <= 0 {
 		_, err := s.q(ctx).ExecContext(ctx, `DELETE FROM ratings WHERE media_id=? AND user=?`, mediaID, user)
 		return err

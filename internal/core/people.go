@@ -60,8 +60,9 @@ func (e *Engine) SetPeopleSettings(ctx context.Context, p PeopleSettings) error 
 }
 
 type plexAccess struct {
-	Names []string `json:"names"`
-	At    int64    `json:"at"`
+	Names []string    `json:"names"`
+	Pairs [][2]string `json:"pairs,omitempty"` // {name on the server, plex.tv username}: one person
+	At    int64       `json:"at"`
 }
 
 // PlexAccess lists who can use the Plex server now: its owner and everyone it
@@ -90,6 +91,7 @@ func (e *Engine) PlexAccess(ctx context.Context, refresh bool) (names []string, 
 		return last.Names, time.Unix(last.At, 0), have
 	}
 	var fresh []string
+	var pairs [][2]string
 	acc, _ := e.plex.Accounts(cctx) // the server's own names for people, by account id
 	if acc["1"] != "" {
 		fresh = append(fresh, acc["1"]) // the owner
@@ -103,10 +105,13 @@ func (e *Engine) PlexAccess(ctx context.Context, refresh bool) (names []string, 
 		// ("gwenfederman"). Both are the same person with access.
 		if name := acc[s.UserID]; name != "" && !strings.EqualFold(name, s.Username) {
 			fresh = append(fresh, name)
+			if s.Username != "" {
+				pairs = append(pairs, [2]string{name, s.Username})
+			}
 		}
 	}
 	now := time.Now()
-	b, _ := json.Marshal(plexAccess{Names: fresh, At: now.Unix()})
+	b, _ := json.Marshal(plexAccess{Names: fresh, Pairs: pairs, At: now.Unix()})
 	_ = e.st.SetKV(ctx, peoplePlexKey, string(b))
 	return fresh, now, true
 }
@@ -177,6 +182,10 @@ func (e *Engine) People(ctx context.Context, refresh bool) (people []Person, ple
 		}
 		people = append(people, p)
 	}
+	// A name combined into another is that person, not someone else.
+	for from := range e.st.Aliases(ctx) {
+		seen[from] = true
+	}
 	for _, u := range users {
 		add(u.Name, u.Count, u.Last)
 	}
@@ -234,4 +243,97 @@ func (e *Engine) PickablePeople(ctx context.Context) []string {
 	}
 	sort.Slice(out, func(a, b int) bool { return strings.ToLower(out[a]) < strings.ToLower(out[b]) })
 	return out
+}
+
+// SamePerson is two names Plex says belong to one account, both with history.
+type SamePerson struct {
+	Keep, Other           string // Other's history moves onto Keep
+	KeepPlays, OtherPlays int64
+}
+
+// SamePeople lists the names Plex says are one person and that still need
+// combining: both have history, or the one to fold away does.
+func (e *Engine) SamePeople(ctx context.Context) []SamePerson {
+	var last plexAccess
+	if v, _ := e.st.GetKV(ctx, peoplePlexKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &last)
+	}
+	users, err := e.st.Users(ctx)
+	if err != nil {
+		return nil
+	}
+	plays := map[string]int64{}
+	names := map[string]string{}
+	for _, u := range users {
+		plays[strings.ToLower(u.Name)] = u.Count
+		names[strings.ToLower(u.Name)] = u.Name
+	}
+	var out []SamePerson
+	for _, p := range last.Pairs {
+		a, b := strings.ToLower(p[0]), strings.ToLower(p[1])
+		if plays[a] == 0 && plays[b] == 0 {
+			continue
+		}
+		if plays[a] == 0 || plays[b] == 0 {
+			continue // only one name has history: nothing to combine
+		}
+		// Keep the name with more history; on a tie, the server's own name,
+		// which is what new plays from Plex arrive under.
+		keep, other := p[0], p[1]
+		if plays[b] > plays[a] {
+			keep, other = p[1], p[0]
+		}
+		if n := names[strings.ToLower(keep)]; n != "" {
+			keep = n
+		}
+		if n := names[strings.ToLower(other)]; n != "" {
+			other = n
+		}
+		out = append(out, SamePerson{Keep: keep, Other: other, KeepPlays: plays[strings.ToLower(keep)], OtherPlays: plays[strings.ToLower(other)]})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].KeepPlays+out[i].OtherPlays > out[j].KeepPlays+out[j].OtherPlays })
+	return out
+}
+
+// CombinePeople folds other into keep (see store.MergePerson) and carries
+// their People choices across: the combined person is shown if either name
+// was, and keeps a chosen display name.
+func (e *Engine) CombinePeople(ctx context.Context, keep, other string) (store.MergeResult, error) {
+	res, err := e.st.MergePerson(ctx, other, keep)
+	if err != nil {
+		return res, err
+	}
+	set := e.PeopleSettings(ctx)
+	hidden := lowerSet(set.Hide)
+	otherHidden := hidden[strings.ToLower(other)]
+	without := func(list []string, drop ...string) []string {
+		out := list[:0:0]
+		for _, n := range list {
+			skip := false
+			for _, d := range drop {
+				skip = skip || strings.EqualFold(n, d)
+			}
+			if !skip {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	if !otherHidden {
+		set.Hide = without(set.Hide, keep, other)
+	} else {
+		set.Hide = without(set.Hide, other)
+	}
+	set.Show = without(set.Show, other)
+	if set.Names != nil {
+		if n := set.Names[strings.ToLower(other)]; n != "" && set.Names[strings.ToLower(keep)] == "" {
+			set.Names[strings.ToLower(keep)] = n
+		}
+		delete(set.Names, strings.ToLower(other))
+	}
+	if err := e.SetPeopleSettings(ctx, set); err != nil {
+		return res, err
+	}
+	e.log.Info("combined two names for one person", "kept", keep, "folded", other, "moved", res.Moved, "duplicates_removed", res.Duplicates)
+	return res, nil
 }

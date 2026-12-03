@@ -11,6 +11,7 @@ import (
 
 func (s *Server) routesPeople(admin *http.ServeMux) {
 	admin.HandleFunc("POST /settings/people", s.peopleSave)
+	admin.HandleFunc("POST /settings/people/combine", s.peopleCombine)
 }
 
 // peopleData is what the People section of Settings shows.
@@ -29,7 +30,7 @@ func (s *Server) peopleData(r *http.Request, refresh bool) M {
 	if known {
 		checked = at.Local().Format("2006-01-02 15:04")
 	}
-	return M{"List": people, "Shown": shown, "Hidden": hidden, "Set": s.eng.PeopleSettings(ctx),
+	return M{"Same": s.eng.SamePeople(ctx), "List": people, "Shown": shown, "Hidden": hidden, "Set": s.eng.PeopleSettings(ctx),
 		"PlexKnown": known, "PlexChecked": checked, "HasPlex": s.eng.HasPlex()}
 }
 
@@ -141,4 +142,36 @@ func peopleNames(list string) string {
 		parts[i] = personName(strings.TrimSpace(p))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// peopleCombine folds the second name of a person into the first, for pairs
+// Plex says are one account. With all=1 it does every such pair.
+func (s *Server) peopleCombine(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/settings#people", "Could not read the form.")
+		return
+	}
+	var todo []core.SamePerson
+	for _, p := range s.eng.SamePeople(ctx) {
+		if r.PostForm.Get("all") == "1" || (strings.EqualFold(p.Keep, r.PostForm.Get("keep")) && strings.EqualFold(p.Other, r.PostForm.Get("other"))) {
+			todo = append(todo, p)
+		}
+	}
+	if len(todo) == 0 {
+		s.flash(w, r, "/settings#people", "Nothing to combine: Plex doesn't list those two names as one person.")
+		return
+	}
+	var done []string
+	var dups int64
+	for _, p := range todo {
+		res, err := s.eng.CombinePeople(ctx, p.Keep, p.Other)
+		if err != nil {
+			s.flash(w, r, "/settings#people", "Stopped at "+p.Other+": "+err.Error()+". Anything listed before it was combined.")
+			return
+		}
+		dups += res.Duplicates
+		done = append(done, p.Other+" into "+p.Keep)
+	}
+	s.flash(w, r, "/settings#people", "Combined "+strings.Join(done, ", ")+". "+strconv.FormatInt(dups, 10)+" plays recorded twice were removed. New plays under the old names are recorded under the kept ones.")
 }

@@ -494,7 +494,18 @@ type DeleteLogRow struct {
 }
 
 // LogDelete keeps a permanent record of what was removed and why.
+//
+// A failure that was already logged for the same file in the last day isn't
+// logged again: the check retries every few minutes.
 func (s *Store) LogDelete(ctx context.Context, r DeleteLogRow) error {
+	if strings.HasPrefix(strings.TrimSpace(r.Status), "failed") || strings.HasPrefix(strings.TrimSpace(r.Status), "skipped") {
+		var n int
+		_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM autodelete_log WHERE instance=? AND title=? AND item=? AND status=? AND at > ?`,
+			r.Instance, r.Title, r.Item, strings.TrimSpace(r.Status), time.Now().Add(-24*time.Hour).Unix()).Scan(&n)
+		if n > 0 {
+			return nil
+		}
+	}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_log(at,instance,title,item,users,status) VALUES(?,?,?,?,?,?)`,
 		time.Now().Unix(), r.Instance, r.Title, r.Item, r.Users, strings.TrimSpace(r.Status))
 	return err
