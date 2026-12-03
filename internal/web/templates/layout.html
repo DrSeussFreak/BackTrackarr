@@ -42,8 +42,10 @@
 {{with .Flash}}<p class="flash">{{.}}</p>{{end}}
 {{template "content" .}}
 </main>
+<script>try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (z && !document.cookie.includes("bt_tz=" + encodeURIComponent(z))) document.cookie = "bt_tz=" + encodeURIComponent(z) + "; path=/; max-age=31536000; samesite=lax"; } catch (e) {}</script>
 <script src="{{asset "dropzone.js"}}" defer></script>
 <script src="{{asset "refresh.js"}}" defer></script>
+<script src="{{asset "floatsave.js"}}" defer></script>
 </body>
 </html>{{end}}
 

@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -72,4 +74,74 @@ func dayText(unix int64) string {
 		return t.Format("Monday")
 	}
 	return t.Format("Jan 2")
+}
+
+// ---------- time zone ----------
+
+const tzKey = "display_tz"
+
+// zoneCookie carries the browser's time zone (layout.html sets it).
+const zoneCookie = "bt_tz"
+
+var zoneMu sync.Mutex
+
+// loadZone makes the saved time zone the one every page shows times in. The
+// server itself often runs in UTC, which put "tomorrow" on things airing
+// tonight.
+func (s *Server) loadZone() {
+	if v, _ := s.st.GetKV(context.Background(), tzKey); v != "" {
+		if loc, err := time.LoadLocation(v); err == nil {
+			zoneMu.Lock()
+			time.Local = loc
+			zoneMu.Unlock()
+		}
+	}
+}
+
+// learnZone saves the browser's time zone when it differs from the one in use.
+func (s *Server) learnZone(r *http.Request) {
+	c, err := r.Cookie(zoneCookie)
+	if err != nil || c.Value == "" || len(c.Value) > 64 {
+		return
+	}
+	name, err := url.QueryUnescape(c.Value)
+	if err != nil {
+		return
+	}
+	zoneMu.Lock()
+	current := time.Local.String()
+	zoneMu.Unlock()
+	if name == current {
+		return
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return
+	}
+	_ = s.st.SetKV(r.Context(), tzKey, name)
+	zoneMu.Lock()
+	time.Local = loc
+	zoneMu.Unlock()
+	s.log.Info("times are now shown in the browser's time zone", "zone", name)
+}
+
+// soonWhen is when a Coming soon item happens: "today 7:30 pm", "Fri Dec 5,
+// 8:00 pm", or a date alone for movies, whose release dates have no time.
+func soonWhen(unix int64, dateOnly bool) string {
+	t := time.Unix(unix, 0)
+	if dateOnly {
+		t = t.UTC()
+		d := dayText(time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, time.Local).Unix())
+		if d == "today" || d == "tomorrow" || d == "yesterday" {
+			return d + ", " + t.Format("Mon Jan 2")
+		}
+		return t.Format("Mon Jan 2")
+	}
+	t = t.Local()
+	clock := strings.ToLower(t.Format("3:04 pm"))
+	switch d := dayText(unix); d {
+	case "today", "tomorrow", "yesterday":
+		return d + " " + clock + " (" + t.Format("Mon Jan 2") + ")"
+	}
+	return t.Format("Mon Jan 2") + ", " + clock
 }

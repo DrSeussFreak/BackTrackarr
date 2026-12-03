@@ -455,6 +455,31 @@ func (s *Store) PlexShowTitles(ctx context.Context, keys []string) (map[string]b
 	return out, nil
 }
 
+// SonarrFolders lists the folder names (the last part of each path, in lower
+// case) of every series in Sonarr, to tell its files from DVR recordings.
+func (s *Store) SonarrFolders(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT a.path FROM arr_items a WHERE a.kind = 'series' AND a.path IS NOT NULL AND a.path <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		p = strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")
+		if i := strings.LastIndex(p, "/"); i >= 0 {
+			p = p[i+1:]
+		}
+		if p != "" {
+			out[strings.ToLower(p)] = true
+		}
+	}
+	return out, rows.Err()
+}
+
 // AddDeleteWait lengthens every title's own wait by some hours (see
 // core.FoldSharedWait).
 func (s *Store) AddDeleteWait(ctx context.Context, hours int) error {

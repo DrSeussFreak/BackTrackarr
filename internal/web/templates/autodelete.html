@@ -3,7 +3,7 @@
 <p class="muted">Removes a file through its Sonarr or Radarr after <b>everyone you assign</b> has watched it. Nothing is deleted on its own unless the master switch and that title's rule are both on. <b>Delete now</b> lets you delete watched files by hand, after showing you the list.</p>
 <p class="muted small">Before any delete: the plays recorded here must match by id, Plex must also show it as watched by each person, the file waits so you can keep it, and it is read again to be sure it's the same file.</p>
 
-<form method="post" action="/autodelete/settings" class="panel step">
+<form method="post" action="/autodelete/settings" class="panel step" data-float-save="Master switch and scope changed">
   <h2>Master switch and scope</h2>
   <p class="{{if .On}}ok{{else}}warn{{end}}"><b>Auto-delete is {{if .On}}ON: watched titles are deleted after their wait{{else}}OFF: nothing is deleted on its own{{end}}.</b></p>
   <label class="check"><input type="checkbox" name="master" value="1" {{if .On}}checked{{end}}> Turn auto-delete on (tick, then press Save at the bottom of this box)</label>
@@ -53,7 +53,7 @@
   <p class="small" id="ready">These files have been watched by everyone they need to be and pass every other check. The wait is the only thing between them and deletion.</p>
   <table>
     <thead><tr><th><input type="checkbox" id="now-all" checked aria-label="Tick or untick every file" onchange="document.querySelectorAll('.now-tick').forEach(b => b.checked = this.checked)"></th><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
-    <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
+    <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}{{if .Path}}<div class="muted path">{{.Path}}</div>{{end}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
       <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}at the next check, within 10 minutes{{else}}not while auto-delete is off (top of the page). Delete now works anyway{{end}}</td>
       <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="8" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
   </table>
@@ -115,7 +115,7 @@
   </form>
   {{if not .HasUsers}}<p class="warn small">No people found yet. Connect Plex on <a href="/setup">Setup</a>.</p>{{end}}
   {{if .Rows}}
-  <form method="post" action="/autodelete/rules" id="rules">
+  <form method="post" action="/autodelete/rules" id="rules" data-float-save="Your shows and movies changed">
     <input type="hidden" name="return" value="{{.Here}}">
     <div class="row catalog-bar">
       <label class="check"><input type="checkbox" id="tick-all"> Tick all {{len .Rows}} on this page</label>
@@ -159,7 +159,7 @@
 
 {{template "jobs" .Jobs}}
 
-<form method="post" action="/autodelete/dvr" class="panel step" id="dvr">
+<form method="post" action="/autodelete/dvr" class="panel step" id="dvr" data-float-save="DVR recordings changed">
   <h2>Plex DVR recordings</h2>
   {{if not .HasPlex}}<p class="muted small">Connect Plex on <a href="/setup">Setup</a> to use this.</p>{{else}}
   <p class="small">Recordings aren't in Sonarr, so a watched one is deleted <b>from Plex itself</b>. This only ever touches episodes in the libraries you tick here, and Plex must allow it: Plex Settings, Library, <b>Allow media deletion</b>.</p>

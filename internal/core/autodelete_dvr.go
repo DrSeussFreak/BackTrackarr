@@ -108,6 +108,10 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 	if err != nil {
 		return nil, nil, []string{"The Plex archive couldn't be read, so DVR recordings were skipped"}
 	}
+	sonarr, err := e.st.SonarrFolders(ctx)
+	if err != nil {
+		return nil, nil, []string{"Sonarr's folders couldn't be read, so DVR recordings were skipped"}
+	}
 	cutoff := time.Now().Add(-time.Duration(rules.GraceHours) * time.Hour).Unix()
 	var out []DeleteCandidate
 	var skipped []DeleteSkip
@@ -177,11 +181,35 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			if !plexAgrees {
 				continue
 			}
+			if why := dvrFileProblem(l.File(), sonarr); why != "" {
+				skipped = append(skipped, DeleteSkip{sh.Title, item, "Not deleted: " + why})
+				continue
+			}
 			out = append(out, DeleteCandidate{Instance: "Plex DVR: " + sh.Section, Kind: "recording", Title: sh.Title, Item: item,
 				Users: rules.Users, LastWatch: last, Key: "plex|" + l.RatingKey, Path: l.File(), FromPlex: true, PlexKey: l.RatingKey})
 		}
 	}
 	return out, skipped, problems
+}
+
+// dvrFileProblem says why a file must not be deleted as a DVR recording, or
+// "" if it may. Plex DVR records to .ts files; anything else came from
+// somewhere else. A file inside a folder that a Sonarr series uses is
+// Sonarr's, whatever its type: Sonarr deletes those, not this.
+func dvrFileProblem(path string, sonarr map[string]bool) string {
+	if path == "" {
+		return "Plex doesn't say which file it is"
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".ts") {
+		return "not a .ts recording, so it isn't treated as DVR"
+	}
+	parts := strings.Split(strings.ReplaceAll(path, "\\", "/"), "/")
+	for _, dir := range parts[:len(parts)-1] {
+		if dir != "" && sonarr[strings.ToLower(dir)] {
+			return "it is in a folder Sonarr uses (" + dir + "), so it is Sonarr's file, not a recording"
+		}
+	}
+	return ""
 }
 
 // deleteRecording reads the item one more time and deletes it only if it is
@@ -213,6 +241,13 @@ func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
 		return errors.New("its file changed")
 	case it.ViewCount == 0:
 		return errors.New("Plex no longer shows it as watched")
+	}
+	sonarr, err := e.st.SonarrFolders(ctx)
+	if err != nil {
+		return err
+	}
+	if why := dvrFileProblem(it.File(), sonarr); why != "" {
+		return errors.New(why)
 	}
 	if err := e.plex.DeleteRecording(ctx, c.PlexKey); err != nil {
 		if errors.Is(err, plex.ErrUnauthorized) || strings.Contains(err.Error(), "400") || strings.Contains(err.Error(), "403") {

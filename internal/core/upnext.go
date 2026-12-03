@@ -41,13 +41,16 @@ type NextMovie struct {
 
 // ComingSoon is an episode or movie Sonarr or Radarr expects.
 type ComingSoon struct {
-	Kind   string `json:"kind"` // episode | movie
-	Title  string `json:"title"`
-	Detail string `json:"detail,omitempty"` // S02E05 and the episode's name
-	What   string `json:"what"`             // airs | in cinemas | digital release | physical release
-	At     int64  `json:"at"`
-	Here   bool   `json:"here,omitempty"` // the file has already arrived
-	From   string `json:"from"`
+	Kind     string `json:"kind"` // episode | movie
+	Title    string `json:"title"`
+	Detail   string `json:"detail,omitempty"` // S02E05 and the episode's name
+	What     string `json:"what"`             // airs | in cinemas | digital release | physical release
+	At       int64  `json:"at"`
+	Here     bool   `json:"here,omitempty"` // the file has already arrived
+	From     string `json:"from"`
+	Season   int    `json:"season,omitempty"`
+	Episode  int    `json:"episode,omitempty"`
+	DateOnly bool   `json:"date_only,omitempty"` // a movie release: a day, not a time
 }
 
 // UpNext is everything the Continue watching section shows for one person.
@@ -127,7 +130,8 @@ func (e *Engine) UpNext(ctx context.Context, user string) (*UpNext, error) {
 	}
 	out := &UpNext{User: user, Episodes: ent.eps, Movies: ent.mov, At: ent.at.Unix()}
 	c.mu.Lock()
-	out.Soon, out.SoonProblem, out.SoonPending = c.soon, c.soonEr, !c.soonOK
+	soon := c.soon
+	out.SoonProblem, out.SoonPending = c.soonEr, !c.soonOK
 	stale := !c.soonOK || time.Since(c.soonAt) > comingSoonKeep
 	if stale && !c.asking && len(e.cfg.Arr) > 0 {
 		c.asking = true
@@ -137,6 +141,22 @@ func (e *Engine) UpNext(ctx context.Context, user string) (*UpNext, error) {
 		out.SoonPending = false
 	}
 	c.mu.Unlock()
+	// An episode that has aired stays for a day, so it can be caught, unless
+	// this person has already watched it.
+	watched := map[string]map[[2]int]bool{}
+	for _, s := range soon {
+		if s.Kind == "episode" && s.At < time.Now().Unix() {
+			w, ok := watched[s.Title]
+			if !ok {
+				w, _ = e.st.WatchedEpisodes(ctx, user, s.Title)
+				watched[s.Title] = w
+			}
+			if w[[2]int{s.Season, s.Episode}] {
+				continue
+			}
+		}
+		out.Soon = append(out.Soon, s)
+	}
 	return out, nil
 }
 
@@ -354,14 +374,12 @@ func (e *Engine) refreshComingSoon() {
 				if err != nil || ep.Series.Title == "" || t.Before(now.Add(-24*time.Hour)) {
 					continue
 				}
-				if t.Before(now) && ep.HasFile {
-					continue // aired and already here: Continue watching covers it
-				}
 				detail := episodeCode(ep.Season, ep.Episode)
 				if ep.Title != "" && !strings.EqualFold(ep.Title, "TBA") {
 					detail += " · " + ep.Title
 				}
-				soon = append(soon, ComingSoon{Kind: "episode", Title: ep.Series.Title, Detail: detail, What: "airs", At: t.Unix(), Here: ep.HasFile, From: inst.Name})
+				soon = append(soon, ComingSoon{Kind: "episode", Title: ep.Series.Title, Detail: detail, What: "airs", At: t.Unix(), Here: ep.HasFile, From: inst.Name,
+					Season: ep.Season, Episode: ep.Episode})
 			}
 		case "radarr":
 			var movies []struct {
@@ -395,7 +413,7 @@ func (e *Engine) refreshComingSoon() {
 				if best.IsZero() {
 					continue
 				}
-				soon = append(soon, ComingSoon{Kind: "movie", Title: m.Title, Detail: yearText(m.Year), What: what, At: best.Unix(), From: inst.Name})
+				soon = append(soon, ComingSoon{Kind: "movie", Title: m.Title, Detail: yearText(m.Year), What: what, At: best.Unix(), From: inst.Name, DateOnly: true})
 			}
 		}
 	}

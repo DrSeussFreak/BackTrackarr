@@ -90,12 +90,19 @@ func (e *Engine) PlexAccess(ctx context.Context, refresh bool) (names []string, 
 		return last.Names, time.Unix(last.At, 0), have
 	}
 	var fresh []string
-	if acc, err := e.plex.Accounts(cctx); err == nil && acc["1"] != "" {
+	acc, _ := e.plex.Accounts(cctx) // the server's own names for people, by account id
+	if acc["1"] != "" {
 		fresh = append(fresh, acc["1"]) // the owner
 	}
 	for _, s := range shared {
 		if s.Username != "" {
 			fresh = append(fresh, s.Username)
+		}
+		// Plays from Plex itself carry the name the server knows someone by
+		// ("Gwen"), while plex.tv and Tautulli use the username
+		// ("gwenfederman"). Both are the same person with access.
+		if name := acc[s.UserID]; name != "" && !strings.EqualFold(name, s.Username) {
+			fresh = append(fresh, name)
 		}
 	}
 	now := time.Now()

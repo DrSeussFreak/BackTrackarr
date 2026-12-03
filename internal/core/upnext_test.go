@@ -128,9 +128,15 @@ func TestContinueWatching(t *testing.T) {
 	for _, s := range got.Soon {
 		lines = append(lines, s.Kind+"|"+s.Title+"|"+s.Detail+"|"+s.What)
 	}
-	want := "episode|Andor|S02E06 · The Next One|airs,episode|New Show|S01E01|airs,movie|Dune: Part Three|2026|digital release"
+	// The episode that aired three hours ago and is here stays: sam hasn't seen it.
+	want := "episode|Andor|S02E05 · Already Here|airs,episode|Andor|S02E06 · The Next One|airs,episode|New Show|S01E01|airs,movie|Dune: Part Three|2026|digital release"
 	if strings.Join(lines, ",") != want || got.SoonProblem != "" {
 		t.Fatalf("coming soon:\n got %s\nwant %s\n(%s)", strings.Join(lines, ","), want, got.SoonProblem)
+	}
+	// Once sam watches the aired one, it leaves their list.
+	watch("sam", "Andor", 2, 5, time.Minute)
+	if got, _ = e.UpNext(ctx, "sam"); len(got.Soon) != 3 || got.Soon[0].Detail != "S02E06 · The Next One" {
+		t.Fatalf("after watching the aired episode: %+v", got.Soon)
 	}
 	// Once the sequel is watched, the prequel that is here comes up; Heat 3 has no file.
 	m2 := model.Media{Kind: model.Movie, Title: "Heat 2", Year: 1999, IDs: model.IDs{TMDB: 102}}

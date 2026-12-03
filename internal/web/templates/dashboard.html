@@ -53,7 +53,7 @@
       <div>
         <h3>Coming soon</h3>
         {{if .Soon}}<ul class="plain">{{range .Soon}}
-          <li><span class="mono small nowrap">{{day .At}}</span> <b>{{.Title}}</b> <span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.What}}</span>{{if .Here}} <span class="tag">here early</span>{{end}}
+          <li><span class="mono small nowrap">{{soonwhen .At .DateOnly}}</span> <b>{{.Title}}</b> {{if and (eq .Kind "episode") (past .At)}}{{if .Here}}<span class="tag ok">aired, ready to watch</span>{{else}}<span class="tag">aired, not here yet</span>{{end}}{{else}}<span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.What}}</span>{{if .Here}} <span class="tag">here early</span>{{end}}{{end}}
             {{if .Detail}}<div class="muted small">{{.Detail}}</div>{{end}}</li>{{end}}</ul>
         {{else if .SoonPending}}<p class="muted small">Asking Sonarr and Radarr. Reload in a moment.</p>
         {{else}}<p class="muted small">Nothing is due in the next two weeks for shows, or three months for movies.</p>{{end}}

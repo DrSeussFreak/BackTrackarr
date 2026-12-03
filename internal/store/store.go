@@ -344,11 +344,21 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 
 // RecordPlay stores a completed play. It returns false if an equivalent play
 // already exists (same item and user within the dedupe window).
+//
+// A daily show that numbers every broadcast the same, such as a morning news
+// show listed as S2026E00, is watched once a day: however many hours of it
+// are played, and in how many sittings, it counts as one watch that day.
 func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at time.Time, source, player string, private bool) (bool, error) {
 	ts := at.Unix()
+	from, to := ts-dedupeWindow, ts+dedupeWindow
+	if s.isDailyShow(ctx, mediaID) {
+		day := at.In(time.Local)
+		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.Local)
+		from, to = start.Unix(), start.AddDate(0, 0, 1).Unix()-1
+	}
 	var x int
 	err := s.q(ctx).QueryRowContext(ctx, `SELECT 1 FROM plays WHERE media_id=? AND user=? AND watched_at BETWEEN ? AND ? LIMIT 1`,
-		mediaID, user, ts-dedupeWindow, ts+dedupeWindow).Scan(&x)
+		mediaID, user, from, to).Scan(&x)
 	if err == nil {
 		return false, nil
 	}
@@ -365,6 +375,17 @@ func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at t
 		s.gen.Add(1)
 	}
 	return n > 0, nil
+}
+
+// isDailyShow says whether an episode is numbered by year with no episode
+// number (S2026E00): each day's broadcast is then a new one, not a rewatch.
+func (s *Store) isDailyShow(ctx context.Context, mediaID int64) bool {
+	var season, episode sql.NullInt64
+	var kind string
+	if s.q(ctx).QueryRowContext(ctx, `SELECT kind, season, episode FROM media WHERE id=?`, mediaID).Scan(&kind, &season, &episode) != nil {
+		return false
+	}
+	return kind == "episode" && season.Int64 >= 1900 && episode.Int64 == 0
 }
 
 func (s *Store) DeletePlay(ctx context.Context, id int64) error {
@@ -642,7 +663,8 @@ func (s *Store) computeStats(ctx context.Context, user string) (*Stats, error) {
 	if st.Rewatched, err = s.nameCounts(ctx, `SELECT CASE WHEN m.kind='episode'
 			THEN COALESCE(NULLIF(TRIM(m.show_title),''), m.title) || ' · S' || printf('%02d', m.season) || 'E' || printf('%02d', m.episode) ELSE m.title END, COUNT(*) c
 		FROM plays p JOIN media m ON m.id=p.media_id
-		WHERE m.kind!='track' AND (?1='' OR p.user=?1) GROUP BY m.id, p.user HAVING c > 1 ORDER BY c DESC LIMIT 10`, user); err != nil {
+		WHERE m.kind!='track' AND NOT (m.kind='episode' AND COALESCE(m.season,0) >= 1900 AND COALESCE(m.episode,0) = 0)
+		AND (?1='' OR p.user=?1) GROUP BY m.id, p.user HAVING c > 1 ORDER BY c DESC LIMIT 10`, user); err != nil {
 		return nil, err
 	}
 	return st, nil

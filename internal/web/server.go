@@ -124,6 +124,8 @@ var funcs = template.FuncMap{
 	"ratedfrom":  ratedFrom,
 	"showurl":    showURL,
 	"day":        dayText,
+	"soonwhen":   soonWhen,
+	"past":       func(unix int64) bool { return unix < time.Now().Unix() },
 	"imdbfind":   func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
 }
 
@@ -144,6 +146,7 @@ func num(n int64) string {
 
 func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger) *Server {
 	s := &Server{cfg: cfg, st: st, eng: eng, log: log, tmpl: map[string]*template.Template{}, auth: map[string]*authState{}, signin: newAuthState(), setup: setupState{pins: map[int64]*plexSignin{}}, boot: strconv.FormatInt(time.Now().UnixNano(), 36)}
+	s.loadZone()
 	fm := template.FuncMap{}
 	for k, v := range funcs {
 		fm[k] = v
@@ -207,7 +210,10 @@ func (s *Server) Handler() http.Handler {
 	s.routesHealth(admin)
 	s.routesTitles(admin)
 	s.routesRatings(admin)
-	root.Handle("/", s.guard(admin))
+	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.learnZone(r)
+		admin.ServeHTTP(w, r)
+	})))
 	return root
 }
 
