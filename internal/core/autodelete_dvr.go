@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +37,9 @@ type DVRRules struct {
 	Whole      bool     `json:"whole"`       // every show in those libraries
 	Shows      []string `json:"shows"`       // else these, by Plex library key
 	GraceHours int      `json:"grace_hours"` // hours after the last watch
+	// NoReplace turns off: once Sonarr has its own copy of an episode, the .ts
+	// recording of it is deleted, watched or not. That is on by default.
+	NoReplace bool `json:"no_replace,omitempty"`
 }
 
 func (e *Engine) DVRRules(ctx context.Context) DVRRules {
@@ -86,6 +92,120 @@ func (e *Engine) DVRShows(ctx context.Context) []store.PlexEntry {
 		out = append(out, sh)
 	}
 	return out
+}
+
+// replacedRecordings finds .ts recordings of episodes that Sonarr now has its
+// own copy of, in any show in the DVR libraries. Those go whether watched or
+// not: the recording was only a stand-in.
+func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []string) {
+	rules := e.DVRRules(ctx)
+	if rules.NoReplace || e.plex == nil || len(rules.Libraries) == 0 {
+		return nil, nil
+	}
+	recs, err := e.st.Recordings(ctx, rules.Libraries)
+	if err != nil || len(recs) == 0 {
+		return nil, nil
+	}
+	sonarr, err := e.st.SonarrFolders(ctx)
+	if err != nil {
+		return nil, nil
+	}
+	series, err := e.st.SonarrSeries(ctx)
+	if err != nil {
+		return nil, nil
+	}
+	byShow := map[string]store.ArrItem{}
+	for _, s := range series {
+		byShow[showKey(s.Title)] = s
+	}
+	type have struct{ files map[[2]int]string }
+	asked := map[string]*have{}
+	var out []DeleteCandidate
+	var problems []string
+	for _, r := range recs {
+		s, ok := byShow[showKey(r.Show)]
+		if !ok || dvrFileProblem(r.File, sonarr) != "" {
+			continue
+		}
+		key := s.Instance + "|" + strconv.FormatInt(s.ArrID, 10)
+		h := asked[key]
+		if h == nil {
+			h = &have{files: map[[2]int]string{}}
+			asked[key] = h
+			if err := e.sonarrEpisodeFiles(ctx, s, h.files); err != nil {
+				problems = append(problems, r.Show+": couldn't ask "+s.Instance+" which episodes it has, so its recordings were left alone")
+				continue
+			}
+		}
+		theirs, ok := h.files[[2]int{r.Season, r.Episode}]
+		if !ok || sameFileName(theirs, r.File) {
+			continue // Sonarr has no copy, or its copy is this very recording
+		}
+		out = append(out, DeleteCandidate{Instance: "Plex DVR: " + r.Section, Kind: "recording", Title: r.Show,
+			Item: fmt.Sprintf("S%02dE%02d", r.Season, r.Episode), Key: "plex|" + r.RatingKey, Path: r.File,
+			FromPlex: true, PlexKey: r.RatingKey, Replaced: true, Note: s.Instance + " has its own copy"})
+	}
+	return out, problems
+}
+
+// sonarrEpisodeFiles fills in, for one series, the file Sonarr holds for each
+// episode that has one.
+func (e *Engine) sonarrEpisodeFiles(ctx context.Context, s store.ArrItem, into map[[2]int]string) error {
+	a, err := e.arr(s.Instance)
+	if err != nil {
+		return err
+	}
+	q := url.Values{"seriesId": {strconv.FormatInt(s.ArrID, 10)}}
+	var eps []struct {
+		Season  int   `json:"seasonNumber"`
+		Episode int   `json:"episodeNumber"`
+		HasFile bool  `json:"hasFile"`
+		FileID  int64 `json:"episodeFileId"`
+	}
+	if err := a.do(ctx, http.MethodGet, "/episode", q, nil, &eps); err != nil {
+		return err
+	}
+	var files []struct {
+		ID   int64  `json:"id"`
+		Path string `json:"path"`
+	}
+	if err := a.do(ctx, http.MethodGet, "/episodefile", q, nil, &files); err != nil {
+		return err
+	}
+	paths := map[int64]string{}
+	for _, f := range files {
+		paths[f.ID] = f.Path
+	}
+	for _, ep := range eps {
+		if ep.HasFile && ep.FileID != 0 && paths[ep.FileID] != "" {
+			into[[2]int{ep.Season, ep.Episode}] = paths[ep.FileID]
+		}
+	}
+	return nil
+}
+
+// showKey compares show names loosely: case, a trailing (year) and
+// punctuation don't matter.
+func showKey(t string) string {
+	t = strings.ToLower(strings.TrimSpace(t))
+	if i := strings.LastIndex(t, " ("); i > 0 && strings.HasSuffix(t, ")") {
+		t = t[:i]
+	}
+	var b strings.Builder
+	for _, r := range t {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func sameFileName(a, b string) bool {
+	base := func(p string) string {
+		p = strings.ReplaceAll(p, "\\", "/")
+		return strings.ToLower(p[strings.LastIndex(p, "/")+1:])
+	}
+	return base(a) == base(b)
 }
 
 func inList(list []string, v string) bool {
@@ -200,6 +320,9 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			if !plexAgrees {
 				continue
 			}
+			if !strings.HasSuffix(strings.ToLower(l.File()), ".ts") {
+				continue // not a recording at all: nothing to say about it
+			}
 			if why := dvrFileProblem(l.File(), sonarr); why != "" {
 				skipped = append(skipped, DeleteSkip{sh.Title, item, "Not deleted: " + why})
 				continue
@@ -258,7 +381,7 @@ func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
 		return errors.New("it is no longer in a DVR library")
 	case it.File() != c.Path:
 		return errors.New("its file changed")
-	case it.ViewCount == 0:
+	case it.ViewCount == 0 && !c.Replaced:
 		return errors.New("Plex no longer shows it as watched")
 	}
 	sonarr, err := e.st.SonarrFolders(ctx)

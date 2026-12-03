@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -76,6 +78,9 @@ func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 		delete(h.alerts, kind)
 	} else {
 		h.alerts[kind] = msg
+		if !strings.HasPrefix(kind, "notify|") { // a failing channel can't announce itself
+			e.Notify(Notice{Event: "alert", Title: "Needs attention", Description: msg, URL: "/health", Dedupe: kind + "|" + msg})
+		}
 	}
 	if b, err := json.Marshal(h.alerts); err == nil {
 		_ = e.st.SetKV(context.WithoutCancel(ctx), healthAlertKey, string(b))
@@ -94,7 +99,14 @@ func (e *Engine) Alerts(ctx context.Context) []string {
 			out = append(out, m)
 		}
 	}
-	return out
+	var rest []string // others, such as a paused notification channel
+	for k, m := range h.alerts {
+		if k != "db" && k != "backup" && k != "verify" && m != "" {
+			rest = append(rest, m)
+		}
+	}
+	sort.Strings(rest)
+	return append(out, rest...)
 }
 
 // Damaged reports whether the last check found the database damaged.

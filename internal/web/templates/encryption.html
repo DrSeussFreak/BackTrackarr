@@ -61,13 +61,13 @@ sudo chmod 400 /opt/backtrackarr-secrets/backtrackarr.key</code></pre></li>
     <p>Go to <a href="{{.DriveAuth.URL}}" target="_blank" rel="noopener noreferrer">{{.DriveAuth.URL}}</a> and enter <code class="big">{{.DriveAuth.UserCode}}</code></p>
     <p class="muted small">Waiting for Google…</p>
   {{else if .DriveReady}}
-    {{with .DriveAuth}}<p class="bad small">{{.Err}}</p>{{end}}
+    {{with .DriveAuth}}<p class="bad small">{{.Err}}</p>{{if .Err}}<p class="small"><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Open Google Auth Platform, Audience</a> to publish the app.</p>{{end}}{{end}}
     <form method="post" action="/encryption/drive/connect"><button>Connect Google Drive</button></form>
     <p class="muted small">BackTrackarr can only see the files it creates in your Drive.</p>
   {{else}}
     <ol class="small">
       <li>In <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud</a>, create a project and enable the <b>Google Drive API</b>.</li>
-      <li>Under <b>Google Auth Platform</b>, set up the app as External, add the <code>drive.file</code> scope, and click <b>Publish app</b>. In Testing mode, Google ends the sign-in after 7 days.</li>
+      <li>Under <b>Google Auth Platform</b>, set up the app as External, add the <code>drive.file</code> scope, then under <b>Audience</b> press <b>Publish app</b>. Google doesn't need to review it: <code>drive.file</code> isn't a sensitive scope. While it says <i>Testing</i>, Google blocks every account not listed as a test user ("Access blocked: … has not completed the Google verification process") and ends the sign-in after 7 days.</li>
       <li>Under <b>Clients</b>, create a client of type <b>TVs and Limited Input devices</b>.</li>
       <li>Paste its ID and secret into <a href="/settings">Settings, Google Drive backups</a>, then come back here.</li>
     </ol>

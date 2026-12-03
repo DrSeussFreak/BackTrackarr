@@ -149,7 +149,59 @@
     dirty();
   };
 
-  let saving = false;
-  form.addEventListener("submit", () => { saving = true; });
-  window.addEventListener("beforeunload", (e) => { if (!saving && unsaved && !unsaved.hidden) { e.preventDefault(); e.returnValue = ""; } });
+  // Changes are kept as you move between pages and filters, and one Save
+  // sends them all. They live in this tab until it is closed or saved.
+  const STORE = "bt-autodelete-changes";
+  const load = () => { try { return JSON.parse(sessionStorage.getItem(STORE) || "{}"); } catch (e) { return {}; } };
+  const keep = (all) => { try { sessionStorage.setItem(STORE, JSON.stringify(all)); } catch (e) { /* private mode: this page only */ } };
+  const keyOf = (row) => { const h = row.querySelector("input[name=row]"); return h ? h.value : ""; };
+  const field = (row, prefix) => row.querySelector("[name='" + prefix + keyOf(row) + "']");
+  const remember = (row) => {
+    const k = keyOf(row);
+    if (!k) return;
+    const all = load();
+    all[k] = { on: field(row, "on|").checked, people: field(row, "people|").value, grace: field(row, "grace|").value,
+      was: field(row, "was|").value, title: (row.querySelector("b") || {}).textContent || k };
+    keep(all);
+    count();
+  };
+  const count = () => {
+    const n = Object.keys(load()).length;
+    if (unsaved) {
+      unsaved.hidden = n === 0;
+      unsaved.textContent = n === 1 ? "1 title changed, not saved yet." : n + " titles changed across pages, not saved yet.";
+    }
+  };
+  // Put back what was changed here before moving away.
+  const stored = load();
+  form.querySelectorAll("tbody tr").forEach((row) => {
+    const c = stored[keyOf(row)];
+    if (!c) return;
+    field(row, "on|").checked = c.on;
+    row.classList.toggle("on", c.on);
+    const people = field(row, "people|");
+    people.value = c.people;
+    if (draws.get(people)) draws.get(people)();
+    field(row, "grace|").value = c.grace;
+  });
+  count();
+  form.addEventListener("change", (e) => { const row = e.target.closest("tbody tr"); if (row) remember(row); });
+  form.addEventListener("input", (e) => { const row = e.target.closest("tbody tr"); if (row) remember(row); });
+  const pickerDone = document.getElementById("people-done");
+  if (pickerDone) pickerDone.addEventListener("click", () => form.querySelectorAll("tbody tr").forEach((row) => {
+    const c = load()[keyOf(row)], p = field(row, "people|");
+    if (p && (!c || c.people !== p.value) && p.value !== (p.defaultValue || "")) remember(row);
+  }));
+  if (all) all.addEventListener("change", () => form.querySelectorAll("tbody tr").forEach(remember));
+  // On Save, send the changes from other pages too.
+  form.addEventListener("submit", () => {
+    const here = new Set([...form.querySelectorAll("input[name=row]")].map((i) => i.value));
+    const add = (name, value) => { const i = document.createElement("input"); i.type = "hidden"; i.name = name; i.value = value; form.append(i); };
+    Object.entries(load()).forEach(([k, c]) => {
+      if (here.has(k)) return;
+      add("row", k); add("was|" + k, c.was); add("people|" + k, c.people); add("grace|" + k, c.grace);
+      if (c.on) add("on|" + k, "1");
+    });
+    try { sessionStorage.removeItem(STORE); } catch (e) { /* nothing kept */ }
+  });
 })();

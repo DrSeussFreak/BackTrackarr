@@ -1,0 +1,447 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+)
+
+// Notifications to Discord, modelled on how Notifiarr works: every kind of
+// event can be switched on or off, sent to a channel of its own, and given
+// someone to @mention. Unlike Notifiarr there is no website or bot in
+// between: BackTrackarr posts straight to Discord webhooks you create, so
+// nothing about what you watch goes anywhere else.
+
+// The kinds of event, in the order the page lists them.
+var NotifyEvents = []NotifyEventInfo{
+	{"watched", "Someone finished something", "A movie or episode counted as watched, live from Plex or another player (not from imports).", 0x3fb950, true},
+	{"playing", "Someone started playing", "Playback started. Pauses and resumes don't count again.", 0x58a6ff, true},
+	{"ready", "A new episode is ready", "An episode Sonarr expected has aired and its file has arrived.", 0xfb923c, false},
+	{"digest", "Coming soon, once a day", "Each morning, what airs or releases in the next two days.", 0xa371f7, false},
+	{"deleted", "Auto-delete removed a file", "Each file auto-delete or Delete now removes.", 0x8b949e, false},
+	{"delete_failed", "Auto-delete couldn't remove a file", "A delete that Sonarr, Radarr or Plex refused.", 0xf85149, false},
+	{"alert", "Something needs attention", "The alerts shown at the top of every page: backups, health checks, the database.", 0xf85149, false},
+	{"job_failed", "A job failed", "An import, archive, backup or other job ended with an error.", 0xd29922, false},
+}
+
+// NotifyEventInfo describes one kind of event for the settings page.
+type NotifyEventInfo struct {
+	ID, Label, Help string
+	Color           int
+	PerPerson       bool // can be limited to some people
+}
+
+// NotifyChannel is one Discord webhook.
+type NotifyChannel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"` // a secret: anyone with it can post there
+}
+
+// NotifyRule is what happens for one kind of event.
+type NotifyRule struct {
+	On      bool     `json:"on"`
+	Channel string   `json:"channel"`
+	Mention string   `json:"mention,omitempty"` // @here, a role id, or <@&role>/<@user>
+	People  []string `json:"people,omitempty"`  // only these people; empty means everyone
+}
+
+// NotifySettings is everything on the Notifications page.
+type NotifySettings struct {
+	Channels   []NotifyChannel       `json:"channels"`
+	Rules      map[string]NotifyRule `json:"rules"`
+	DigestHour int                   `json:"digest_hour"` // local hour for the daily digest
+}
+
+const (
+	notifyKey      = "notify|settings"
+	notifyFailKey  = "notify|failing|" // + channel id: consecutive failures
+	notifySentKey  = "notify|sent|"    // + a key: sent once already
+	notifyCooldown = 10 * time.Minute  // the same event about the same thing
+	notifyGiveUp   = 6                 // failures in a row before a channel is paused, as Notifiarr does
+)
+
+var discordWebhook = regexp.MustCompile(`^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$`)
+
+// ValidWebhook says whether a URL is a Discord webhook.
+func ValidWebhook(u string) bool { return discordWebhook.MatchString(strings.TrimSpace(u)) }
+
+// webhookAllowed is ValidWebhook; tests point it at a stand-in Discord.
+var webhookAllowed = ValidWebhook
+
+func (e *Engine) NotifySettings(ctx context.Context) NotifySettings {
+	s := NotifySettings{Rules: map[string]NotifyRule{}, DigestHour: 8}
+	if v, _ := e.st.GetKV(ctx, notifyKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &s)
+	}
+	if s.Rules == nil {
+		s.Rules = map[string]NotifyRule{}
+	}
+	return s
+}
+
+func (e *Engine) SetNotifySettings(ctx context.Context, s NotifySettings) error {
+	for i := range s.Channels {
+		if s.Channels[i].ID == "" {
+			s.Channels[i].ID = newNotifyID()
+		}
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return e.st.SetKV(ctx, notifyKey, string(b))
+}
+
+func newNotifyID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ChannelFailing is how many posts to a channel have failed in a row.
+func (e *Engine) ChannelFailing(ctx context.Context, id string) int {
+	v, _ := e.st.GetKV(ctx, notifyFailKey+id)
+	n, _ := strconv.Atoi(v)
+	return n
+}
+
+// Notice is one message.
+type Notice struct {
+	Event       string
+	Title       string
+	URL         string // opens the title in BackTrackarr
+	Description string
+	Fields      [][2]string
+	Person      string // who it is about, for rules limited to some people
+	Dedupe      string // the same Dedupe within the cooldown is sent once
+	At          time.Time
+}
+
+type notifier struct {
+	once   sync.Once
+	queue  chan Notice
+	mu     sync.Mutex
+	recent map[string]time.Time
+	client *http.Client
+}
+
+// Notify sends a notice if its kind is switched on. It never waits: notices
+// queue up and go out in order, a few at a time per Discord's limits.
+func (e *Engine) Notify(n Notice) {
+	e.notes.once.Do(func() {
+		e.notes.queue = make(chan Notice, 200)
+		e.notes.recent = map[string]time.Time{}
+		e.notes.client = &http.Client{Timeout: 15 * time.Second}
+		go e.sendNotices()
+	})
+	if n.At.IsZero() {
+		n.At = time.Now()
+	}
+	if n.Dedupe != "" {
+		e.notes.mu.Lock()
+		last, seen := e.notes.recent[n.Event+"|"+n.Dedupe]
+		if seen && time.Since(last) < notifyCooldown {
+			e.notes.mu.Unlock()
+			return
+		}
+		e.notes.recent[n.Event+"|"+n.Dedupe] = time.Now()
+		for k, t := range e.notes.recent {
+			if time.Since(t) > notifyCooldown {
+				delete(e.notes.recent, k)
+			}
+		}
+		e.notes.mu.Unlock()
+	}
+	select {
+	case e.notes.queue <- n:
+	default: // a flood: drop rather than hold anything up
+	}
+}
+
+func (e *Engine) sendNotices() {
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case n := <-e.notes.queue:
+			ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+			_ = e.deliver(ctx, n, "")
+			cancel()
+		}
+	}
+}
+
+// deliver posts one notice. With onlyChannel set it goes there whatever the
+// rules say (the Test button).
+func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) error {
+	s := e.NotifySettings(ctx)
+	rule := s.Rules[n.Event]
+	chID := rule.Channel
+	if onlyChannel != "" {
+		chID, rule.On = onlyChannel, true
+	}
+	if !rule.On {
+		return nil
+	}
+	if len(rule.People) > 0 && n.Person != "" && !inList(rule.People, n.Person) {
+		return nil
+	}
+	var ch *NotifyChannel
+	for i := range s.Channels {
+		if s.Channels[i].ID == chID || (chID == "" && i == 0) {
+			ch = &s.Channels[i]
+			break
+		}
+	}
+	if ch == nil {
+		return errors.New("no channel for this notification")
+	}
+	if onlyChannel == "" && e.ChannelFailing(ctx, ch.ID) >= notifyGiveUp {
+		return errors.New("paused after repeated failures")
+	}
+	err := e.postDiscord(ctx, ch.URL, n, rule.Mention)
+	fails := 0
+	if err != nil {
+		fails = e.ChannelFailing(ctx, ch.ID) + 1
+		e.log.Warn("notification not sent", "channel", ch.Name, "event", n.Event, "err", err)
+		if fails == notifyGiveUp {
+			e.setAlert(ctx, "notify|"+ch.ID, "Discord channel \""+ch.Name+"\" refused "+strconv.Itoa(notifyGiveUp)+" notifications in a row, so it is paused. Check its webhook on the Notifications page, then press Test.")
+		}
+	} else if e.ChannelFailing(ctx, ch.ID) > 0 {
+		e.setAlert(ctx, "notify|"+ch.ID, "")
+	}
+	_ = e.st.SetKV(context.WithoutCancel(ctx), notifyFailKey+ch.ID, strconv.Itoa(fails))
+	return err
+}
+
+func colorFor(event string) int {
+	for _, ev := range NotifyEvents {
+		if ev.ID == event {
+			return ev.Color
+		}
+	}
+	return 0x8b949e
+}
+
+// mentionText turns what was typed into what Discord expects.
+func mentionText(m string) string {
+	m = strings.TrimSpace(m)
+	switch {
+	case m == "":
+		return ""
+	case m == "@here" || m == "@everyone" || strings.HasPrefix(m, "<@"):
+		return m
+	case regexp.MustCompile(`^\d{5,25}$`).MatchString(m):
+		return "<@&" + m + ">" // a bare id: a role, the usual thing to ping
+	}
+	return ""
+}
+
+func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention string) error {
+	if !webhookAllowed(hook) {
+		return errors.New("not a Discord webhook address")
+	}
+	type field struct {
+		Name   string `json:"name"`
+		Value  string `json:"value"`
+		Inline bool   `json:"inline"`
+	}
+	embed := map[string]any{
+		"title":     cut(n.Title, 250),
+		"color":     colorFor(n.Event),
+		"timestamp": n.At.UTC().Format(time.RFC3339),
+		"footer":    map[string]string{"text": "BackTrackarr"},
+	}
+	if n.Description != "" {
+		embed["description"] = cut(n.Description, 3900)
+	}
+	if n.URL != "" && e.cfg.BaseURL != "" {
+		embed["url"] = e.cfg.BaseURL + n.URL
+	}
+	var fields []field
+	for _, f := range n.Fields {
+		if f[1] != "" && len(fields) < 20 {
+			fields = append(fields, field{cut(f[0], 250), cut(f[1], 1000), len(f[1]) < 40})
+		}
+	}
+	if len(fields) > 0 {
+		embed["fields"] = fields
+	}
+	body := map[string]any{
+		"username":         "BackTrackarr",
+		"embeds":           []any{embed},
+		"allowed_mentions": map[string]any{"parse": []string{"roles", "users", "everyone"}},
+	}
+	if m := mentionText(mention); m != "" {
+		body["content"] = m
+	}
+	b, _ := json.Marshal(body)
+	for attempt := 0; attempt < 3; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook, bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := e.notes.httpClient().Do(req)
+		if err != nil {
+			return errors.New("couldn't reach Discord") // the address holds the secret: never pass the raw error on
+		}
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode < 300:
+			return nil
+		case resp.StatusCode == http.StatusTooManyRequests:
+			var rl struct {
+				RetryAfter float64 `json:"retry_after"`
+			}
+			_ = json.Unmarshal(msg, &rl)
+			wait := time.Duration(rl.RetryAfter*float64(time.Second)) + 250*time.Millisecond
+			if wait > 30*time.Second {
+				wait = 30 * time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait):
+			}
+		case resp.StatusCode >= 500:
+			time.Sleep(2 * time.Second)
+		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized:
+			return errors.New("Discord says this webhook no longer exists")
+		default:
+			return fmt.Errorf("Discord refused it (%d)", resp.StatusCode)
+		}
+	}
+	return errors.New("Discord kept asking to wait")
+}
+
+func (n *notifier) httpClient() *http.Client {
+	if n.client == nil {
+		return http.DefaultClient
+	}
+	return n.client
+}
+
+func cut(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max-1]) + "…"
+}
+
+// TestNotify sends a sample notice to one channel now and says how it went.
+func (e *Engine) TestNotify(ctx context.Context, channel string) error {
+	e.Notify(Notice{Event: "noop"}) // starts the sender, so the client is set up
+	return e.deliver(ctx, Notice{Event: "watched", Title: "BackTrackarr can post here", Description: "This is a test from the Notifications page. Real notifications look like this.",
+		Fields: [][2]string{{"Who", "you"}, {"When", time.Now().Local().Format("Mon Jan 2, 3:04 pm")}}, At: time.Now()}, channel)
+}
+
+// ---------- the events ----------
+
+func (e *Engine) notifyWatched(ev model.Event) {
+	if strings.Contains(ev.Source, "import") || ev.Private {
+		return
+	}
+	n := Notice{Event: "watched", Title: ev.Media.Display(), Person: ev.User, Dedupe: ev.User + "|" + ev.Media.Display(), At: ev.At,
+		Fields: [][2]string{{"Who", ev.User}, {"On", ev.Player}, {"From", ev.Source}}}
+	n.URL = titleLink(ev.Media)
+	e.Notify(n)
+}
+
+func (e *Engine) notifyPlaying(ev model.Event) {
+	if ev.Private {
+		return
+	}
+	e.Notify(Notice{Event: "playing", Title: ev.Media.Display(), Person: ev.User, Dedupe: ev.User + "|" + ev.Media.Display(),
+		URL: titleLink(ev.Media), Fields: [][2]string{{"Who", ev.User}, {"On", ev.Player}}})
+}
+
+func titleLink(m model.Media) string {
+	switch m.Kind {
+	case model.Episode:
+		return "/show?" + url.Values{"t": {m.ShowTitle}, "s": {strconv.Itoa(m.Season)}}.Encode()
+	case model.Movie:
+		return "/find?" + url.Values{"kind": {"movie"}, "q": {m.Title}}.Encode()
+	}
+	return ""
+}
+
+// notifyOnce sends a notice the first time its key is seen, ever.
+func (e *Engine) notifyOnce(ctx context.Context, key string, n Notice) {
+	if v, _ := e.st.GetKV(ctx, notifySentKey+key); v != "" {
+		return
+	}
+	_ = e.st.SetKV(ctx, notifySentKey+key, strconv.FormatInt(time.Now().Unix(), 10))
+	e.Notify(n)
+}
+
+// RunNotifications sends the daily digest at its hour.
+func (e *Engine) RunNotifications(ctx context.Context) {
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		s := e.NotifySettings(ctx)
+		now := time.Now().Local()
+		if !s.Rules["digest"].On || now.Hour() != s.DigestHour {
+			continue
+		}
+		day := now.Format("2006-01-02")
+		if v, _ := e.st.GetKV(ctx, notifySentKey+"digest"); v == day {
+			continue
+		}
+		_ = e.st.SetKV(ctx, notifySentKey+"digest", day)
+		e.sendDigest(ctx)
+	}
+}
+
+func (e *Engine) sendDigest(ctx context.Context) {
+	next, err := e.UpNext(ctx, e.defaultUser(ctx))
+	if err != nil {
+		return
+	}
+	until := time.Now().Add(48 * time.Hour).Unix()
+	var lines []string
+	soon := append([]ComingSoon(nil), next.Soon...)
+	sort.SliceStable(soon, func(a, b int) bool { return soon[a].At < soon[b].At })
+	for _, s := range soon {
+		if s.At > until || len(lines) >= 25 {
+			continue
+		}
+		when := time.Unix(s.At, 0).Local().Format("Mon 3:04 pm")
+		if s.DateOnly {
+			when = time.Unix(s.At, 0).UTC().Format("Mon Jan 2")
+		}
+		line := "**" + s.Title + "**"
+		if s.Detail != "" {
+			line += " " + s.Detail
+		}
+		lines = append(lines, when+" · "+line+" ("+s.What+")")
+	}
+	if len(lines) == 0 {
+		return
+	}
+	e.Notify(Notice{Event: "digest", Title: "Coming soon", Description: strings.Join(lines, "\n"), URL: "/"})
+}

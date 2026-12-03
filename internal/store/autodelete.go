@@ -480,6 +480,61 @@ func (s *Store) SonarrFolders(ctx context.Context) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
+// Recording is one .ts episode file in a DVR library, from the archive.
+type Recording struct {
+	Show, Section, RatingKey, File string
+	Season, Episode                int
+}
+
+// Recordings lists the .ts episodes in these libraries.
+func (s *Store) Recordings(ctx context.Context, libraries []string) ([]Recording, error) {
+	libs, _, err := s.plexLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Recording
+	for _, want := range libraries {
+		for _, l := range libs {
+			if l.title != want {
+				continue
+			}
+			rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(grandparent_title,''), rating_key, file, COALESCE(parent_idx,0), COALESCE(idx,0)
+				FROM plex_items WHERE server_id=? AND section_id=? AND type='episode' AND deleted_at IS NULL AND lower(file) LIKE '%.ts'`, l.server, l.id)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				r := Recording{Section: want}
+				if err := rows.Scan(&r.Show, &r.RatingKey, &r.File, &r.Season, &r.Episode); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				out = append(out, r)
+			}
+			rows.Close()
+		}
+	}
+	return out, nil
+}
+
+// SonarrSeries lists the series in Sonarr: instance, id and title.
+func (s *Store) SonarrSeries(ctx context.Context) ([]ArrItem, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT instance, arr_id, COALESCE(title,''), COALESCE(tvdb,0) FROM arr_items WHERE kind='series' AND deleted_at IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ArrItem
+	for rows.Next() {
+		var a ArrItem
+		if err := rows.Scan(&a.Instance, &a.ArrID, &a.Title, &a.TVDB); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // AddDeleteWait lengthens every title's own wait by some hours (see
 // core.FoldSharedWait).
 func (s *Store) AddDeleteWait(ctx context.Context, hours int) error {
@@ -664,8 +719,13 @@ func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]Plex
 			if l.title != want {
 				continue
 			}
-			rows, err := s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(title,'') FROM plex_items
-				WHERE server_id=? AND section_id=? AND type='show' AND deleted_at IS NULL ORDER BY title COLLATE NOCASE`, l.server, l.id)
+			// Only shows with at least one .ts file: Plex DVR records to .ts, so
+			// a show without one has no recordings to delete.
+			rows, err := s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(title,'') FROM plex_items p
+				WHERE server_id=?1 AND section_id=?2 AND type='show' AND deleted_at IS NULL
+				AND EXISTS (SELECT 1 FROM plex_items e WHERE e.server_id=?1 AND e.section_id=?2 AND e.type='episode' AND e.deleted_at IS NULL
+					AND e.grandparent_title = p.title AND lower(e.file) LIKE '%.ts')
+				ORDER BY title COLLATE NOCASE`, l.server, l.id)
 			if err != nil {
 				return nil, err
 			}

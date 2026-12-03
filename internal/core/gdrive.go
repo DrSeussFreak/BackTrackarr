@@ -182,7 +182,11 @@ func (e *Engine) drivePoll(ctx context.Context, device string, interval int, lif
 			interval += 5
 			continue
 		case code == "access_denied":
-			e.driveAuthDone("You declined access in Google.")
+			// Google says access_denied both when someone presses Cancel and when
+			// the Google Cloud project is still in Testing and this account isn't
+			// a listed tester ("Access blocked: ... has not completed the Google
+			// verification process"). The second is the usual cause.
+			e.driveAuthDone("Google refused the sign-in. If it said \"Access blocked: … has not completed the Google verification process\", your Google Cloud project is still in Testing: open Google Auth Platform, Audience, and press Publish app (or add this Google account under Test users), then connect again.")
 			return
 		case status >= 300:
 			e.driveAuthDone("Google didn't complete the sign-in. Try again.")

@@ -17,8 +17,17 @@
 </form>
 <section class="panel">
   {{template "playtable" .Rows}}
-  {{if .Next}}
-  <p class="pager"><a class="btn" href="?q={{.Q.Search}}&kind={{.Q.Kind}}&user={{.Q.User}}&before={{.Next}}">Older →</a></p>
-  {{end}}
+  <form method="get" class="pager row">
+    {{if gt .Page 1}}<a class="btn ghost" href="{{.First}}">« First</a>{{end}}
+    {{with .PrevURL}}<a class="btn ghost" href="{{.}}">‹ Newer</a>{{end}}
+    <span class="small">Page <b>{{num .Page}}</b> of {{num .Pages}} <span class="muted">· {{num .Total}} plays</span></span>
+    {{with .NextURL}}<a class="btn" href="{{.}}">Older ›</a>{{end}}
+    {{with .LastURL}}<a class="btn ghost" href="{{.}}">Last »</a>{{end}}
+    {{if gt .Pages 1}}
+    <input type="hidden" name="q" value="{{.Q.Search}}"><input type="hidden" name="kind" value="{{.Q.Kind}}"><input type="hidden" name="user" value="{{.Q.User}}">
+    <label class="small">Go to page <input type="number" name="page" min="1" max="{{.Pages}}" value="{{.Page}}" style="width:6em" aria-label="Page number"></label>
+    <button class="ghost">Go</button>
+    {{end}}
+  </form>
 </section>
 {{end}}

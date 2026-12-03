@@ -418,6 +418,12 @@ func (e *Engine) refreshComingSoon() {
 		}
 	}
 	sort.SliceStable(soon, func(a, b int) bool { return soon[a].At < soon[b].At })
+	for _, s := range soon { // aired and here: worth saying, once
+		if s.Kind == "episode" && s.Here && s.At <= now.Unix() {
+			e.notifyOnce(ctx, "ready|"+strings.ToLower(s.Title)+"|"+s.Detail, Notice{Event: "ready", Title: s.Title + " " + s.Detail,
+				URL: "/show?" + url.Values{"t": {s.Title}, "s": {strconv.Itoa(s.Season)}}.Encode(), Fields: [][2]string{{"Aired", time.Unix(s.At, 0).Local().Format("Mon Jan 2, 3:04 pm")}, {"From", s.From}}})
+		}
+	}
 	c := &e.next
 	c.mu.Lock()
 	defer c.mu.Unlock()

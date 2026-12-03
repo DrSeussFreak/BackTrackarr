@@ -41,6 +41,7 @@ type Engine struct {
 	hooks  arrHooks
 	soon   deleteSoon
 	next   upNextCache
+	notes  notifier
 	health healthState
 }
 
@@ -48,6 +49,11 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, px *plex.Clie
 	e := &Engine{ctx: ctx, cfg: cfg, st: st, plex: px, sinks: all, log: log, wake: make(chan struct{}, 1),
 		Jobs: NewJobs(ctx, st, cfg.DataDir, log), sections: map[string]string{}}
 	e.registerJobRunners()
+	e.Jobs.OnFinish = func(name, state, msg string) {
+		if state == JobFailed {
+			e.Notify(Notice{Event: "job_failed", Title: name + " failed", Description: msg, URL: "/jobs", Dedupe: name + "|" + msg})
+		}
+	}
 	e.Jobs.Blocked = func() string {
 		if e.Damaged(e.ctx) {
 			return "the database failed its health check, so imports are paused; see Health"
@@ -208,6 +214,9 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 
 	switch ev.Action {
 	case model.ActStart, model.ActPause:
+		if ev.Action == model.ActStart && !hidden && !done && (sess == nil || sess.MediaID != ev.Media.ID) {
+			e.notifyPlaying(ev)
+		}
 		if err := e.st.PutSession(ctx, store.Session{Key: key, MediaID: ev.Media.ID, User: ev.User,
 			State: shownAs(ev.Action), Progress: ev.Progress, Scrobbled: done, Player: ev.Player, Source: ev.Source}); err != nil {
 			return err
@@ -262,6 +271,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 			return nil
 		}
 		e.log.Info("watched", "user", ev.User, "title", ev.Media.Display())
+		e.notifyWatched(ev)
 		e.autoDeleteSoon(ev)
 	}
 

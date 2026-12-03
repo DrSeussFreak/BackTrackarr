@@ -15,6 +15,7 @@ import (
 
 func (s *Server) routesAutoDelete(admin *http.ServeMux) {
 	s.routesPeople(admin)
+	s.routesNotify(admin)
 	admin.HandleFunc("GET /autodelete", s.autoDeletePage)
 	admin.HandleFunc("POST /autodelete/rule", s.autoDeleteRule)
 	admin.HandleFunc("POST /autodelete/rules", s.autoDeleteRules)
@@ -517,7 +518,7 @@ func (s *Server) autoDeleteDVR(w http.ResponseWriter, r *http.Request) {
 		grace = 24
 	}
 	rules := core.DVRRules{Libraries: r.PostForm["libraries"], Users: r.PostForm["users"], Whole: r.FormValue("whole") == "1",
-		Shows: r.PostForm["shows"], GraceHours: grace}
+		Shows: r.PostForm["shows"], GraceHours: grace, NoReplace: r.FormValue("replace") != "1"}
 	if err := s.eng.SetDVRRules(r.Context(), rules); err != nil {
 		s.fail(w, err)
 		return

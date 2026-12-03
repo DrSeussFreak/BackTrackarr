@@ -125,8 +125,24 @@ var funcs = template.FuncMap{
 	"showurl":    showURL,
 	"day":        dayText,
 	"soonwhen":   soonWhen,
-	"past":       func(unix int64) bool { return unix < time.Now().Unix() },
-	"imdbfind":   func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
+	"hourList": func() []int {
+		out := make([]int, 24)
+		for i := range out {
+			out[i] = i
+		}
+		return out
+	},
+	"hourText": func(h int) string { return time.Date(2000, 1, 1, h, 0, 0, 0, time.UTC).Format("3 pm") },
+	"inlist": func(v string, list []string) bool {
+		for _, x := range list {
+			if strings.EqualFold(x, v) {
+				return true
+			}
+		}
+		return false
+	},
+	"past":     func(unix int64) bool { return unix < time.Now().Unix() },
+	"imdbfind": func(title string) string { return "https://www.imdb.com/find/?s=tt&q=" + url.QueryEscape(title) },
 }
 
 func num(n int64) string {
@@ -155,7 +171,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "ratingsfill", "item"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "ratingsfill", "item", "notifications"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -351,15 +367,58 @@ func nextCursor(rows []store.PlayRow, limit int) string {
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	hq := historyQuery(r)
-	rows, err := s.st.History(r.Context(), hq)
+	total, err := s.st.HistoryCount(ctx, hq)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	users, _ := s.eng.VisibleUsers(r.Context())
-	s.render(w, "history", M{"Title": "History", "Nav": "history", "Rows": rows, "Q": hq, "Users": users,
-		"Next": nextCursor(rows, hq.Limit)})
+	pages := max((total+hq.Limit-1)/hq.Limit, 1)
+	cursor := func(page int) string { // the address part that opens a page
+		if page <= 1 {
+			return ""
+		}
+		ts, id, err := s.st.HistoryCursorAt(ctx, hq, (page-1)*hq.Limit)
+		if err != nil {
+			return ""
+		}
+		return fmt.Sprintf("%d_%d", ts, id)
+	}
+	// ?page=N jumps to a page: it becomes the cursor that opens it.
+	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p >= 1 {
+		p = min(p, pages)
+		hq.BeforeTS, hq.BeforeID = parseCursor(cursor(p))
+	}
+	rows, err := s.st.History(ctx, hq)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	newer, _ := s.st.HistoryNewer(ctx, hq)
+	page := newer/hq.Limit + 1
+	link := func(before string) string {
+		v := url.Values{}
+		for k, val := range map[string]string{"q": hq.Search, "kind": hq.Kind, "user": hq.User, "before": before} {
+			if val != "" {
+				v.Set(k, val)
+			}
+		}
+		return "?" + v.Encode()
+	}
+	users, _ := s.eng.VisibleUsers(ctx)
+	data := M{"Title": "History", "Nav": "history", "Rows": rows, "Q": hq, "Users": users,
+		"Next": nextCursor(rows, hq.Limit), "Page": int64(page), "Pages": int64(pages), "Total": int64(total), "First": link("")}
+	if page > 1 {
+		data["PrevURL"] = link(cursor(page - 1))
+	}
+	if n := nextCursor(rows, hq.Limit); n != "" {
+		data["NextURL"] = link(n)
+	}
+	if page < pages {
+		data["LastURL"] = link(cursor(pages))
+	}
+	s.render(w, "history", data)
 }
 
 func (s *Server) deletePlay(w http.ResponseWriter, r *http.Request) {

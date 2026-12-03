@@ -92,6 +92,9 @@ type Jobs struct {
 	working bool
 	wg      sync.WaitGroup
 
+	// OnFinish, when set, hears how each job ended (for notifications).
+	OnFinish func(name, state, msg string)
+
 	// Blocked, when set, gives a reason new imports can't start right now.
 	Blocked func() string
 }
@@ -166,6 +169,9 @@ func (j *Jobs) Start(ctx context.Context, name string, fn func(ctx context.Conte
 			x.State, x.Err = JobFailed, err.Error()
 		default:
 			x.State = JobDone
+		}
+		if j.OnFinish != nil {
+			go j.OnFinish(x.Name, x.State, x.Err)
 		}
 	}()
 	return true

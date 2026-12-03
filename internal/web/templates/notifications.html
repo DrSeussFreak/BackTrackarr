@@ -1,0 +1,40 @@
+{{define "content"}}
+<div class="head"><h1>Notifications</h1></div>
+<p class="muted">Messages to Discord when things happen: someone watches something, a new episode arrives, auto-delete removes a file, something needs attention. Each kind can go to its own channel and @mention someone, as Notifiarr does, but BackTrackarr posts straight to Discord: nothing passes through anyone else.</p>
+{{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
+
+<section class="panel">
+  <h2>Discord channels</h2>
+  {{if .Channels}}
+  <table>{{range .Channels}}<tr>
+    <td><b>{{.Name}}</b><div class="muted small path">{{.Shown}}</div>{{if ge .Failing 6}}<div class="bad small">Paused: Discord refused {{.Failing}} in a row. Fix the webhook, then press Test.</div>{{else if .Failing}}<div class="warn small">The last {{.Failing}} failed.</div>{{end}}</td>
+    <td class="nowrap"><form method="post" action="/notifications/test" class="inline"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Test</button></form>
+      <form method="post" action="/notifications/channel/remove" class="inline" onsubmit="return confirm('Remove {{.Name}}?')"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Remove</button></form></td>
+  </tr>{{end}}</table>
+  {{else}}<p class="muted small">None yet.</p>{{end}}
+  <form method="post" action="/notifications/channel" class="row" autocomplete="off">
+    <input name="name" placeholder="Name, e.g. Media" size="14" aria-label="Channel name">
+    <input name="url" type="password" placeholder="Discord webhook URL" size="44" required aria-label="Discord webhook URL">
+    <button>Add channel</button>
+  </form>
+  <p class="muted small">In Discord: open the channel's settings, <b>Integrations</b>, <b>Webhooks</b>, <b>New Webhook</b>, then <b>Copy Webhook URL</b>. Anyone with that address can post to the channel, so it's kept private here and never shown again in full.</p>
+</section>
+
+{{if .Channels}}
+<form method="post" action="/notifications" class="panel" data-float-save="Notifications changed">
+  <h2>What to send, and where</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Send</th><th>To</th><th>@mention</th><th>Only for</th></tr></thead>
+    <tbody>{{range .Events}}{{$ev := .}}<tr>
+      <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div>
+        {{if eq .ID "digest"}}<label class="small">at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label>{{end}}</td>
+      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $ev.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</select></td>
+      <td><input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></td>
+      <td>{{if .PerPerson}}<select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select>{{else}}<span class="muted small">—</span>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  <p class="muted small">@mention: <code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). "Only for": pick nobody for everyone. The same event about the same title isn't repeated within 10 minutes.</p>
+  <button>Save</button>
+</form>
+{{end}}
+{{end}}

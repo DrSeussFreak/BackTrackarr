@@ -170,6 +170,7 @@ func run() (bool, error) {
 	if len(eng.HistorySources(ctx)) > 0 {
 		go eng.RunHistorySources(ctx)
 	}
+	go eng.RunNotifications(ctx) // the daily digest; other notifications go out as things happen
 	if len(cfg.Arr) > 0 {
 		go eng.RunAutoDelete(ctx) // does nothing until the master switch is on
 	}

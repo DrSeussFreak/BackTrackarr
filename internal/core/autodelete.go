@@ -190,8 +190,10 @@ type DeleteCandidate struct {
 	FromPlex  bool   // a DVR recording, deleted from Plex itself
 	PlexKey   string
 	Tagged    bool
-	Scheduled bool  // on the waiting list
-	DueAt     int64 // when it will be deleted
+	Replaced  bool   // a DVR recording of an episode Sonarr now has: goes watched or not
+	Note      string // why it goes, when that isn't "everyone watched it"
+	Scheduled bool   // on the waiting list
+	DueAt     int64  // when it will be deleted
 	eps       [][2]int
 }
 
@@ -323,6 +325,17 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 	}
 	dvr, skipped, problems := e.dvrCandidates(ctx)
 	out = append(out, dvr...)
+	replaced, replaceProblems := e.replacedRecordings(ctx)
+	seenKey := map[string]bool{}
+	for _, c := range out {
+		seenKey[c.Key] = true
+	}
+	for _, c := range replaced {
+		if !seenKey[c.Key] {
+			out = append(out, c)
+		}
+	}
+	problems = append(problems, replaceProblems...)
 	prev.Skipped = append(prev.Skipped, skipped...)
 	prev.Problems = append(prev.Problems, problems...)
 
@@ -580,7 +593,7 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("auto-delete removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
 		}
-		_ = e.st.LogDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
+		e.logDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
 	}
 	// Something that no longer meets its rule (a rewatch started, the rule or
 	// tag was removed) leaves the list and would have to wait again.
@@ -655,7 +668,7 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("delete now removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
 		}
-		_ = e.st.LogDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
+		e.logDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
 	}
 	msg := fmt.Sprintf("deleted %d", deleted)
 	if n := len(want); n > 0 {
@@ -812,5 +825,19 @@ func (e *Engine) RunAutoDelete(ctx context.Context) {
 			e.Jobs.Start(ctx, "auto-delete", e.RunAutoDeleteOnce)
 		}
 		t.Reset(autoDeleteEvery)
+	}
+}
+
+// logDelete records a delete attempt and announces it.
+func (e *Engine) logDelete(ctx context.Context, r store.DeleteLogRow) {
+	_ = e.st.LogDelete(ctx, r)
+	status := strings.TrimSpace(r.Status)
+	switch {
+	case strings.HasPrefix(status, "deleted"):
+		e.Notify(Notice{Event: "deleted", Title: r.Title + " " + r.Item, URL: "/autodelete", Dedupe: r.Instance + "|" + r.Title + "|" + r.Item,
+			Fields: [][2]string{{"From", r.Instance}, {"Watched by", r.Users}}})
+	case strings.HasPrefix(status, "failed"):
+		e.Notify(Notice{Event: "delete_failed", Title: r.Title + " " + r.Item, URL: "/autodelete", Dedupe: r.Instance + "|" + r.Title + "|" + r.Item,
+			Fields: [][2]string{{"From", r.Instance}}, Description: "The delete was refused. Details are in Deletion history and the log."})
 	}
 }
