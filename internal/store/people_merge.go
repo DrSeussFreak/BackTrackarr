@@ -44,6 +44,22 @@ func (s *Store) canonical(ctx context.Context, user string) string {
 	return user
 }
 
+// DropNamelessDuplicates removes plays recorded with no name that are the
+// same watch as someone's named play (the same title within three hours).
+// Plex "Mark as watched" scans recorded managed users' watches that way.
+func (s *Store) DropNamelessDuplicates(ctx context.Context) (int64, error) {
+	r, err := s.DB.ExecContext(ctx, `DELETE FROM plays WHERE user = '' AND EXISTS (SELECT 1 FROM plays t
+		WHERE t.user <> '' AND t.media_id = plays.media_id AND t.watched_at BETWEEN plays.watched_at - ?1 AND plays.watched_at + ?1)`, dedupeWindow)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := r.RowsAffected()
+	if n > 0 {
+		s.gen.Add(1)
+	}
+	return n, nil
+}
+
 // MergeResult says what combining two names did.
 type MergeResult struct {
 	Moved, Duplicates int64

@@ -171,6 +171,11 @@ func run() (bool, error) {
 		go eng.RunHistorySources(ctx)
 	}
 	go eng.RunNotifications(ctx) // the daily digest; other notifications go out as things happen
+	go func() { // nameless copies of named watches, from before managed users had names in scans
+		if n, err := st.DropNamelessDuplicates(ctx); err == nil && n > 0 {
+			log.Info("removed plays recorded twice, once without a name", "plays", n)
+		}
+	}()
 	if len(cfg.Arr) > 0 {
 		go eng.RunAutoDelete(ctx) // does nothing until the master switch is on
 	}

@@ -3,6 +3,7 @@
   <h1>Dashboard</h1>
   <div class="row">
     {{template "userpicker" .}}
+    {{if .User}}<a class="btn ghost" href="/history?user={{.User}}">{{person .User}}'s history →</a> <a class="btn ghost" href="/">Everyone</a>{{end}}
     <button type="button" class="ghost" id="home-customize">Customize</button>
   </div>
 </div>

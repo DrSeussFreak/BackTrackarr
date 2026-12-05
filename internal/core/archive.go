@@ -86,8 +86,19 @@ func (e *Engine) loadPlexUsers(ctx context.Context) ([]PlexUser, error) {
 		e.log.Warn("plex.tv shared users (only the owner will be covered)", "err", err)
 		return users, nil
 	}
+	acc, _ := e.plex.Accounts(ctx) // the server's names, by account id
 	for _, s := range shared {
-		users = append(users, PlexUser{Name: s.Username, Client: e.plex.As(s.Token)})
+		// A managed (Plex Home) user has no plex.tv username. Use the name the
+		// server knows them by, the same one their plays arrive under, or their
+		// "Mark as watched" plays would be recorded with no name at all.
+		name := s.Username
+		if n := acc[s.UserID]; name == "" && n != "" {
+			name = n
+		}
+		if name == "" {
+			continue
+		}
+		users = append(users, PlexUser{Name: name, Client: e.plex.As(s.Token)})
 	}
 	return users, nil
 }

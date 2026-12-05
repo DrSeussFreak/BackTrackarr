@@ -106,7 +106,7 @@
     <tr>
       <td class="nowrap mono">{{ts .WatchedAt}}</td>
       <td><span class="tag {{.Media.Kind}}">{{.Media.Kind}}</span>{{if .Private}}<span class="tag private" title="Private library: never sent to other services">private</span>{{end}} {{titlelinks .Media}}</td>
-      <td>{{person .User}}</td>
+      <td>{{if .User}}<a href="/?user={{.User}}" title="{{person .User}}: history and totals">{{person .User}}</a>{{else}}<span class="muted">nobody</span>{{end}}</td>
       <td class="muted">{{.Source}}{{if .Player}} · {{.Player}}{{end}}</td>
       <td><form method="post" action="/plays/{{.ID}}/delete" onsubmit="return confirm('Delete this play from local history?')"><button class="link" title="Delete">✕</button></form></td>
     </tr>

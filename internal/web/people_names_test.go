@@ -40,15 +40,15 @@ func TestPeopleCanBeGivenANameToShow(t *testing.T) {
 	}
 	// The name shows; what is sent back is still the person's own name.
 	hist := c.get("/history").Body.String()
-	for _, want := range []string{`<option value="xX_plexguy_77" >Dad</option>`, `<option value="kid.account" >Emma</option>`, "<td>Dad</td>", "<td>Emma</td>"} {
+	for _, want := range []string{`<option value="xX_plexguy_77" >Dad</option>`, `<option value="kid.account" >Emma</option>`, ">Dad</a></td>", ">Emma</a></td>"} {
 		if !strings.Contains(hist, want) {
 			t.Errorf("history should contain %q", want)
 		}
 	}
-	if strings.Contains(hist, "<td>kid.account</td>") {
+	if strings.Contains(hist, ">kid.account</a></td>") {
 		t.Error("history still shows the account name")
 	}
-	if p := c.get("/history?user=kid.account").Body.String(); !strings.Contains(p, "<td>Emma</td>") || strings.Contains(p, "<td>Dad</td>") {
+	if p := c.get("/history?user=kid.account").Body.String(); !strings.Contains(p, ">Emma</a></td>") || strings.Contains(p, ">Dad</a></td>") {
 		t.Error("filtering still works by the person's own name")
 	}
 	if p := c.get("/").Body.String(); !strings.Contains(p, ">Dad (1)</option>") {
@@ -76,7 +76,7 @@ func TestPeopleCanBeGivenANameToShow(t *testing.T) {
 	if p := save("", "Emma"); strings.Contains(p, `value="Dad"`) {
 		t.Error("a blank name should clear it")
 	}
-	if p := c.get("/history").Body.String(); !strings.Contains(p, "<td>xX_plexguy_77</td>") || !strings.Contains(p, "<td>Emma</td>") {
+	if p := c.get("/history").Body.String(); !strings.Contains(p, ">xX_plexguy_77</a></td>") || !strings.Contains(p, ">Emma</a></td>") {
 		t.Error("cleared name should show the account name again")
 	}
 	var n int
