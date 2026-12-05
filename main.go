@@ -171,7 +171,8 @@ func run() (bool, error) {
 		go eng.RunHistorySources(ctx)
 	}
 	go eng.RunNotifications(ctx) // the daily digest; other notifications go out as things happen
-	go func() { // nameless copies of named watches, from before managed users had names in scans
+	// Nameless copies of named watches, from before managed users had names in scans.
+	go func() {
 		if n, err := st.DropNamelessDuplicates(ctx); err == nil && n > 0 {
 			log.Info("removed plays recorded twice, once without a name", "plays", n)
 		}

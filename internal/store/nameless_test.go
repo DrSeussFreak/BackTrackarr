@@ -15,7 +15,7 @@ func TestNamelessCopiesOfWatchesAreRemoved(t *testing.T) {
 	st.UpsertMedia(ctx, &m)
 	at := time.Now().Add(-time.Hour)
 	st.RecordPlay(ctx, m.ID, "Scotty", at, "plex-webhook", "", false)
-	st.RecordPlay(ctx, m.ID, "", at.Add(20*time.Second), "plex-mark", "", false)    // the same watch, no name
+	st.RecordPlay(ctx, m.ID, "", at.Add(20*time.Second), "plex-mark", "", false)   // the same watch, no name
 	st.RecordPlay(ctx, m.ID, "", at.Add(-30*24*time.Hour), "plex-mark", "", false) // nobody else watched then: kept
 	n, err := st.DropNamelessDuplicates(ctx)
 	if err != nil || n != 1 {
