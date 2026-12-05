@@ -236,7 +236,10 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			return nil, nil, []string{name + " isn't a Plex user here, so DVR recordings can't be confirmed as watched and were skipped"}
 		}
 	}
-	shows, err := e.st.PlexShowsIn(ctx, rules.Libraries)
+	// Only shows that have .ts recordings: reading every show in a library
+	// from Plex, as "every show" used to, took minutes on a large library and
+	// listed thousands of ordinary episodes that could never be deleted here.
+	shows, err := e.st.PlexShowNamesIn(ctx, rules.Libraries)
 	if err != nil {
 		return nil, nil, []string{"The Plex archive couldn't be read, so DVR recordings were skipped"}
 	}
@@ -299,6 +302,9 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			// delete reads the item itself and insists on it.
 			if l.Type != "episode" || (l.LibrarySectionTitle != "" && !inList(rules.Libraries, l.LibrarySectionTitle)) {
 				continue
+			}
+			if !strings.HasSuffix(strings.ToLower(l.File()), ".ts") {
+				continue // not a recording: nothing to check and nothing to say
 			}
 			item := fmt.Sprintf("S%02dE%02d", l.ParentIndex, l.Index)
 			here, err := e.st.WatchedByGuid(ctx, l.GUID)
