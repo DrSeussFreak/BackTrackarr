@@ -709,6 +709,13 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 // key, name and library only. It never opens a show's stored Plex record,
 // which PlexShowsIn does for every show.
 func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]PlexEntry, error) {
+	key := strings.Join(libraries, "\x00")
+	showNamesCache.mu.Lock()
+	if c, ok := showNamesCache.m[key]; ok && showNamesCache.of == s && time.Since(c.at) < 5*time.Minute {
+		showNamesCache.mu.Unlock()
+		return c.shows, nil
+	}
+	showNamesCache.mu.Unlock()
 	libs, _, err := s.plexLibraries(ctx)
 	if err != nil {
 		return nil, err
@@ -720,12 +727,27 @@ func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]Plex
 				continue
 			}
 			// Only shows with at least one .ts file: Plex DVR records to .ts, so
-			// a show without one has no recordings to delete.
-			rows, err := s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(title,'') FROM plex_items p
-				WHERE server_id=?1 AND section_id=?2 AND type='show' AND deleted_at IS NULL
-				AND EXISTS (SELECT 1 FROM plex_items e WHERE e.server_id=?1 AND e.section_id=?2 AND e.type='episode' AND e.deleted_at IS NULL
-					AND e.grandparent_title = p.title AND lower(e.file) LIKE '%.ts')
-				ORDER BY title COLLATE NOCASE`, l.server, l.id)
+			// a show without one has no recordings to delete. The shows with
+			// recordings are found in one pass over the library's episodes;
+			// asking show by show took seconds on a large library.
+			withTS := map[string]bool{}
+			rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT grandparent_title FROM plex_items
+				WHERE server_id=? AND section_id=? AND type='episode' AND deleted_at IS NULL AND lower(file) LIKE '%.ts'`, l.server, l.id)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var t sql.NullString
+				if rows.Scan(&t) == nil && t.Valid {
+					withTS[t.String] = true
+				}
+			}
+			rows.Close()
+			if len(withTS) == 0 {
+				continue
+			}
+			rows, err = s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(title,'') FROM plex_items
+				WHERE server_id=? AND section_id=? AND type='show' AND deleted_at IS NULL ORDER BY title COLLATE NOCASE`, l.server, l.id)
 			if err != nil {
 				return nil, err
 			}
@@ -735,7 +757,9 @@ func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]Plex
 					rows.Close()
 					return nil, err
 				}
-				out = append(out, p)
+				if withTS[p.Title] {
+					out = append(out, p)
+				}
 			}
 			rows.Close()
 			if err := rows.Err(); err != nil {
@@ -744,9 +768,39 @@ func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]Plex
 		}
 	}
 	if len(out) == 0 && len(libraries) > 0 {
-		return s.PlexShowsIn(ctx, libraries) // items archived without a library id
+		var err error
+		if out, err = s.PlexShowsIn(ctx, libraries); err != nil { // items archived without a library id
+			return nil, err
+		}
 	}
+	showNamesCache.mu.Lock()
+	if showNamesCache.of != s || showNamesCache.m == nil {
+		showNamesCache.of, showNamesCache.m = s, map[string]cachedShowNames{}
+	}
+	showNamesCache.m[key] = cachedShowNames{at: time.Now(), shows: out}
+	showNamesCache.mu.Unlock()
 	return out, nil
+}
+
+// ForgetPlexShows drops the remembered DVR shows list, after the Plex archive
+// changes.
+func ForgetPlexShows() {
+	showNamesCache.mu.Lock()
+	showNamesCache.m = nil
+	showNamesCache.mu.Unlock()
+}
+
+// showNamesCache keeps the DVR shows list for a few minutes: every Auto-delete
+// page load asks, and recordings change far less often than that.
+var showNamesCache struct {
+	mu sync.Mutex
+	of *Store
+	m  map[string]cachedShowNames
+}
+
+type cachedShowNames struct {
+	at    time.Time
+	shows []PlexEntry
 }
 
 // PlexShowsIn lists the archived shows in the given libraries.

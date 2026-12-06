@@ -149,3 +149,19 @@ func TestContinueWatching(t *testing.T) {
 		t.Fatalf("after the sequel: %+v", got.Movies)
 	}
 }
+
+func TestPartTitles(t *testing.T) {
+	for in, want := range map[string]string{
+		"All Good Things... (2)":          "all good things...",
+		"All Good Things...":              "all good things...",
+		"The Best of Both Worlds, Part 2": "the best of both worlds",
+		"Chain of Command: Part II":       "chain of command",
+		"Unification (Part 1)":            "unification",
+		"Part 2":                          "",
+		"Emergence":                       "emergence",
+	} {
+		if got := partTitle(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}

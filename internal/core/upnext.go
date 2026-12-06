@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -217,10 +218,22 @@ func (e *Engine) nextEpisodes(ctx context.Context, user string) ([]NextEpisode, 
 		if far[0] == 0 {
 			continue // only specials, or nothing numbered: nothing to continue from
 		}
+		// The parts of a two-part episode often reach the history as one
+		// ("All Good Things..." watched, "All Good Things... (2)" never), so a
+		// later part of a watched episode counts as watched.
+		seenTitles := map[string]bool{}
+		for _, ep := range have {
+			if seen[[2]int{ep.Season, ep.Episode}] {
+				seenTitles[partTitle(ep.Title)] = true
+			}
+		}
 		var next *NextEpisode
 		for _, ep := range have {
 			after := ep.Season > far[0] || (ep.Season == far[0] && ep.Episode > far[1])
 			if !after || seen[[2]int{ep.Season, ep.Episode}] {
+				continue
+			}
+			if t := partTitle(ep.Title); t != "" && t != strings.ToLower(strings.TrimSpace(ep.Title)) && seenTitles[t] {
 				continue
 			}
 			if next == nil {
@@ -437,6 +450,14 @@ func (e *Engine) refreshComingSoon() {
 		}
 	}
 	c.soon, c.soonAt, c.soonOK = soon, time.Now(), true
+}
+
+var partSuffix = regexp.MustCompile(`(?i)\s*(\(\s*(\d+|part\s*\d+)\s*\)|[,:-]?\s*part\s*(\d+|one|two|three|i{1,3}))\s*$`)
+
+// partTitle is an episode title without a "(2)" or "Part 2" ending, in lower
+// case, so the parts of one story compare equal.
+func partTitle(t string) string {
+	return strings.ToLower(strings.TrimSpace(partSuffix.ReplaceAllString(strings.TrimSpace(t), "")))
 }
 
 func episodeCode(season, episode int) string {

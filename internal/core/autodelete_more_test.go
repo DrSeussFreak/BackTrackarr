@@ -288,6 +288,7 @@ func TestDVRRecordingsAreDeletedFromPlex(t *testing.T) {
 		"grandparentTitle": "Jeopardy!", "grandparentRatingKey": "30", "viewCount": 1, "librarySectionTitle": "DVR",
 		"Media": []any{map[string]any{"Part": []any{map[string]any{"file": "/dvr/Jeopardy/S40E04.ts"}}}}})
 	st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_title,type,title,data,seen_at) VALUES('srvA','30','DVR','show','Jeopardy!',?,1)`, packForTest(t, `{}`))
+	store.ForgetPlexShows() // written straight to the table here, not through the archive
 	m4 := model.Media{Kind: model.Episode, ShowTitle: "Jeopardy!", Season: 40, Episode: 4, Title: "x", PlexGUID: "plex://episode/j31", ShowIDs: model.IDs{TVDB: 77}}
 	st.UpsertMedia(ctx, &m4)
 	st.RecordPlay(ctx, m4.ID, "alice", time.Now().Add(-72*time.Hour), "plex-webhook", "", false)

@@ -154,6 +154,9 @@ func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
 		plexLibCache.mu.Unlock()
 	}
 	changed := oldHash != hash
+	if id == 0 || changed {
+		ForgetPlexShows() // a new or changed recording can change which shows have one
+	}
 	if id != 0 && changed && len(oldData) > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plex_versions(kind,ref_id,captured_at,hash,data) VALUES('item',?,?,?,?)`,
 			id, now, oldHash, oldData); err != nil {
