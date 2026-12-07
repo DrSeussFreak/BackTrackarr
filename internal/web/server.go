@@ -655,12 +655,16 @@ func (s *Server) apiUpNext(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, next)
 }
 
+// apiStats answers at once, like the dashboard: the last totals worked out,
+// refreshed in the background when plays have come in since. Working them
+// out on a big history can take a minute, far too long for an app to wait.
+// X-Stats-Updating says newer totals are on the way.
 func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
-	st, err := s.st.Stats(r.Context(), r.URL.Query().Get("user"))
-	if err != nil {
-		s.fail(w, err)
-		return
+	st, updating := s.st.StatsNow(r.Context(), r.URL.Query().Get("user"))
+	if updating {
+		w.Header().Set("X-Stats-Updating", "1")
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, st)
 }
 
