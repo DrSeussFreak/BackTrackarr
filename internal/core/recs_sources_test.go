@@ -634,15 +634,15 @@ func TestAlreadyWatchedRecommendation(t *testing.T) {
 	if err != nil || !recorded || title != "Thief" {
 		t.Fatalf("movie: %q %v %v", title, recorded, err)
 	}
-	if _, recorded, err = eng.RecWatched(ctx, show); err != nil || recorded {
-		t.Fatalf("a show is set aside, not recorded as one play: %v %v", recorded, err)
+	if _, recorded, err = eng.RecWatched(ctx, show); err != nil || !recorded {
+		t.Fatalf("a show's episodes are recorded in the background: %v %v", recorded, err)
 	}
 	if s, _ := st.Stats(ctx, "me"); s.Movies != 1 || s.Episodes != 0 {
 		t.Fatalf("plays: %+v", s)
 	}
 	rows, _ := st.History(ctx, store.HistoryQuery{User: "me", Limit: 5})
-	if len(rows) != 1 || rows[0].Source != "manual" || time.Since(time.Unix(rows[0].WatchedAt, 0)) > time.Minute {
-		t.Fatalf("the play should be recorded at press time: %+v", rows)
+	if len(rows) != 1 || rows[0].Source != "manual" || time.Unix(rows[0].WatchedAt, 0).Year() != 1981 {
+		t.Fatalf("the play should be recorded when the movie came out (1981): %+v", rows)
 	}
 	aside, _ := st.IgnoredRecs(ctx, "me")
 	if len(aside) != 2 || !aside[0].Watched || !aside[1].Watched {
@@ -698,7 +698,7 @@ func TestHundredsAreBuiltOverManyRequests(t *testing.T) {
 	if len(f.geminiBodies) != 4 { // 30 a call
 		t.Fatalf("calls: %d", len(f.geminiBodies))
 	}
-	if !strings.Contains(f.geminiBodies[0], "Recommend 40 titles") || !strings.Contains(f.geminiBodies[3], "Recommend 15 titles") ||
+	if !strings.Contains(f.geminiBodies[0], "Recommend 40 titles") || !strings.Contains(f.geminiBodies[3], "Recommend 30 titles") ||
 		!strings.Contains(f.geminiBodies[3], "- Film 0089") {
 		t.Fatal("each call should ask for a batch and name what was already offered")
 	}
@@ -850,5 +850,26 @@ func TestInstanceChooser(t *testing.T) {
 	}
 	if eng.ArrDefault(ctx, "show") != "sonarr" {
 		t.Fatal("shows default to the first Sonarr")
+	}
+}
+
+// Titles marked "already watched" before they were added to history are
+// recorded once, on their release dates, and never twice.
+func TestBackfillRecordsWatchedAsideOnce(t *testing.T) {
+	f := &aiFake{}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	if err := st.MarkRecWatched(ctx, "me", "movie", "Thief", 1981); err != nil {
+		t.Fatal(err)
+	}
+	if n := eng.BackfillRecWatched(ctx); n != 1 {
+		t.Fatalf("backfilled %d, want 1", n)
+	}
+	if n := eng.BackfillRecWatched(ctx); n != 0 {
+		t.Fatalf("second backfill: %d", n)
+	}
+	rows, _ := st.History(ctx, store.HistoryQuery{User: "me", Limit: 5})
+	if len(rows) != 1 || time.Unix(rows[0].WatchedAt, 0).Year() != 1981 {
+		t.Fatalf("history: %+v", rows)
 	}
 }

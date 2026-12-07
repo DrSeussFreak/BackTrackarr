@@ -109,10 +109,17 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tm.mark("list")
-	ignored, err := s.st.IgnoredRecs(ctx, user)
+	aside, err := s.st.IgnoredRecs(ctx, user)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	// Set aside is for ignored titles only; watched ones are in the history.
+	ignored := aside[:0:0]
+	for _, a := range aside {
+		if !a.Watched {
+			ignored = append(ignored, a)
+		}
 	}
 	tm.mark("ignored")
 	runs, err := s.st.RecentRecRuns(ctx, user, 8)
@@ -299,15 +306,12 @@ func (s *Server) recWatched(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, recsURL(user), "Couldn't mark it watched: "+err.Error())
 		return
 	}
-	if rec.Kind == "show" {
-		// A show has many plays to record: show what marking it would do.
-		s.flash(w, r, "/mark?kind=show&show="+url.QueryEscape(title)+"&user="+url.QueryEscape(user)+"&back="+url.QueryEscape(s.recBack(r, user)),
-			title+" won't be recommended again. You can also record its episodes as watched below.")
-		return
-	}
 	msg := "Marked " + title + " as already watched. It won't be recommended again."
-	if recorded {
-		msg = "Marked " + title + " as watched just now, and it won't be recommended again."
+	switch {
+	case rec.Kind == "show":
+		msg = "Recording " + title + "'s episodes as watched on their air dates. It won't be recommended again."
+	case recorded:
+		msg = "Added " + title + " to your history on its release date. It won't be recommended again."
 	}
 	if left, err := s.st.VisibleRecCount(ctx, user); err == nil && left < recTopUpBelow && s.eng.RefreshRecs(user) {
 		msg += " Getting more recommendations."
@@ -384,7 +388,7 @@ func (s *Server) recBulk(w http.ResponseWriter, r *http.Request) {
 		}
 		msg := "Ignored " + strconv.Itoa(done) + " titles. They won't be recommended again."
 		if r.PostForm.Get("do") == "watched" {
-			msg = "Marked " + strconv.Itoa(done) + " titles as already watched. They won't be recommended again."
+			msg = "Added " + strconv.Itoa(done) + " titles to your history on their release dates. They won't be recommended again."
 		}
 		s.flash(w, r, backTo, msg)
 	default:

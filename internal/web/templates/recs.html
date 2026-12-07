@@ -140,7 +140,7 @@
             <button class="ghost">Add</button>{{end}}
           </form>
           {{end}}
-          <form method="post" action="/recs/{{.ID}}/watched" class="inline"><button class="ghost" title="{{if eq .Kind "movie"}}Record it as watched now, and never recommend it again{{else}}Never recommend it again, and treat it as watched{{end}}">Already watched</button></form>
+          <form method="post" action="/recs/{{.ID}}/watched" class="inline"><button class="ghost" title="{{if eq .Kind "movie"}}Add it to your history on its release date, and never recommend it again{{else}}Add its episodes to your history on their air dates, and never recommend it again{{end}}">Already watched</button></form>
           <form method="post" action="/recs/{{.ID}}/ignore" class="inline"><button class="ghost" title="Never recommend this again">Ignore</button></form>
         </td>
       </tr>
@@ -182,12 +182,12 @@
 {{if .Ignored}}
 <section class="panel" id="ignored">
   <details>
-    <summary><b>Set aside</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} ignored or already watched, which won't be recommended{{if .User}} to {{person .User}}{{end}}</span></summary>
+    <summary><b>Set aside</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} ignored, which won't be recommended{{if .User}} to {{person .User}}{{end}}</span></summary>
     <table>
       <tbody>
       {{range .Ignored}}
         <tr>
-          <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{.Title}}{{if .Year}} ({{.Year}}){{end}} <span class="muted small">{{if .Watched}}already watched{{else}}ignored{{end}} {{ts .At}}</span></td>
+          <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{.Title}}{{if .Year}} ({{.Year}}){{end}} <span class="muted small">ignored {{ts .At}}</span></td>
           <td class="nowrap"><form method="post" action="/recs/unignore" class="inline">
             <input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="norm" value="{{.Norm}}">
             <button class="ghost">Restore</button></form></td>

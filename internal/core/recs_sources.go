@@ -205,6 +205,9 @@ func (e *Engine) RunRecRefresh(ctx context.Context) {
 	if n := e.FillMissingRecDetails(ctx); n > 0 {
 		e.log.Info("added plots and ratings to earlier recommendations", "count", n)
 	}
+	if n := e.BackfillRecWatched(ctx); n > 0 {
+		e.log.Info("recorded titles marked already watched on their release dates", "count", n)
+	}
 	every := e.cfg.RecRefresh
 	if every <= 0 {
 		return

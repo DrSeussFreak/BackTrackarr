@@ -292,3 +292,32 @@ func (s *Store) SetRecRunError(ctx context.Context, id int64, msg, detail string
 	_, err := s.DB.ExecContext(ctx, `UPDATE rec_runs SET error=?, error_detail=? WHERE id=?`, ns(msg), ns(detail), id)
 	return err
 }
+
+// WatchedAside is a recommended title someone marked as already watched,
+// with the ids its recommendation carried.
+type WatchedAside struct {
+	User, Kind, Title, IMDB string
+	Year, TMDB              int
+}
+
+// WatchedAsideRecs lists every title marked "already watched" from
+// recommendations.
+func (s *Store) WatchedAsideRecs(ctx context.Context) ([]WatchedAside, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.user, i.kind, i.title, COALESCE(i.year,0),
+		COALESCE((SELECT c.tmdb FROM recs c JOIN rec_runs r ON r.id=c.run_id WHERE r.user=i.user AND c.kind=i.kind AND c.title=i.title ORDER BY c.id DESC LIMIT 1),0),
+		COALESCE((SELECT c.imdb FROM recs c JOIN rec_runs r ON r.id=c.run_id WHERE r.user=i.user AND c.kind=i.kind AND c.title=i.title ORDER BY c.id DESC LIMIT 1),'')
+		FROM rec_ignores i WHERE i.reason='watched' ORDER BY i.created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WatchedAside
+	for rows.Next() {
+		var w WatchedAside
+		if err := rows.Scan(&w.User, &w.Kind, &w.Title, &w.Year, &w.TMDB, &w.IMDB); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}

@@ -252,7 +252,7 @@ func RecRequestsFor(count int) int {
 }
 
 // recRounds is the most follow-up calls one request may make.
-func recRounds(count int) int { return 2 + count/8 }
+func recRounds(count int) int { return 3 + count/8 }
 
 // Recommend adds titles to a person's running list, asking each service as
 // many times as it takes: every call is told what's already listed, and each
@@ -307,7 +307,8 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	promptFor := func(n int) string {
 		return strings.Replace(base, recCountMark, strconv.Itoa(n), 1)
 	}
-	askFor := func(left int) int { return min(recBatch, max(left+left/2, 5)) } // extra: some get filtered out
+	// Ask for plenty: for a heavy viewer most picks are already watched or owned.
+	askFor := func(left int) int { return min(recBatch, max(left*3, 20)) }
 	run := func(p string) string {
 		report("asking " + p + "…")
 		prompt := promptFor(askFor(req.Count))
@@ -374,7 +375,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		got := len(run.Recs)
 		offered := recs
 		empty := 0
-		for round := 0; round < recRounds(req.Count) && got < req.Count && len(recs) > 0 && empty < 2 && ctx.Err() == nil; round++ {
+		for round := 0; round < recRounds(req.Count) && got < req.Count && len(recs) > 0 && empty < 3 && ctx.Err() == nil; round++ {
 			report(fmt.Sprintf("%s: %d of %d found so far, asking for more…", p, got, req.Count))
 			var b strings.Builder
 			b.WriteString(promptFor(askFor(req.Count-got)) + "\n\nYou already suggested these. The viewer has seen or owns most of them, so suggest different titles, and look further from the obvious picks:\n")

@@ -69,7 +69,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		t.Fatalf("ignore: %d", w.Code)
 	}
 	body = c.get("/recs").Body.String()
-	if strings.Contains(body, "Kubrick") || !strings.Contains(body, "Red Dwarf") || !strings.Contains(body, "1 title ignored or already watched, which won't be recommended") {
+	if strings.Contains(body, "Kubrick") || !strings.Contains(body, "Red Dwarf") || !strings.Contains(body, "1 title ignored, which won't be recommended") {
 		t.Fatal("an ignored title should leave the list and appear under Ignored")
 	}
 	w = c.form("/recs/unignore", url.Values{"user": {""}, "kind": {"movie"}, "norm": {store.NormTitle("Paths of Glory")}})
@@ -92,13 +92,13 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		t.Fatalf("a request without the OK must not run: %d runs", len(runs))
 	}
 
-	// Already watched sets a show aside without recording a single play.
+	// Already watched takes it off the list; Set aside is only for ignored titles.
 	w = c.form("/recs/"+strconv.FormatInt(run.Recs[1].ID, 10)+"/watched", nil)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("watched: %d", w.Code)
 	}
-	if body = c.get("/recs").Body.String(); strings.Contains(body, "Sci-fi") || !strings.Contains(body, "already watched 20") {
-		t.Fatal("an already-watched title should leave the list and show under Set aside")
+	if body = c.get("/recs").Body.String(); strings.Contains(body, "Sci-fi") || strings.Contains(body, "already watched 20") {
+		t.Fatal("an already-watched title should leave the list and not show under Set aside")
 	}
 
 	// Each person sees only their own runs.
