@@ -19,11 +19,32 @@ import (
 // (OMDB_API_KEY). Lookups are kept in the kv table for a month.
 
 type titleDetails struct {
-	IMDB     string  `json:"imdb,omitempty"`
-	TVDB     int     `json:"tvdb,omitempty"`
-	Overview string  `json:"overview,omitempty"`
-	Rating   float64 `json:"rating,omitempty"`
-	Votes    int     `json:"votes,omitempty"`
+	IMDB     string   `json:"imdb,omitempty"`
+	TVDB     int      `json:"tvdb,omitempty"`
+	Overview string   `json:"overview,omitempty"`
+	Rating   float64  `json:"rating,omitempty"`
+	Votes    int      `json:"votes,omitempty"`
+	Titles   []string `json:"titles,omitempty"` // its title and original title
+	Year     int      `json:"year,omitempty"`
+}
+
+// matches reports whether TMDB's entry is the recommended title: same name
+// (or original name) and, when both are known, a year at most one apart.
+func (d *titleDetails) matches(title string, year int) bool {
+	want := store.NormTitle(title)
+	for _, t := range d.Titles {
+		if store.NormTitle(t) == want {
+			return year == 0 || d.Year == 0 || abs(d.Year-year) <= 1
+		}
+	}
+	return false
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func (e *Engine) tmdbDetails(ctx context.Context, kind string, id int) (*titleDetails, error) {
@@ -31,7 +52,7 @@ func (e *Engine) tmdbDetails(ctx context.Context, kind string, id int) (*titleDe
 	if kind == "show" {
 		typ = "tv"
 	}
-	key := fmt.Sprintf("details|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
+	key := fmt.Sprintf("details2|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
 	if v, _ := e.st.GetKV(ctx, key); v != "" {
 		var d titleDetails
 		if json.Unmarshal([]byte(v), &d) == nil {
@@ -43,6 +64,12 @@ func (e *Engine) tmdbDetails(ctx context.Context, kind string, id int) (*titleDe
 		Overview string  `json:"overview"`
 		Rating   float64 `json:"vote_average"`
 		Votes    int     `json:"vote_count"`
+		Title    string  `json:"title"`
+		Name     string  `json:"name"`
+		OrigT    string  `json:"original_title"`
+		OrigN    string  `json:"original_name"`
+		Released string  `json:"release_date"`
+		FirstAir string  `json:"first_air_date"`
 		External struct {
 			IMDB string `json:"imdb_id"`
 			TVDB int    `json:"tvdb_id"`
@@ -51,7 +78,13 @@ func (e *Engine) tmdbDetails(ctx context.Context, kind string, id int) (*titleDe
 	if err := e.tmdb(ctx, fmt.Sprintf("/%s/%d", typ, id), url.Values{"append_to_response": {"external_ids"}}, &res); err != nil {
 		return nil, err
 	}
-	d := &titleDetails{IMDB: res.IMDB, TVDB: res.External.TVDB, Overview: strings.TrimSpace(res.Overview), Rating: res.Rating, Votes: res.Votes}
+	d := &titleDetails{IMDB: res.IMDB, TVDB: res.External.TVDB, Overview: strings.TrimSpace(res.Overview), Rating: res.Rating, Votes: res.Votes,
+		Year: yearOf(res.Released + res.FirstAir)}
+	for _, t := range []string{res.Title, res.Name, res.OrigT, res.OrigN} {
+		if t = strings.TrimSpace(t); t != "" {
+			d.Titles = append(d.Titles, t)
+		}
+	}
 	if d.IMDB == "" {
 		d.IMDB = res.External.IMDB
 	}
@@ -129,6 +162,20 @@ func (e *Engine) fillRecDetails(ctx context.Context, rec *store.Rec) {
 	if e.cfg.TMDBKey == "" {
 		return
 	}
+	var d *titleDetails
+	if rec.TMDB != 0 {
+		// An id the service remembered can belong to another title: keep it
+		// only when TMDB's entry has the same name and year.
+		got, err := e.tmdbDetails(ctx, rec.Kind, rec.TMDB)
+		if err != nil {
+			return
+		}
+		if got.matches(rec.Title, rec.Year) {
+			d = got
+		} else {
+			rec.TMDB, rec.TVDB, rec.IMDB, rec.Providers = 0, 0, "", nil
+		}
+	}
 	if rec.TMDB == 0 {
 		h, err := e.lookup(ctx, rec.Kind, rec.Title, rec.Year)
 		if err != nil {
@@ -149,9 +196,11 @@ func (e *Engine) fillRecDetails(ctx context.Context, rec *store.Rec) {
 	if len(rec.Providers) == 0 {
 		rec.Providers, _ = e.WatchProviders(ctx, rec.Kind, rec.TMDB)
 	}
-	d, err := e.tmdbDetails(ctx, rec.Kind, rec.TMDB)
-	if err != nil {
-		return
+	if d == nil {
+		var err error
+		if d, err = e.tmdbDetails(ctx, rec.Kind, rec.TMDB); err != nil {
+			return
+		}
 	}
 	rec.Overview, rec.TMDBRating, rec.TMDBVotes = d.Overview, d.Rating, d.Votes
 	if d.IMDB != "" {
@@ -197,9 +246,17 @@ func (e *Engine) recWhy(ctx context.Context, titles []any, known map[string]stri
 
 // FillMissingRecDetails looks up the plot and ratings of recommendations
 // that don't have them yet, such as ones made before those were shown.
+const recRecheckKey = "recdetails_recheck_v1"
+
 func (e *Engine) FillMissingRecDetails(ctx context.Context) int {
 	if e.cfg.TMDBKey == "" {
 		return 0
+	}
+	if v, _ := e.st.GetKV(ctx, recRecheckKey); v == "" {
+		// Details saved before ids were checked may belong to another title.
+		if e.st.ClearRecDetails(ctx) == nil {
+			_ = e.st.SetKV(ctx, recRecheckKey, strconv.FormatInt(time.Now().Unix(), 10))
+		}
 	}
 	list, err := e.st.RecsMissingDetails(ctx, 2000)
 	if err != nil {

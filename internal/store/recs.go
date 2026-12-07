@@ -334,9 +334,15 @@ func (s *Store) RecsMissingDetails(ctx context.Context, limit int) ([]Rec, error
 // SetRecDetails saves a recommendation's ids, plot and ratings.
 func (s *Store) SetRecDetails(ctx context.Context, c *Rec) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE recs SET imdb=?, tmdb=?, tvdb=?, overview=?, tmdb_rating=?, tmdb_votes=?,
-		imdb_rating=?, imdb_votes=?, rt=?, detail_at=? WHERE id=?`,
+		imdb_rating=?, imdb_votes=?, rt=?, providers=?, detail_at=? WHERE id=?`,
 		ns(c.IMDB), ni(c.TMDB), ni(c.TVDB), ns(c.Overview), nf(c.TMDBRating), ni(c.TMDBVotes),
-		nf(c.IMDBRating), ni(c.IMDBVotes), ns(c.RT), time.Now().Unix(), c.ID)
+		nf(c.IMDBRating), ni(c.IMDBVotes), ns(c.RT), jsonList(c.Providers), time.Now().Unix(), c.ID)
+	return err
+}
+
+// ClearRecDetails marks every recommendation's details to be looked up again.
+func (s *Store) ClearRecDetails(ctx context.Context) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE recs SET detail_at=NULL`)
 	return err
 }
 

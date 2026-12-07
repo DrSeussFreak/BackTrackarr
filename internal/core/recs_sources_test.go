@@ -873,3 +873,35 @@ func TestBackfillRecordsWatchedAsideOnce(t *testing.T) {
 		t.Fatalf("history: %+v", rows)
 	}
 }
+
+// A TMDB id the service remembered that belongs to another title is dropped,
+// and the title is found by name instead.
+func TestWrongTMDBIdIsReplaced(t *testing.T) {
+	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/3/tv/99":
+			json.NewEncoder(w).Encode(map[string]any{"name": "Adventures of Sonic the Hedgehog", "first_air_date": "1993-09-06", "overview": "Sonic and Tails."})
+		case "/3/search/tv":
+			json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"id": 22, "name": "Californication", "first_air_date": "2007-08-13"}}})
+		case "/3/tv/22", "/3/tv/22/external_ids":
+			json.NewEncoder(w).Encode(map[string]any{"name": "Californication", "first_air_date": "2007-08-13", "overview": "A troubled novelist.", "external_ids": map[string]any{"imdb_id": "tt0904208"}})
+		case "/3/tv/22/watch/providers", "/3/tv/99/watch/providers":
+			json.NewEncoder(w).Encode(map[string]any{"results": map[string]any{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(meta.Close)
+	eng, _ := recEngine(t, &aiFake{})
+	eng.cfg.TMDBKey, eng.cfg.TMDBURL = "k", meta.URL
+	rec := store.Rec{Kind: "show", Title: "Californication", Year: 2007, TMDB: 99, IMDB: "tt0000001"}
+	eng.fillRecDetails(context.Background(), &rec)
+	if rec.TMDB != 22 || rec.Overview != "A troubled novelist." || rec.IMDB != "tt0904208" {
+		t.Fatalf("rec: %+v", rec)
+	}
+	right := store.Rec{Kind: "show", Title: "Californication", Year: 2007, TMDB: 22}
+	eng.fillRecDetails(context.Background(), &right)
+	if right.TMDB != 22 || right.Overview != "A troubled novelist." {
+		t.Fatalf("a matching id should be kept: %+v", right)
+	}
+}
