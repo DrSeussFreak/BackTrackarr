@@ -101,8 +101,9 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		t.Fatal("an already-watched title should leave the list and not show under Set aside")
 	}
 
-	// Each person sees only their own runs.
-	if body = c.get("/recs?user=Someone").Body.String(); strings.Contains(body, "Red Dwarf") || !strings.Contains(body, "No recommendations yet") {
+	// Each person sees only their own runs. (The Jobs panel is shared, and may
+	// still show the background job recording Red Dwarf's episodes.)
+	if body = withoutJobs(c.get("/recs?user=Someone").Body.String()); strings.Contains(body, "Red Dwarf") || !strings.Contains(body, "No recommendations yet") {
 		t.Fatal("another person's page should be empty")
 	}
 	if w := c.form("/recs", url.Values{"user": {"x"}, "src_shown": {"1"}, "claude_model": {"claude-mid-8"}, "gemini_model": {"bad model!"}}); !strings.HasPrefix(w.Header().Get("Location"), "/recs?user=x") {
@@ -199,4 +200,17 @@ func TestRecsListPagesSortsAndBulk(t *testing.T) {
 	if body = c.get("/recs").Body.String(); !strings.Contains(body, "Tick at least one title first.") {
 		t.Error("nothing ticked should say so")
 	}
+}
+
+// withoutJobs drops the shared Jobs panel from a page.
+func withoutJobs(body string) string {
+	i := strings.Index(body, `id="jobs-panel"`)
+	if i < 0 {
+		return body
+	}
+	j := strings.Index(body[i:], "</section>")
+	if j < 0 {
+		return body[:i]
+	}
+	return body[:i] + body[i+j:]
 }
