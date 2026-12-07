@@ -354,6 +354,13 @@ copy, checks every table, and then switches to it.
   that page, after an encrypted backup passes its check.
 - **Google Drive** receives only encrypted backups. It uses your own Google
   client and the `drive.file` scope, so the app sees only files it created.
+  Backups go in My Drive > `App Backups` > `BackTrackarr` (`GDRIVE_FOLDER`,
+  a path with `/` between folders). Each folder is reused if the app can see
+  it and made if not. With `drive.file` it can see an `App Backups` made by
+  another app only when that app uses the same Google Cloud project; if not,
+  BackTrackarr makes its own `App Backups`. When the path changes, backups
+  already in Drive move to the new folder (same files), and an old folder
+  BackTrackarr made goes to Drive's trash once nothing is left in it.
 
 **Standard backups.** With encryption on, backups can be ordinary 7z archives
 protected with AES-256, which 7-Zip, Keka, PeaZip or p7zip open without

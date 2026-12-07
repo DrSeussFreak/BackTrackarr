@@ -25,6 +25,8 @@ func TestTitleDetailsComeFromPlexThenTMDB(t *testing.T) {
 				"genres":[{"name":"Action"},{"name":"Science Fiction"}],"credits":{"cast":[{"name":"Keanu Reeves"},{"name":"Carrie-Anne Moss"}]}}`)
 		case r.URL.Path == "/t/p/w342/abc123.jpg":
 			w.Write(tinyPNG)
+		case strings.HasPrefix(r.URL.Path, "/3/search/"):
+			io.WriteString(w, `{"results":[]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -37,14 +39,16 @@ func TestTitleDetailsComeFromPlexThenTMDB(t *testing.T) {
 		packForTest(t, `{"summary":"A crew of thieves.","duration":10200000,"originallyAvailableAt":"1995-12-15","contentRating":"R","thumb":"/library/metadata/10/thumb/1",
 			"Genre":[{"tag":"Crime"},{"tag":"Drama"}],"Role":[{"tag":"Al Pacino"},{"tag":"Robert De Niro"}]}`))
 
-	// In Plex: everything comes from Plex, and TMDB isn't asked.
+	// In Plex: Plex's own details win. TMDB is asked once for links and cast
+	// (here it doesn't know the title), and that answer is kept.
 	heat := eng.MovieInfo(ctx, model.Media{Kind: model.Movie, Title: "Heat", Year: 1995})
 	if heat.From != "Plex" || heat.Summary != "A crew of thieves." || heat.Minutes != 170 || heat.Rated != "R" || heat.Poster != "/art/plex/10" ||
 		strings.Join(heat.Genres, ",") != "Crime,Drama" || strings.Join(heat.Cast, ",") != "Al Pacino,Robert De Niro" {
 		t.Fatalf("Heat: %+v", heat)
 	}
-	if tmdbHits != 0 {
-		t.Fatalf("TMDB was asked about a title Plex already describes: %d", tmdbHits)
+	eng.MovieInfo(ctx, model.Media{Kind: model.Movie, Title: "Heat", Year: 1995})
+	if tmdbHits != 1 {
+		t.Fatalf("TMDB should be asked once about a title Plex describes, got %d", tmdbHits)
 	}
 	// Not in Plex: TMDB, and only once a month.
 	matrix := model.Media{Kind: model.Movie, Title: "The Matrix", Year: 1999, IDs: model.IDs{TMDB: 603}}
@@ -53,7 +57,7 @@ func TestTitleDetailsComeFromPlexThenTMDB(t *testing.T) {
 		t.Fatalf("Matrix: %+v", info)
 	}
 	eng.MovieInfo(ctx, matrix)
-	if tmdbHits != 1 {
+	if tmdbHits != 2 {
 		t.Fatalf("details should be kept, TMDB was asked %d times", tmdbHits)
 	}
 	// Unknown everywhere: an empty answer, never an error.
@@ -71,7 +75,7 @@ func TestTitleDetailsComeFromPlexThenTMDB(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if f.thumbs != 1 || tmdbHits != 3 { // details, one search for the unknown title, one picture
+	if f.thumbs != 1 || tmdbHits != 4 { // a search for Heat, details, a search for the unknown title, one picture
 		t.Fatalf("posters should be cached: plex %d, tmdb %d", f.thumbs, tmdbHits)
 	}
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, "art", "plex-10")); err != nil {

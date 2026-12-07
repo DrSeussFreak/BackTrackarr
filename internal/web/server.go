@@ -124,6 +124,7 @@ var funcs = template.FuncMap{
 	"ratedfrom":  ratedFrom,
 	"showurl":    showURL,
 	"day":        dayText,
+	"datestr":    dateText,
 	"soonwhen":   soonWhen,
 	"hourList": func() []int {
 		out := make([]int, 24)

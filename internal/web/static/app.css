@@ -274,6 +274,15 @@ a.title:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .titleinfo { display: flex; gap: 18px; align-items: flex-start; }
 .titleinfo .poster { border-radius: 8px; flex: none; height: auto; background: var(--panel); }
 .titleinfo p { margin: 0 0 8px; }
+.titleinfo .titlebody { min-width: 0; flex: 1; }
+.titleinfo h3 { margin: 12px 0 6px; font-weight: 600; }
+.castlist { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; font-size: 13px; }
+.castlist li { display: flex; gap: 8px; align-items: center; }
+.castlist img, .castlist .nophoto { width: 36px; height: 54px; object-fit: cover; border-radius: 4px; flex: none; background: var(--panel); }
+.titleinfo .links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.titleinfo .links .tag { font-size: 12px; padding: 3px 8px; margin: 0; }
+.librarylist { list-style: none; padding: 0; margin: 0 0 8px; }
+.librarylist li { margin: 0 0 4px; }
 @media (max-width: 560px) { .titleinfo { flex-direction: column; } .titleinfo .poster { width: 120px; } }
 
 table.catalog td { vertical-align: middle; }

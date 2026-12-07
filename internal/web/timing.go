@@ -145,3 +145,16 @@ func soonWhen(unix int64, dateOnly bool) string {
 	}
 	return t.Format("Mon Jan 2") + ", " + clock
 }
+
+// dateText says when a YYYY-MM-DD date is, the way dayText does.
+func dateText(ymd string) string {
+	t, err := time.ParseInLocation("2006-01-02", ymd, time.Local)
+	if err != nil {
+		return ymd
+	}
+	day := dayText(t.Unix())
+	if full := t.Format("Jan 2, 2006"); !strings.HasPrefix(full, day) {
+		return day + ", " + full
+	}
+	return t.Format("Jan 2, 2006")
+}

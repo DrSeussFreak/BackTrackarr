@@ -12,8 +12,9 @@ change only the files it creates itself; it cannot read anything else in
 your Drive.
 
 It uses that permission for one thing: uploading its own backups, which are
-encrypted on your server before they leave it, and deleting its older
-backups so only the number you choose are kept. The sign-in it receives from
+encrypted on your server before they leave it, making the folders that hold
+them, moving its own backups when you change that folder, and deleting its
+older backups so only the number you choose are kept. The sign-in it receives from
 Google stays in your server's encrypted database and is used for nothing
 else. Disconnect at any time from Security, Encryption and backups, or
 remove access in your Google Account under Security, Third-party apps.

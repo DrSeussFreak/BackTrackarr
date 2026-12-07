@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
 
 // Backups go to the owner's Google Drive only after they're encrypted here, so
@@ -27,9 +29,11 @@ const (
 	driveScope     = "https://www.googleapis.com/auth/drive.file"
 	driveTokenKey  = "gdrive|token"
 	driveFolderKey = "gdrive|folder"
-	driveStatusKey = "gdrive|status"
-	driveChunk     = 4 << 20 // a multiple of 256 KiB, as Google requires
-	driveMark      = "backtrackarr"
+	// The GDRIVE_FOLDER path the cached folder was found for.
+	driveFolderPathKey = "gdrive|folderpath"
+	driveStatusKey     = "gdrive|status"
+	driveChunk         = 4 << 20 // a multiple of 256 KiB, as Google requires
+	driveMark          = "backtrackarr"
 )
 
 // Replaced in tests.
@@ -223,7 +227,7 @@ func (e *Engine) DriveDisconnect(ctx context.Context) error {
 			_, _, _ = oauthPost(ctx, "/revoke", url.Values{"token": {t.Refresh}}, &ignored)
 		}
 	}
-	for _, k := range []string{driveTokenKey, driveFolderKey, driveStatusKey} {
+	for _, k := range []string{driveTokenKey, driveFolderKey, driveFolderPathKey, driveStatusKey} {
 		if err := e.st.SetKV(ctx, k, ""); err != nil {
 			return err
 		}
@@ -290,7 +294,7 @@ func (e *Engine) driveJSON(ctx context.Context, method, target string, in, out a
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return fmt.Errorf("Google Drive answered HTTP %d", resp.StatusCode)
+		return driveHTTPError{resp.StatusCode}
 	}
 	if out == nil {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
@@ -299,49 +303,208 @@ func (e *Engine) driveJSON(ctx context.Context, method, target string, in, out a
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 }
 
+type driveHTTPError struct{ code int }
+
+func (e driveHTTPError) Error() string { return fmt.Sprintf("Google Drive answered HTTP %d", e.code) }
+
 func driveQuote(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s)
 }
 
+const driveFolderType = "application/vnd.google-apps.folder"
+
+// driveLegacyFolder is the single top-level folder older versions used.
+const driveLegacyFolder = "BackTrackarr Backups"
+
+// drivePath splits GDRIVE_FOLDER into folder names, from My Drive down.
+func drivePath(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, "/") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return drivePath(config.DefaultDriveFolder)
+	}
+	return out
+}
+
+func driveMissing(err error) bool {
+	var he driveHTTPError
+	return errors.As(err, &he) && he.code == http.StatusNotFound
+}
+
+// driveFolder returns the folder backups go in, making each folder of the
+// path as needed. When the path changes it first moves earlier backups in.
 func (e *Engine) driveFolder(ctx context.Context) (string, error) {
-	if id, _ := e.st.GetKV(ctx, driveFolderKey); id != "" {
-		var f struct {
-			ID      string `json:"id"`
-			Trashed bool   `json:"trashed"`
+	path := drivePath(e.cfg.DriveFolder)
+	want := strings.Join(path, "/")
+	cached, _ := e.st.GetKV(ctx, driveFolderKey)
+	if cached != "" {
+		if at, _ := e.st.GetKV(ctx, driveFolderPathKey); at == want {
+			var f struct {
+				Trashed bool `json:"trashed"`
+			}
+			err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files/"+url.PathEscape(cached)+"?fields=id,trashed", nil, &f)
+			if err == nil && !f.Trashed {
+				return cached, nil
+			}
 		}
-		err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files/"+url.PathEscape(id)+"?fields=id,trashed", nil, &f)
-		if err == nil && !f.Trashed {
-			return id, nil
-		}
 	}
-	name := e.cfg.DriveFolder
-	if name == "" {
-		name = "BackTrackarr Backups"
-	}
-	q := fmt.Sprintf("name='%s' and mimeType='application/vnd.google-apps.folder' and trashed=false and appProperties has { key='%s' and value='folder' }", driveQuote(name), driveMark)
-	var list struct {
-		Files []struct {
-			ID string `json:"id"`
-		} `json:"files"`
-	}
-	if err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files?fields=files(id)&pageSize=1&q="+url.QueryEscape(q), nil, &list); err != nil {
+	target, above, err := e.driveResolve(ctx, path)
+	if err != nil {
 		return "", err
 	}
-	var id string
-	if len(list.Files) > 0 {
-		id = list.Files[0].ID
-	} else {
-		var made struct {
-			ID string `json:"id"`
+	skip := map[string]bool{target: true}
+	for _, id := range above {
+		skip[id] = true
+	}
+	// Older folders: the one last used, and any this app made under a single
+	// name (the old default, or a path that was taken as one name).
+	old := []string{}
+	if cached != "" && !skip[cached] {
+		old = append(old, cached)
+		skip[cached] = true
+	}
+	for _, name := range []string{driveLegacyFolder, strings.TrimSpace(e.cfg.DriveFolder), want} {
+		if name == "" {
+			continue
 		}
-		err := e.driveJSON(ctx, http.MethodPost, driveAPI+"/files?fields=id", map[string]any{"name": name,
-			"mimeType": "application/vnd.google-apps.folder", "appProperties": map[string]string{driveMark: "folder"}}, &made)
-		if err != nil {
+		q := fmt.Sprintf("name='%s' and mimeType='%s' and trashed=false and appProperties has { key='%s' and value='folder' }", driveQuote(name), driveFolderType, driveMark)
+		var list struct {
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
+		}
+		if err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files?fields=files(id)&pageSize=100&q="+url.QueryEscape(q), nil, &list); err != nil {
 			return "", err
 		}
-		id = made.ID
+		for _, f := range list.Files {
+			if !skip[f.ID] {
+				old = append(old, f.ID)
+				skip[f.ID] = true
+			}
+		}
 	}
-	return id, e.st.SetKV(ctx, driveFolderKey, id)
+	moved := true
+	for _, id := range old {
+		if err := e.driveMigrate(ctx, id, target); err != nil {
+			// Back up to the new folder anyway, and try the move again next time.
+			e.log.Warn("drive: moving old backups", "err", err)
+			moved = false
+		}
+	}
+	if err := e.st.SetKV(ctx, driveFolderKey, target); err != nil {
+		return "", err
+	}
+	if moved {
+		return target, e.st.SetKV(ctx, driveFolderPathKey, want)
+	}
+	return target, e.st.SetKV(ctx, driveFolderPathKey, "")
+}
+
+// driveResolve finds or makes each folder of path, starting at My Drive. It
+// returns the last folder and the ones above it. Folders it finds needn't be
+// this app's (other apps share "App Backups"); folders it makes are marked.
+func (e *Engine) driveResolve(ctx context.Context, path []string) (string, []string, error) {
+	parent := "root"
+	var above []string
+	for i, name := range path {
+		q := fmt.Sprintf("name='%s' and mimeType='%s' and trashed=false and '%s' in parents", driveQuote(name), driveFolderType, driveQuote(parent))
+		var list struct {
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
+		}
+		if err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files?fields=files(id)&orderBy=createdTime&pageSize=1&q="+url.QueryEscape(q), nil, &list); err != nil {
+			return "", nil, err
+		}
+		var id string
+		if len(list.Files) > 0 {
+			id = list.Files[0].ID
+		} else {
+			var made struct {
+				ID string `json:"id"`
+			}
+			err := e.driveJSON(ctx, http.MethodPost, driveAPI+"/files?fields=id", map[string]any{"name": name, "mimeType": driveFolderType,
+				"parents": []string{parent}, "appProperties": map[string]string{driveMark: "folder"}}, &made)
+			if err != nil {
+				return "", nil, err
+			}
+			id = made.ID
+		}
+		if i < len(path)-1 {
+			above = append(above, id)
+		}
+		parent = id
+	}
+	return parent, above, nil
+}
+
+// driveMigrate moves this app's backups from an old folder into the new one,
+// keeping each file as it is. The old folder goes to Drive's trash only if
+// this app made it and nothing is left in it.
+func (e *Engine) driveMigrate(ctx context.Context, old, target string) error {
+	var f struct {
+		Trashed bool              `json:"trashed"`
+		Props   map[string]string `json:"appProperties"`
+	}
+	if err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files/"+url.PathEscape(old)+"?fields=id,trashed,appProperties", nil, &f); err != nil {
+		if driveMissing(err) {
+			return nil
+		}
+		return err
+	}
+	if f.Trashed {
+		return nil
+	}
+	list := func(q string, all bool) ([]string, error) {
+		var ids []string
+		for page := ""; ; {
+			var l struct {
+				Next  string `json:"nextPageToken"`
+				Files []struct {
+					ID string `json:"id"`
+				} `json:"files"`
+			}
+			u := driveAPI + "/files?fields=nextPageToken,files(id)&pageSize=200&q=" + url.QueryEscape(q)
+			if page != "" {
+				u += "&pageToken=" + url.QueryEscape(page)
+			}
+			if err := e.driveJSON(ctx, http.MethodGet, u, nil, &l); err != nil {
+				return nil, err
+			}
+			for _, x := range l.Files {
+				ids = append(ids, x.ID)
+			}
+			if page = l.Next; page == "" || !all {
+				return ids, nil
+			}
+		}
+	}
+	in := fmt.Sprintf("'%s' in parents and trashed=false", driveQuote(old))
+	backups, err := list(in+fmt.Sprintf(" and appProperties has { key='%s' and value='backup' }", driveMark), true)
+	if err != nil {
+		return err
+	}
+	for _, id := range backups {
+		u := driveAPI + "/files/" + url.PathEscape(id) + "?fields=id&addParents=" + url.QueryEscape(target) + "&removeParents=" + url.QueryEscape(old)
+		if err := e.driveJSON(ctx, http.MethodPatch, u, map[string]any{}, nil); err != nil {
+			return err
+		}
+	}
+	if len(backups) > 0 {
+		e.log.Info("drive: moved backups to the new folder", "count", len(backups))
+	}
+	if f.Props[driveMark] != "folder" {
+		return nil
+	}
+	left, err := list(in, false)
+	if err != nil || len(left) > 0 {
+		return err
+	}
+	return e.driveJSON(ctx, http.MethodPatch, driveAPI+"/files/"+url.PathEscape(old), map[string]any{"trashed": true}, nil)
 }
 
 type driveResult struct {

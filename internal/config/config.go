@@ -191,6 +191,7 @@ type ArrInstance struct {
 	Kind           string // sonarr | radarr | whisparr
 	Name           string // unique, e.g. "sonarr", "radarr-4k"
 	URL            string
+	LinkURL        string // the address a browser opens it at; default URL
 	APIKey         string
 	Adult          bool
 	RootFolder     string // for adding titles; default: the first root folder
@@ -230,7 +231,7 @@ func Load() *Config {
 		EncryptionKeyFile: strings.TrimSpace(os.Getenv("ENCRYPTION_KEY_FILE")),
 		DriveClientID:     env("GDRIVE_CLIENT_ID", ""),
 		DriveClientSecret: env("GDRIVE_CLIENT_SECRET", ""),
-		DriveFolder:       env("GDRIVE_FOLDER", "BackTrackarr Backups"),
+		DriveFolder:       env("GDRIVE_FOLDER", DefaultDriveFolder),
 		DriveKeep:         envInt("GDRIVE_KEEP", 7),
 		PlexAllowWrites:   envBool("PLEX_ALLOW_WRITES", false),
 		PlexArchiveEvery:  time.Duration(envInt("PLEX_ARCHIVE_MINUTES", 60)) * time.Minute,
@@ -363,7 +364,7 @@ func loadMediaServers() []MediaServer {
 
 // loadArr reads SONARR_URL / SONARR_API_KEY (and SONARR_2_URL ... SONARR_9_URL),
 // the same for RADARR and WHISPARR. Optional per instance: _NAME, _ADULT,
-// _ROOT_FOLDER, _QUALITY_PROFILE. Whisparr instances are always adult.
+// _ROOT_FOLDER, _QUALITY_PROFILE, _LINK_URL. Whisparr instances are always adult.
 func loadArr() []ArrInstance {
 	var out []ArrInstance
 	for _, kind := range []string{"sonarr", "radarr", "whisparr"} {
@@ -381,7 +382,8 @@ func loadArr() []ArrInstance {
 				name += "-" + strconv.Itoa(n)
 			}
 			out = append(out, ArrInstance{Kind: kind, Name: strings.ToLower(env(p+"NAME", name)), URL: u,
-				APIKey: env(p+"API_KEY", ""), Adult: kind == "whisparr" || envBool(p+"ADULT", false),
+				LinkURL: strings.TrimRight(env(p+"LINK_URL", u), "/"),
+				APIKey:  env(p+"API_KEY", ""), Adult: kind == "whisparr" || envBool(p+"ADULT", false),
 				RootFolder: env(p+"ROOT_FOLDER", ""), QualityProfile: env(p+"QUALITY_PROFILE", "")})
 		}
 	}
@@ -444,6 +446,10 @@ func (c *Config) FinishPercent(kind string) float64 {
 	}
 	return v
 }
+
+// DefaultDriveFolder is where Drive backups go: a path from My Drive, with
+// "/" between folders. "App Backups" is shared with the owner's other apps.
+const DefaultDriveFolder = "App Backups/BackTrackarr"
 
 // DefaultBackupEvery is how often backups run unless changed.
 const DefaultBackupEvery = "1 day"

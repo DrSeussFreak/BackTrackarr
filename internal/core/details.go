@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // Posters and details for title pages: your Plex library first, since it is
@@ -35,10 +36,29 @@ type TitleInfo struct {
 	Studio   string   `json:"studio,omitempty"`
 	Poster   string   `json:"poster,omitempty"` // an address on this site
 	From     string   `json:"from,omitempty"`   // Plex | TMDB | Comic Vine | Google Books
+
+	// More about a movie or show, mostly from TMDB.
+	People   []CastMember `json:"people,omitempty"` // cast with their roles
+	Crew     []string     `json:"crew,omitempty"`   // "Directed by …", "Created by …"
+	Network  string       `json:"network,omitempty"`
+	Status   string       `json:"status,omitempty"` // Returning Series, Ended...
+	Seasons  int          `json:"seasons,omitempty"`
+	Episodes int          `json:"episodes,omitempty"`
+	NextAir  string       `json:"next_air,omitempty"` // YYYY-MM-DD
+	NextName string       `json:"next_name,omitempty"`
+	Score    float64      `json:"score,omitempty"` // TMDB users, out of 10
+	Votes    int          `json:"votes,omitempty"`
+	Trailer  string       `json:"trailer,omitempty"`
+	Homepage string       `json:"homepage,omitempty"`
+	IDs      model.IDs    `json:"ids,omitempty"`
+
+	// Built for each page, never cached.
+	Links   []Link         `json:"-"`
+	Library []LibraryEntry `json:"-"`
 }
 
 func (t TitleInfo) Empty() bool {
-	return t.Summary == "" && t.Poster == "" && len(t.Genres) == 0 && len(t.Cast) == 0
+	return t.Summary == "" && t.Poster == "" && len(t.Genres) == 0 && len(t.Cast) == 0 && len(t.Links) == 0 && len(t.Library) == 0
 }
 
 type plexTags []struct {
@@ -91,9 +111,44 @@ type tmdbInfo struct {
 	} `json:"genres"`
 	Credits struct {
 		Cast []struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
+			Character string `json:"character"`
+			Photo     string `json:"profile_path"`
 		} `json:"cast"`
+		Crew []struct {
+			Name string `json:"name"`
+			Job  string `json:"job"`
+		} `json:"crew"`
 	} `json:"credits"`
+	CreatedBy []struct {
+		Name string `json:"name"`
+	} `json:"created_by"`
+	Networks []struct {
+		Name string `json:"name"`
+	} `json:"networks"`
+	Status   string  `json:"status"`
+	Seasons  int     `json:"number_of_seasons"`
+	Episodes int     `json:"number_of_episodes"`
+	Score    float64 `json:"vote_average"`
+	Votes    int     `json:"vote_count"`
+	Homepage string  `json:"homepage"`
+	IMDB     string  `json:"imdb_id"`
+	NextEp   *struct {
+		Name    string `json:"name"`
+		AirDate string `json:"air_date"`
+	} `json:"next_episode_to_air"`
+	External struct {
+		IMDB string `json:"imdb_id"`
+		TVDB int    `json:"tvdb_id"`
+	} `json:"external_ids"`
+	Videos struct {
+		Results []struct {
+			Site     string `json:"site"`
+			Key      string `json:"key"`
+			Type     string `json:"type"`
+			Official bool   `json:"official"`
+		} `json:"results"`
+	} `json:"videos"`
 }
 
 var tmdbPosterName = regexp.MustCompile(`^[A-Za-z0-9]+\.(jpg|png)$`)
@@ -103,7 +158,7 @@ func (e *Engine) tmdbTitleInfo(ctx context.Context, typ string, id int) TitleInf
 	if e.cfg.TMDBKey == "" || id == 0 {
 		return TitleInfo{}
 	}
-	key := fmt.Sprintf("info|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
+	key := fmt.Sprintf("info2|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
 	if v, _ := e.st.GetKV(ctx, key); v != "" {
 		var info TitleInfo
 		if json.Unmarshal([]byte(v), &info) == nil {
@@ -111,7 +166,7 @@ func (e *Engine) tmdbTitleInfo(ctx context.Context, typ string, id int) TitleInf
 		}
 	}
 	var d tmdbInfo
-	if err := e.tmdb(ctx, fmt.Sprintf("/%s/%d", typ, id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
+	if err := e.tmdb(ctx, fmt.Sprintf("/%s/%d", typ, id), url.Values{"append_to_response": {"credits,external_ids,videos"}}, &d); err != nil {
 		return TitleInfo{}
 	}
 	info := TitleInfo{Summary: strings.TrimSpace(d.Overview), Tagline: d.Tagline, Minutes: d.Runtime, Released: d.Released, From: "TMDB"}
@@ -128,7 +183,15 @@ func (e *Engine) tmdbTitleInfo(ctx context.Context, typ string, id int) TitleInf
 		if len(info.Cast) < 10 {
 			info.Cast = append(info.Cast, c.Name)
 		}
+		if len(info.People) < 12 {
+			p := CastMember{Name: c.Name, Role: strings.TrimSpace(c.Character)}
+			if name := strings.TrimPrefix(c.Photo, "/"); tmdbPosterName.MatchString(name) {
+				p.Photo = "/art/tmdb/" + name
+			}
+			info.People = append(info.People, p)
+		}
 	}
+	tmdbExtras(&info, typ, id, d)
 	if name := strings.TrimPrefix(d.Poster, "/"); tmdbPosterName.MatchString(name) {
 		info.Poster = "/art/tmdb/" + name
 	}
@@ -167,59 +230,98 @@ func (t TitleInfo) fill(other TitleInfo) TitleInfo {
 // MovieInfo describes a movie.
 func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
 	var info TitleInfo
+	var plexHit *store.PlexEntry
+	ids := m.IDs
 	if hits, _ := e.st.PlexMovies(ctx, m.Title, m.Year); len(hits) > 0 {
-		info = plexInfo(hits[0].Raw, hits[0].RatingKey)
+		plexHit = &hits[0]
+		info = plexInfo(plexHit.Raw, plexHit.RatingKey)
+		ids.Merge(plexIDs(plexHit.Raw))
 	}
-	if info.Summary != "" && info.Poster != "" {
-		return info
-	}
-	id := m.IDs.TMDB
-	if id == 0 && e.cfg.TMDBKey != "" {
+	recs := e.arrFind(ctx, "movie", m.Title, m.Year, &ids)
+	if ids.TMDB == 0 && e.cfg.TMDBKey != "" {
 		if h, err := e.lookup(ctx, "movie", m.Title, m.Year); err == nil && h != nil {
-			id = h.IDs.TMDB
+			ids.Merge(h.IDs)
 		}
 	}
-	return info.fill(e.tmdbTitleInfo(ctx, "movie", id))
+	t := e.tmdbTitleInfo(ctx, "movie", ids.TMDB)
+	info = info.fill(t).addExtras(t)
+	info.IDs.Merge(ids)
+	info.Links = webLinks("movie", info.IDs, info.Homepage)
+	info.Library = e.library(ctx, plexHit, "movie", recs)
+	return info
 }
 
 // ShowInfo describes a show. tmdbID may be 0.
 func (e *Engine) ShowInfo(ctx context.Context, show string, tmdbID int) TitleInfo {
 	var info TitleInfo
+	var plexHit *store.PlexEntry
+	ids := model.IDs{TMDB: tmdbID}
 	if hits, _ := e.st.PlexShows(ctx, show); len(hits) > 0 {
-		info = plexInfo(hits[0].Raw, hits[0].RatingKey)
+		plexHit = &hits[0]
+		info = plexInfo(plexHit.Raw, plexHit.RatingKey)
+		ids.Merge(plexIDs(plexHit.Raw))
 	}
-	if info.Summary != "" && info.Poster != "" {
-		return info
-	}
-	if tmdbID == 0 && e.cfg.TMDBKey != "" {
+	recs := e.arrFind(ctx, "series", show, 0, &ids)
+	if ids.TMDB == 0 && e.cfg.TMDBKey != "" {
 		if h, err := e.lookup(ctx, "show", show, 0); err == nil && h != nil {
-			tmdbID = h.IDs.TMDB
+			ids.Merge(h.IDs)
 		}
 	}
-	return info.fill(e.tmdbTitleInfo(ctx, "tv", tmdbID))
+	t := e.tmdbTitleInfo(ctx, "tv", ids.TMDB)
+	info = info.fill(t).addExtras(t)
+	info.IDs.Merge(ids)
+	info.Links = webLinks("tv", info.IDs, info.Homepage)
+	info.Library = e.library(ctx, plexHit, "series", recs)
+	return info
 }
 
 // EpisodeInfo describes one episode: its own summary and still from Plex,
-// with the show's poster when the episode has no picture.
+// with the show's poster when the episode has no picture, and links to the
+// episode and the show.
 func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
 	var info TitleInfo
+	var plexHit *store.PlexEntry
 	eps, _ := e.st.PlexEpisodes(ctx, m.ShowTitle)
-	for _, p := range eps {
+	for i, p := range eps {
 		if p.Season == m.Season && p.Episode == m.Episode {
+			plexHit = &eps[i]
 			info = plexInfo(p.Raw, p.RatingKey)
 			break
 		}
 	}
-	if info.Poster == "" || info.Summary == "" {
-		show := e.ShowInfo(ctx, m.ShowTitle, m.ShowIDs.TMDB)
-		if info.Poster == "" {
-			info.Poster = show.Poster
+	show := e.ShowInfo(ctx, m.ShowTitle, m.ShowIDs.TMDB)
+	if info.Poster == "" {
+		info.Poster = show.Poster
+	}
+	if info.Empty() || info.From == "" {
+		info.From = show.From
+	}
+	if len(info.Genres) == 0 {
+		info.Genres = show.Genres
+	}
+	info.Network = show.Network
+	epIDs := m.IDs
+	if plexHit != nil {
+		epIDs.Merge(plexIDs(plexHit.Raw))
+	}
+	if epIDs.IMDB != "" && epIDs.IMDB != show.IDs.IMDB {
+		info.Links = append(info.Links, Link{"Episode on IMDb", "https://www.imdb.com/title/" + url.PathEscape(epIDs.IMDB) + "/"})
+	}
+	if show.IDs.TMDB != 0 {
+		info.Links = append(info.Links, Link{"Episode on TMDB", fmt.Sprintf("https://www.themoviedb.org/tv/%d/season/%d/episode/%d", show.IDs.TMDB, m.Season, m.Episode)})
+	}
+	for _, l := range show.Links {
+		if l.Name != "Official site" {
+			l.Name = "Show on " + l.Name
 		}
-		if info.Empty() || info.From == "" {
-			info.From = show.From
-		}
-		if len(info.Genres) == 0 {
-			info.Genres = show.Genres
+		info.Links = append(info.Links, l)
+	}
+	if plexHit != nil {
+		info.Library = append(info.Library, LibraryEntry{Where: "Plex", Note: "This episode", URL: e.plexLink(ctx, plexHit.RatingKey)})
+	}
+	for _, l := range show.Library {
+		if l.Where != "Plex" {
+			info.Library = append(info.Library, l)
 		}
 	}
 	return info

@@ -132,13 +132,26 @@
 {{if not .Empty}}
 <section class="panel titleinfo">
   {{if .Poster}}<img class="poster" src="{{.Poster}}" alt="" loading="lazy" width="171" height="256" onerror="this.remove()">{{end}}
-  <div>
+  <div class="titlebody">
     {{with .Tagline}}<p class="muted"><i>{{.}}</i></p>{{end}}
     {{with .Summary}}<p>{{.}}</p>{{end}}
-    <p class="small muted">{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} pages{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}</p>
+    <p class="small muted">{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} pages{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Network}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}{{with .Status}} · {{.}}{{end}}{{if .Seasons}} · {{.Seasons}} season{{if ne .Seasons 1}}s{{end}}{{end}}{{if .Episodes}}, {{.Episodes}} episodes{{end}}</p>
+    {{with .NextAir}}<p class="small"><b>Next episode:</b> {{datestr .}}{{with $.NextName}}, “{{.}}”{{end}}</p>{{end}}
+    {{if .Score}}<p class="small"><b>{{printf "%.1f" .Score}}</b> <span class="muted">of 10 from {{.Votes}} TMDB user{{if ne .Votes 1}}s{{end}}</span></p>{{end}}
     {{if .Genres}}<p class="small">{{range .Genres}}<span class="tag">{{.}}</span> {{end}}</p>{{end}}
-    {{if .Cast}}<p class="small"><span class="muted">{{if or (eq .From "Comic Vine") (eq .From "Google Books")}}By{{else}}With{{end}}</span> {{range $i, $c := .Cast}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
-    {{with .From}}<p class="small muted">Details from {{.}}{{if eq . "TMDB"}}. This product uses the TMDB API but is not endorsed or certified by TMDB{{end}}.</p>{{end}}
+    {{range .Crew}}<p class="small">{{.}}</p>{{end}}
+    {{if .People}}
+    <h3 class="small muted">Cast</h3>
+    <ul class="castlist">{{range .People}}<li>{{if .Photo}}<img src="{{.Photo}}" alt="" loading="lazy" width="48" height="72" onerror="this.remove()">{{else}}<span class="nophoto" aria-hidden="true"></span>{{end}}<span><b>{{.Name}}</b>{{with .Role}}<br><span class="muted">{{.}}</span>{{end}}</span></li>{{end}}</ul>
+    {{else if .Cast}}<p class="small"><span class="muted">{{if or (eq .From "Comic Vine") (eq .From "Google Books")}}By{{else}}With{{end}}</span> {{range $i, $c := .Cast}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
+    {{if or .Links .Trailer}}
+    <p class="links">{{with .Trailer}}<a class="btn" href="{{.}}" target="_blank" rel="noopener noreferrer">▶ Trailer</a> {{end}}{{range .Links}}<a class="tag" href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Name}} ↗</a> {{end}}</p>
+    {{end}}
+    {{if .Library}}
+    <h3 class="small muted">In your library</h3>
+    <ul class="librarylist">{{range .Library}}<li>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><b>Open in {{.Where}}</b> ↗</a>{{else}}<b>{{.Where}}</b>{{end}}{{with .Note}} <span class="muted small">{{.}}</span>{{end}}</li>{{end}}</ul>
+    {{end}}
+    {{with .From}}<p class="small muted">Details from {{.}}{{if or (eq . "TMDB") (eq . "Plex and TMDB")}}. This product uses the TMDB API but is not endorsed or certified by TMDB{{end}}.</p>{{end}}
   </div>
 </section>
 {{end}}

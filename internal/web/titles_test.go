@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 func TestTitlePagesAndMarkWatched(t *testing.T) {
@@ -29,6 +30,17 @@ func TestTitlePagesAndMarkWatched(t *testing.T) {
 	}
 	movie := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{IMDB: "tt0113277"}}
 	st.UpsertMedia(ctx, &movie)
+	st.SaveArrItem(ctx, store.ArrItem{Instance: "sonarr", ArrID: 5, Kind: "series", Title: "Dark & Light", TVDB: 77, Monitored: true,
+		Data: []byte(`{"titleSlug":"dark-and-light"}`)})
+
+	// Title pages link out, and say where your own copy is.
+	if page := c.get(fmt.Sprintf("/title/%d", movie.ID)).Body.String(); !strings.Contains(page, `href="https://www.imdb.com/title/tt0113277/"`) {
+		t.Errorf("movie page should link IMDb:\n%s", page)
+	}
+	if page := c.get("/show?t=" + url.QueryEscape("Dark & Light")).Body.String(); !strings.Contains(page, `href="https://thetvdb.com/dereferrer/series/77"`) ||
+		!strings.Contains(page, "In your library") || !strings.Contains(page, "<b>sonarr</b>") {
+		t.Errorf("show page should link TVDB and show Sonarr:\n%s", page)
+	}
 
 	// History links every part of a title.
 	hist := c.get("/history").Body.String()

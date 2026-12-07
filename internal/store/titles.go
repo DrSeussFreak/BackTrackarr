@@ -179,3 +179,47 @@ func (s *Store) PlexEpisodes(ctx context.Context, show string) ([]PlexEntry, err
 func (s *Store) PlexMovies(ctx context.Context, title string, year int) ([]PlexEntry, error) {
 	return s.plexEntries(ctx, `type='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2)) ORDER BY id`, title, year)
 }
+
+// ArrRecord is a series or movie as a Sonarr/Radarr instance last reported it.
+type ArrRecord struct {
+	Instance  string
+	ArrID     int64
+	Title     string
+	TVDB      int
+	TMDB      int
+	IMDB      string
+	Monitored bool
+	Raw       []byte
+}
+
+// ArrFind finds a title in Sonarr ("series") or Radarr ("movie") by any of
+// its ids, or else by its exact name and year.
+func (s *Store) ArrFind(ctx context.Context, kind, title string, year, tvdb, tmdb int, imdb string) ([]ArrRecord, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT instance, arr_id, COALESCE(title,''), COALESCE(tvdb,0), COALESCE(tmdb,0),
+		COALESCE(imdb,''), COALESCE(monitored,0), data FROM arr_items WHERE kind=?1 AND deleted_at IS NULL AND (
+		(?2<>0 AND tvdb=?2) OR (?3<>0 AND tmdb=?3) OR (?4<>'' AND imdb=?4) OR
+		(?5<>'' AND title=?5 COLLATE NOCASE AND (?6=0 OR COALESCE(year,0) IN (0,?6)))) ORDER BY instance`,
+		kind, tvdb, tmdb, imdb, title, year)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ArrRecord
+	seen := map[string]bool{}
+	for rows.Next() {
+		var r ArrRecord
+		var data []byte
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Title, &r.TVDB, &r.TMDB, &r.IMDB, &r.Monitored, &data); err != nil {
+			return nil, err
+		}
+		if seen[r.Instance] {
+			continue // one per instance
+		}
+		seen[r.Instance] = true
+		if raw, err := unpack(data); err == nil {
+			r.Raw = raw
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

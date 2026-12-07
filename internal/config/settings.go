@@ -278,7 +278,7 @@ func buildSettings() {
 	g = "Google Drive backups"
 	add(g, "GDRIVE_CLIENT_ID", "Google client ID", "text", "", "From a TVs and Limited Input client.")
 	add(g, "GDRIVE_CLIENT_SECRET", "Google client secret", "secret", "", "")
-	add(g, "GDRIVE_FOLDER", "Drive folder", "text", "BackTrackarr Backups", "")
+	add(g, "GDRIVE_FOLDER", "Drive folder", "text", DefaultDriveFolder, "A path from My Drive; use / between folders. Backups already in Drive move here.")
 	add(g, "GDRIVE_KEEP", "Backups to keep in Drive", "number", "7", "Older ones go to Drive's trash. 0 keeps all.")
 
 	g = "History imports"

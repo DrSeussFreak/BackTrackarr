@@ -73,7 +73,7 @@ var settingInfo = map[string]Info{
 	"BACKUP_COMPRESS":      {"Shrinks backups to save disk space.", "Nothing. Leave it on.", advanced},
 	"GDRIVE_CLIENT_ID":     {"Identifies your own Google app for Drive backups.", "Encrypted backups in Google Drive.", optional},
 	"GDRIVE_CLIENT_SECRET": {"The secret for that Google app.", "Encrypted backups in Google Drive.", optional},
-	"GDRIVE_FOLDER":        {"The Drive folder that holds your backups.", "Nothing. The default is fine.", advanced},
+	"GDRIVE_FOLDER":        {"The Drive folder that holds your backups, as a path from My Drive such as App Backups/BackTrackarr.", "Nothing. The default is fine.", advanced},
 	"GDRIVE_KEEP":          {"How many backups stay in Drive.", "Limiting the space backups use in Drive.", advanced},
 
 	"ARR_ARCHIVE_HOURS": {"How often Sonarr, Radarr and Whisparr are backed up.", "Their library and settings archive.", optional},

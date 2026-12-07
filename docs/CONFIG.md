@@ -234,6 +234,9 @@ Per instance, optional (use the same prefix, e.g. `RADARR_2_`):
   root folder.
 - **`_QUALITY_PROFILE`**: which quality profile, by name or id. Default:
   its first profile.
+- **`_LINK_URL`**: the address your browser opens it at, for the "Open in
+  Sonarr/Radarr" links on title pages, e.g. `https://sonarr.example.com`.
+  Default: the `_URL` above.
 
 **`ARR_ARCHIVE_HOURS`**: How often should their libraries and settings be
 backed up? In hours. Default `12`.
@@ -302,7 +305,10 @@ it encrypts the database and backups. See Encryption in [INSTALL](INSTALL.md).
 This must stay in the environment.
 
 **`GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `GDRIVE_FOLDER`, `GDRIVE_KEEP`**:
-Encrypted backups to your Google Drive. Set them in Settings.
+Encrypted backups to your Google Drive. Set them in Settings. `GDRIVE_FOLDER`
+is a path from My Drive with `/` between folders; the default is
+`App Backups/BackTrackarr`. Changing it moves existing backups to the new
+folder. See Encryption and Google Drive backups in [INSTALL](INSTALL.md).
 
 **`BACKUP_COMPRESS`**: Compress backups? Default `true`. Leave it on, since a
 5 GB database shrinks to roughly 1–2 GB.

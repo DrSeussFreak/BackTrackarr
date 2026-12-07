@@ -1,0 +1,307 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// More on title pages: where else to read about a title, who is in it, and
+// where your own copy is (Plex, Sonarr, Radarr). Links are built for each
+// page; nothing here changes anything anywhere.
+
+// CastMember is someone in the cast.
+type CastMember struct {
+	Name  string `json:"name"`
+	Role  string `json:"role,omitempty"`
+	Photo string `json:"photo,omitempty"` // an address on this site
+}
+
+// Link opens a title somewhere else.
+type Link struct {
+	Name string
+	URL  string
+}
+
+// LibraryEntry is one place that has (or wants) a title.
+type LibraryEntry struct {
+	Where string // "Plex", or a Sonarr/Radarr instance's name
+	Note  string // "35 of 40 episodes · 120 GB", "Not downloaded yet"...
+	URL   string // opens it there, "" when there is no address for it
+}
+
+// tmdbExtras copies the details beyond the summary.
+func tmdbExtras(info *TitleInfo, typ string, id int, d tmdbInfo) {
+	info.IDs = model.IDs{TMDB: id, IMDB: d.IMDB, TVDB: d.External.TVDB}
+	if info.IDs.IMDB == "" {
+		info.IDs.IMDB = d.External.IMDB
+	}
+	var directors []string
+	for _, c := range d.Credits.Crew {
+		if c.Job == "Director" && len(directors) < 3 {
+			directors = append(directors, c.Name)
+		}
+	}
+	if len(directors) > 0 {
+		info.Crew = append(info.Crew, "Directed by "+strings.Join(directors, ", "))
+	}
+	var creators []string
+	for _, c := range d.CreatedBy {
+		if len(creators) < 3 {
+			creators = append(creators, c.Name)
+		}
+	}
+	if len(creators) > 0 {
+		info.Crew = append(info.Crew, "Created by "+strings.Join(creators, ", "))
+	}
+	if len(d.Networks) > 0 {
+		info.Network = d.Networks[0].Name
+	}
+	info.Status, info.Score, info.Votes, info.Homepage = d.Status, d.Score, d.Votes, d.Homepage
+	if typ == "tv" {
+		info.Seasons, info.Episodes = d.Seasons, d.Episodes
+		if d.NextEp != nil {
+			info.NextAir, info.NextName = d.NextEp.AirDate, d.NextEp.Name
+		}
+	}
+	best := -1
+	for _, v := range d.Videos.Results {
+		if v.Site != "YouTube" || v.Key == "" {
+			continue
+		}
+		rank := 0
+		if v.Type == "Trailer" {
+			rank += 2
+		}
+		if v.Official {
+			rank++
+		}
+		if rank > best {
+			best, info.Trailer = rank, "https://www.youtube.com/watch?v="+url.QueryEscape(v.Key)
+		}
+	}
+}
+
+// addExtras copies TMDB's extra details into what Plex described.
+func (t TitleInfo) addExtras(o TitleInfo) TitleInfo {
+	if len(o.People) > 0 {
+		t.People = o.People
+	}
+	t.Crew, t.Network, t.Status = o.Crew, o.Network, o.Status
+	t.Seasons, t.Episodes, t.NextAir, t.NextName = o.Seasons, o.Episodes, o.NextAir, o.NextName
+	t.Score, t.Votes, t.Trailer, t.Homepage = o.Score, o.Votes, o.Trailer, o.Homepage
+	t.IDs.Merge(o.IDs)
+	if t.Studio == "" {
+		t.Studio = o.Studio
+	}
+	if t.From == "Plex" && o.From == "TMDB" {
+		t.From = "Plex and TMDB"
+	}
+	return t
+}
+
+// plexIDs reads the IMDb, TMDB and TVDB ids Plex keeps for an item.
+func plexIDs(raw []byte) model.IDs {
+	var d struct {
+		Guid []struct {
+			ID string `json:"id"`
+		} `json:"Guid"`
+	}
+	var ids model.IDs
+	if json.Unmarshal(raw, &d) != nil {
+		return ids
+	}
+	for _, g := range d.Guid {
+		scheme, val, ok := strings.Cut(g.ID, "://")
+		if !ok {
+			continue
+		}
+		switch scheme {
+		case "imdb":
+			if ids.IMDB == "" && strings.HasPrefix(val, "tt") {
+				ids.IMDB = val
+			}
+		case "tmdb":
+			if n, err := strconv.Atoi(val); err == nil && ids.TMDB == 0 {
+				ids.TMDB = n
+			}
+		case "tvdb":
+			if n, err := strconv.Atoi(val); err == nil && ids.TVDB == 0 {
+				ids.TVDB = n
+			}
+		}
+	}
+	return ids
+}
+
+// webLinks lists the sites that have a page for a movie ("movie") or show
+// ("tv").
+func webLinks(typ string, ids model.IDs, homepage string) []Link {
+	var out []Link
+	if ids.IMDB != "" {
+		out = append(out, Link{"IMDb", "https://www.imdb.com/title/" + url.PathEscape(ids.IMDB) + "/"})
+	}
+	if ids.TMDB != 0 {
+		out = append(out, Link{"TMDB", fmt.Sprintf("https://www.themoviedb.org/%s/%d", typ, ids.TMDB)})
+	}
+	if typ == "tv" && ids.TVDB != 0 {
+		out = append(out, Link{"TVDB", fmt.Sprintf("https://thetvdb.com/dereferrer/series/%d", ids.TVDB)})
+	}
+	if ids.TMDB != 0 {
+		kind := "movie"
+		if typ == "tv" {
+			kind = "show"
+		}
+		out = append(out, Link{"Trakt", fmt.Sprintf("https://trakt.tv/search/tmdb/%d?id_type=%s", ids.TMDB, kind)})
+		if typ == "movie" {
+			out = append(out, Link{"Letterboxd", fmt.Sprintf("https://letterboxd.com/tmdb/%d/", ids.TMDB)})
+		}
+	}
+	if strings.HasPrefix(homepage, "https://") || strings.HasPrefix(homepage, "http://") {
+		out = append(out, Link{"Official site", homepage})
+	}
+	return out
+}
+
+// plexLink opens an item in Plex's web app.
+func (e *Engine) plexLink(ctx context.Context, ratingKey string) string {
+	if ratingKey == "" || e.plex == nil {
+		return ""
+	}
+	machine, err := e.MachineID(ctx)
+	if err != nil || machine == "" {
+		return ""
+	}
+	return "https://app.plex.tv/desktop/#!/server/" + url.PathEscape(machine) +
+		"/details?key=" + url.QueryEscape("/library/metadata/"+ratingKey)
+}
+
+// arrFind finds a title in Sonarr or Radarr and fills in ids it knows.
+func (e *Engine) arrFind(ctx context.Context, kind, title string, year int, ids *model.IDs) []store.ArrRecord {
+	recs, _ := e.st.ArrFind(ctx, kind, title, year, ids.TVDB, ids.TMDB, ids.IMDB)
+	for _, r := range recs {
+		ids.Merge(model.IDs{TVDB: r.TVDB, TMDB: r.TMDB, IMDB: r.IMDB})
+	}
+	return recs
+}
+
+type arrNote struct {
+	at   time.Time
+	note string
+}
+
+var arrNotes sync.Map // instance|id -> arrNote
+
+const arrNoteFor = 10 * time.Minute
+
+// arrEntry says how a series or movie stands in one instance. Episode
+// counts and sizes aren't kept, so they are asked for (briefly cached).
+func (e *Engine) arrEntry(ctx context.Context, kind string, r store.ArrRecord) LibraryEntry {
+	ent := LibraryEntry{Where: r.Instance}
+	var inst *arrClient
+	for _, in := range e.cfg.Arr {
+		if in.Name == r.Instance {
+			inst = &arrClient{inst: in}
+			break
+		}
+	}
+	var saved struct {
+		Slug string `json:"titleSlug"`
+	}
+	_ = json.Unmarshal(r.Raw, &saved)
+	if inst != nil && inst.inst.LinkURL != "" {
+		switch {
+		case kind == "series" && saved.Slug != "":
+			ent.URL = inst.inst.LinkURL + "/series/" + url.PathEscape(saved.Slug)
+		case kind == "movie" && r.TMDB != 0:
+			ent.URL = inst.inst.LinkURL + "/movie/" + strconv.Itoa(r.TMDB)
+		}
+	}
+	monitored := "Not monitored"
+	if r.Monitored {
+		monitored = "Monitored"
+	}
+	key := fmt.Sprintf("%s|%d", r.Instance, r.ArrID)
+	if v, ok := arrNotes.Load(key); ok && time.Since(v.(arrNote).at) < arrNoteFor {
+		ent.Note = v.(arrNote).note
+		return ent
+	}
+	ent.Note = monitored
+	if inst == nil {
+		return ent
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if kind == "series" {
+		var d struct {
+			Status string `json:"status"`
+			Stats  struct {
+				Files int   `json:"episodeFileCount"`
+				Count int   `json:"episodeCount"`
+				Size  int64 `json:"sizeOnDisk"`
+			} `json:"statistics"`
+		}
+		if inst.do(cctx, "GET", "/series/"+strconv.FormatInt(r.ArrID, 10), nil, nil, &d) != nil {
+			return ent
+		}
+		parts := []string{monitored}
+		if d.Stats.Count > 0 {
+			parts = append(parts, fmt.Sprintf("%d of %d episodes", d.Stats.Files, d.Stats.Count))
+		}
+		if d.Stats.Size > 0 {
+			parts = append(parts, sizeText(d.Stats.Size))
+		}
+		ent.Note = strings.Join(parts, " · ")
+	} else {
+		var d struct {
+			HasFile bool  `json:"hasFile"`
+			Size    int64 `json:"sizeOnDisk"`
+		}
+		if inst.do(cctx, "GET", "/movie/"+strconv.FormatInt(r.ArrID, 10), nil, nil, &d) != nil {
+			return ent
+		}
+		if d.HasFile {
+			ent.Note = monitored + " · Downloaded"
+			if d.Size > 0 {
+				ent.Note += " · " + sizeText(d.Size)
+			}
+		} else {
+			ent.Note = monitored + " · Not downloaded yet"
+		}
+	}
+	arrNotes.Store(key, arrNote{at: time.Now(), note: ent.Note})
+	return ent
+}
+
+func sizeText(b int64) string {
+	switch {
+	case b >= 1<<40:
+		return fmt.Sprintf("%.1f TB", float64(b)/(1<<40))
+	case b >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(b)/(1<<30))
+	default:
+		return fmt.Sprintf("%d MB", b>>20)
+	}
+}
+
+// library lists Plex (when it has the title) and each Sonarr/Radarr
+// instance that has it.
+func (e *Engine) library(ctx context.Context, plexHit *store.PlexEntry, kind string, recs []store.ArrRecord) []LibraryEntry {
+	var out []LibraryEntry
+	if plexHit != nil {
+		ent := LibraryEntry{Where: "Plex", Note: plexHit.Section, URL: e.plexLink(ctx, plexHit.RatingKey)}
+		out = append(out, ent)
+	}
+	for _, r := range recs {
+		out = append(out, e.arrEntry(ctx, kind, r))
+	}
+	return out
+}
