@@ -238,14 +238,18 @@ func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
 		ids.Merge(plexIDs(plexHit.Raw))
 	}
 	recs := e.arrFind(ctx, "movie", m.Title, m.Year, &ids)
+	if ids.TMDB == 0 {
+		ids.TMDB = e.tmdbFind(ctx, "movie", ids)
+	}
 	if ids.TMDB == 0 && e.cfg.TMDBKey != "" {
 		if h, err := e.lookup(ctx, "movie", m.Title, m.Year); err == nil && h != nil {
 			ids.Merge(h.IDs)
 		}
 	}
 	t := e.tmdbTitleInfo(ctx, "movie", ids.TMDB)
-	info = info.fill(t).addExtras(t)
-	info.IDs.Merge(ids)
+	info = info.fill(t)
+	info.IDs = ids // what Plex and Sonarr/Radarr say wins over TMDB
+	info = info.addExtras(t)
 	info.Links = webLinks("movie", info.IDs, info.Homepage)
 	info.Library = e.library(ctx, plexHit, "movie", recs)
 	return info
@@ -262,14 +266,18 @@ func (e *Engine) ShowInfo(ctx context.Context, show string, tmdbID int) TitleInf
 		ids.Merge(plexIDs(plexHit.Raw))
 	}
 	recs := e.arrFind(ctx, "series", show, 0, &ids)
+	if ids.TMDB == 0 {
+		ids.TMDB = e.tmdbFind(ctx, "tv", ids)
+	}
 	if ids.TMDB == 0 && e.cfg.TMDBKey != "" {
 		if h, err := e.lookup(ctx, "show", show, 0); err == nil && h != nil {
 			ids.Merge(h.IDs)
 		}
 	}
 	t := e.tmdbTitleInfo(ctx, "tv", ids.TMDB)
-	info = info.fill(t).addExtras(t)
-	info.IDs.Merge(ids)
+	info = info.fill(t)
+	info.IDs = ids // what Plex and Sonarr/Radarr say wins over TMDB
+	info = info.addExtras(t)
 	info.Links = webLinks("tv", info.IDs, info.Homepage)
 	info.Library = e.library(ctx, plexHit, "series", recs)
 	return info

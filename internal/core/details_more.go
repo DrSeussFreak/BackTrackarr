@@ -305,3 +305,51 @@ func (e *Engine) library(ctx context.Context, plexHit *store.PlexEntry, kind str
 	}
 	return out
 }
+
+// tmdbFind finds a title's TMDB id from its IMDb or TVDB id, which Plex and
+// Sonarr/Radarr know for sure; a search by name can pick another title with
+// the same name. Kept for good once found.
+func (e *Engine) tmdbFind(ctx context.Context, typ string, ids model.IDs) int {
+	if e.cfg.TMDBKey == "" {
+		return 0
+	}
+	try := []struct{ source, id string }{}
+	if ids.IMDB != "" {
+		try = append(try, struct{ source, id string }{"imdb_id", ids.IMDB})
+	}
+	if ids.TVDB != 0 {
+		try = append(try, struct{ source, id string }{"tvdb_id", strconv.Itoa(ids.TVDB)})
+	}
+	for _, t := range try {
+		key := "tmdbfind|" + typ + "|" + t.source + "|" + t.id
+		if v, _ := e.st.GetKV(ctx, key); v != "" {
+			if n, _ := strconv.Atoi(v); n > 0 {
+				return n
+			}
+			continue // known to have no match
+		}
+		var d struct {
+			Movies []struct {
+				ID int `json:"id"`
+			} `json:"movie_results"`
+			Shows []struct {
+				ID int `json:"id"`
+			} `json:"tv_results"`
+		}
+		if err := e.tmdb(ctx, "/find/"+url.PathEscape(t.id), url.Values{"external_source": {t.source}}, &d); err != nil {
+			continue
+		}
+		id := 0
+		if typ == "movie" && len(d.Movies) > 0 {
+			id = d.Movies[0].ID
+		}
+		if typ == "tv" && len(d.Shows) > 0 {
+			id = d.Shows[0].ID
+		}
+		_ = e.st.SetKV(ctx, key, strconv.Itoa(max(id, -1)))
+		if id > 0 {
+			return id
+		}
+	}
+	return 0
+}
