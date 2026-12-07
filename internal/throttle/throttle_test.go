@@ -163,3 +163,24 @@ func TestRestoreSurvivesRestart(t *testing.T) {
 		t.Fatalf("expired pause restored: %+v", tr.Paused())
 	}
 }
+
+// Gemini quotas are per model: one model's 429 must not block the next one.
+func TestGeminiPausesOnlyTheLimitedModel(t *testing.T) {
+	b := &fakeBase{status: 429, header: http.Header{"Retry-After": {"600"}}}
+	tr, _, _ := clocked(b)
+	g := "https://generativelanguage.googleapis.com/v1beta/models/"
+	if err := call(t, tr, http.MethodPost, g+"pro:generateContent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Cooling(call(t, tr, http.MethodPost, g+"pro:generateContent")); !ok {
+		t.Fatal("the limited model should be paused")
+	}
+	b.status, b.header = 200, nil
+	if err := call(t, tr, http.MethodPost, g+"flash:generateContent"); err != nil {
+		t.Fatalf("another model must still be tried: %v", err)
+	}
+	tr.Clear("generativelanguage.googleapis.com")
+	if err := call(t, tr, http.MethodPost, g+"pro:generateContent"); err != nil {
+		t.Fatalf("clearing the host clears its models: %v", err)
+	}
+}

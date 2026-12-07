@@ -32,6 +32,7 @@ type Rule struct {
 	Every      time.Duration // minimum gap between requests
 	WriteEvery time.Duration // gap after a POST, PUT or DELETE, if longer
 	NoAuthStop bool          // 401/403 are normal here, so don't back off
+	PerModel   bool          // quotas are per model, so a 429 pauses only that model
 }
 
 // Published limits where a service documents them, and a cautious pace where
@@ -46,7 +47,7 @@ var rules = map[string]Rule{
 	"retroachievements.org":             {Every: time.Second},
 	"plex.tv":                           {Every: 500 * time.Millisecond, NoAuthStop: true}, // shared users' tokens can be refused
 	"api.anthropic.com":                 {Every: time.Second},
-	"generativelanguage.googleapis.com": {Every: time.Second},
+	"generativelanguage.googleapis.com": {Every: time.Second, PerModel: true}, // each model has its own quota
 }
 
 // defaultRule applies to any other public host, such as a webhook target.
@@ -197,8 +198,10 @@ func (t *Transport) Paused() []Status {
 // Clear ends a host's back-off, for a fixed key or token.
 func (t *Transport) Clear(host string) {
 	t.mu.Lock()
-	if st, ok := t.hosts[host]; ok {
-		st.cooldown, st.strikes, st.authFails, st.reason = time.Time{}, 0, 0, ""
+	for k, st := range t.hosts {
+		if k == host || strings.HasPrefix(k, host+"/") { // and its per-model pauses
+			st.cooldown, st.strikes, st.authFails, st.reason = time.Time{}, 0, 0, ""
+		}
 	}
 	fn, snap := t.onChange, t.snapshot()
 	t.mu.Unlock()
@@ -255,6 +258,27 @@ func ruleFor(h string) Rule {
 	return defaultRule
 }
 
+// coolKey is where a rate-limit pause is kept: the host, or for services with
+// per-model quotas the model (".../models/NAME"), so one exhausted model
+// doesn't block the others.
+func coolKey(host string, rule Rule, path string) string {
+	if !rule.PerModel {
+		return host
+	}
+	i := strings.Index(path, "/models/")
+	if i < 0 {
+		return host
+	}
+	m := path[i:]
+	if j := strings.IndexAny(m, ":?"); j >= 0 {
+		m = m[:j]
+	}
+	if m == "/models/" {
+		return host
+	}
+	return host + m
+}
+
 // RoundTrip waits for this host's next slot, sends, and learns from the reply.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	host := strings.ToLower(req.URL.Hostname())
@@ -262,12 +286,19 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	own := t.exempt[host] || isLocal(host)
 	rule := ruleFor(host)
 	st := t.state(host)
+	key := coolKey(host, rule, req.URL.Path)
+	cs := t.state(key) // the same as st unless pauses are per model
 	now := t.now()
-	if st.cooldown.After(now) && st.cooldown.Sub(now) > maxInlineWait {
-		until := st.cooldown
-		t.mu.Unlock()
-		closeBody(req)
-		return nil, &CoolingError{Host: host, Until: until}
+	for _, c := range []struct {
+		name string
+		s    *hostState
+	}{{host, st}, {key, cs}} {
+		if c.s.cooldown.After(now) && c.s.cooldown.Sub(now) > maxInlineWait {
+			until := c.s.cooldown
+			t.mu.Unlock()
+			closeBody(req)
+			return nil, &CoolingError{Host: c.name, Until: until}
+		}
 	}
 	var wait time.Duration
 	if !own {
@@ -277,6 +308,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if st.cooldown.After(slot) {
 			slot = st.cooldown
+		}
+		if cs.cooldown.After(slot) {
+			slot = cs.cooldown
 		}
 		gap := rule.Every
 		if req.Method != http.MethodGet && req.Method != http.MethodHead && rule.WriteEvery > gap {
@@ -298,7 +332,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	t.observe(host, own, rule, resp)
+	t.observe(host, key, own, rule, resp)
 	return resp, nil
 }
 
@@ -308,19 +342,21 @@ func closeBody(req *http.Request) {
 	}
 }
 
-func (t *Transport) observe(host string, own bool, rule Rule, resp *http.Response) {
+func (t *Transport) observe(host, key string, own bool, rule Rule, resp *http.Response) {
 	t.mu.Lock()
 	st := t.state(host)
+	target := st // where this reply's pause goes
 	now := t.now()
 	var pause time.Duration
 	reason := ""
 	retry, hasRetry := retryAfter(resp.Header.Get("Retry-After"), now)
 	switch code := resp.StatusCode; {
 	case code == http.StatusTooManyRequests:
-		st.strikes++
+		target = t.state(key)
+		target.strikes++
 		pause, reason = retry, "the service asked to slow down"
 		if !hasRetry {
-			pause = 30 * time.Second << min(st.strikes-1, 7) // 30 s, doubling, about 1 h at most
+			pause = 30 * time.Second << min(target.strikes-1, 7) // 30 s, doubling, about 1 h at most
 		}
 	case code == http.StatusServiceUnavailable && hasRetry && !own:
 		pause, reason = retry, "the service is temporarily unavailable"
@@ -332,6 +368,9 @@ func (t *Transport) observe(host string, own bool, rule Rule, resp *http.Respons
 		}
 	case code >= 200 && code < 400:
 		st.strikes, st.authFails = 0, 0
+		if ks := t.hosts[key]; ks != nil {
+			ks.strikes = 0
+		}
 	}
 	var fn func(map[string]int64)
 	var snap map[string]int64
@@ -339,8 +378,8 @@ func (t *Transport) observe(host string, own bool, rule Rule, resp *http.Respons
 		if pause > maxCooldown {
 			pause = maxCooldown
 		}
-		if until := now.Add(pause); until.After(st.cooldown) {
-			st.cooldown, st.reason = until, reason
+		if until := now.Add(pause); until.After(target.cooldown) {
+			target.cooldown, target.reason = until, reason
 			fn, snap = t.onChange, t.snapshot()
 		}
 	}

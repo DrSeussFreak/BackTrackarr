@@ -352,6 +352,9 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		run.ErrorDetail = strings.Join(attempts, "\n\n") // also kept when a later model worked
 		if err != nil {
 			run.Error = friendlyAIError(p, err)
+			if p == "gemini" && strings.Contains(run.ErrorDetail, "free_tier") {
+				run.Error = friendlyAIError(p, errors.New(run.ErrorDetail)) // an earlier model says why
+			}
 			if errors.Is(err, errUnreadableReply) {
 				run.ErrorDetail += "\n\nStart of the reply:\n" + truncate(run.Response, 600)
 				run.ErrorDetail = strings.TrimSpace(run.ErrorDetail)
@@ -541,6 +544,8 @@ func friendlyAIError(p string, err error) string {
 		return name + " rejected the API key. Check it in Settings."
 	case isRetiredModel(err):
 		return name + "'s model isn't available. Choose another model in Settings."
+	case p == "gemini" && has("free_tier"):
+		return "Your Gemini API key is on Google's free tier, which doesn't allow this. Turn on billing for the key in Google AI Studio. A Gemini app subscription doesn't cover the API."
 	case has("429", "quota", "credit", "rate limit"):
 		return name + " is rate limiting requests, or the account is out of credit. Try again later."
 	case has("529", "503", "overloaded", "unavailable"):
