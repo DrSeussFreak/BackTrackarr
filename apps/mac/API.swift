@@ -1,0 +1,189 @@
+import AppKit
+import WebKit
+
+enum APIError: LocalizedError {
+    case noServer
+    case signIn
+    case server(String)
+    case network(String)
+    case badReply
+
+    var errorDescription: String? {
+        switch self {
+        case .noServer: return "Enter your server's address to get started."
+        case .signIn: return "Sign in to your BackTrackarr server."
+        case .server(let m): return m
+        case .network(let m): return "Can't reach your BackTrackarr server. " + m
+        case .badReply: return "Your server sent something this app doesn't understand. It may need updating."
+        }
+    }
+}
+
+/// Talks to the server's JSON API with the session the sign-in page made.
+///
+/// The app never sees a password. The window signs in on the site's own
+/// login page; the session cookie lands in WebKit's cookie store, and every
+/// request here copies it from there. Renewed cookies the server sends back
+/// are copied into the same store, so the window and the API share one
+/// session.
+@MainActor
+final class API {
+    static let shared = API()
+
+    private let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.timeoutIntervalForRequest = 30
+        return URLSession(configuration: c)
+    }()
+
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }()
+
+    var base: URL? {
+        let s = AppState.shared.server
+        return s.isEmpty ? nil : URL(string: s)
+    }
+
+    /// An address on the server, with query items; nil values are left out.
+    func url(_ path: String, _ query: [(String, String?)] = []) -> URL? {
+        guard let base, var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        let prefix = c.path.hasSuffix("/") ? String(c.path.dropLast()) : c.path
+        if let q = path.firstIndex(of: "?") {
+            c.path = prefix + String(path[..<q])
+            c.percentEncodedQuery = String(path[path.index(after: q)...])
+        } else {
+            c.path = prefix + path
+        }
+        let items = query.compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }
+        if !items.isEmpty {
+            let mine = Self.formEncode(items.map { ($0.name, $0.value ?? "") })
+            c.percentEncodedQuery = [c.percentEncodedQuery, mine].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: "&")
+        }
+        return c.url
+    }
+
+    /// Encodes name=value pairs the way Go reads them: "+" means a space
+    /// there, so a real "+" has to be sent as %2B.
+    static func formEncode(_ pairs: [(String, String)]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+        return pairs.map { enc($0.0) + "=" + enc($0.1) }.joined(separator: "&")
+    }
+
+    func get<T: Decodable>(_ path: String, _ query: [(String, String?)] = []) async throws -> T {
+        guard let url = url(path, query) else { throw APIError.noServer }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try decode(await send(req))
+    }
+
+    func post<T: Decodable>(_ path: String, form: [(String, String)]) async throws -> T {
+        guard let url = url(path) else { throw APIError.noServer }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Self.formEncode(form).data(using: .utf8)
+        return try decode(await send(req))
+    }
+
+    /// Raw bytes of a site address, such as a poster under /art/. A missing
+    /// sign-in here doesn't open the sign-in page: the pages around it will.
+    func bytes(_ path: String) async throws -> Data {
+        guard let url = url(path) else { throw APIError.noServer }
+        return try await send(URLRequest(url: url), quietAuth: true)
+    }
+
+    private func decode<T: Decodable>(_ data: Data) throws -> T {
+        do { return try decoder.decode(T.self, from: data) } catch { throw APIError.badReply }
+    }
+
+    private func send(_ request: URLRequest, quietAuth: Bool = false) async throws -> Data {
+        var req = request
+        guard let url = req.url else { throw APIError.noServer }
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        let cookies = await Self.cookies(in: store, for: url)
+        for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) { req.setValue(value, forHTTPHeaderField: name) }
+
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            throw APIError.network((error as NSError).localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.badReply }
+
+        // The session renews itself on use: keep the renewed cookie.
+        var fields: [String: String] = [:]
+        for (k, v) in http.allHeaderFields { if let k = k as? String, let v = v as? String { fields[k] = v } }
+        for c in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in store.setCookie(c) { done.resume() } }
+        }
+
+        switch http.statusCode {
+        case 200..<300:
+            return data
+        case 401:
+            if !quietAuth { AppState.shared.requireSignIn() }
+            throw APIError.signIn
+        case 502...504:
+            throw APIError.server("Your BackTrackarr server is restarting or offline. Try again in a moment.")
+        case 404 where (try? decoder.decode(ErrorReply.self, from: data)) == nil:
+            throw APIError.server("Your server doesn't know this yet. It may need updating.")
+        default:
+            if let e = try? decoder.decode(ErrorReply.self, from: data) { throw APIError.server(e.error) }
+            let text = String(decoding: data.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            throw APIError.server(text.isEmpty ? "Your server answered with an error (\(http.statusCode))." : text)
+        }
+    }
+
+    static func cookies(in store: WKHTTPCookieStore, for url: URL) async -> [HTTPCookie] {
+        let all = await withCheckedContinuation { (done: CheckedContinuation<[HTTPCookie], Never>) in
+            store.getAllCookies { done.resume(returning: $0) }
+        }
+        guard let host = url.host?.lowercased() else { return [] }
+        let https = url.scheme?.lowercased() == "https"
+        return all.filter { c in
+            let d = c.domain.lowercased()
+            let domainOK = host == d || host.hasSuffix(d.hasPrefix(".") ? d : "." + d)
+            let notExpired = c.expiresDate.map { $0 > Date() } ?? true
+            return domainOK && notExpired && (!c.isSecure || https)
+        }
+    }
+}
+
+/// Posters and other pictures from the server, which need the session.
+@MainActor
+final class ImageStore {
+    static let shared = ImageStore()
+    private let cache = NSCache<NSString, NSImage>()
+    private var running: [String: Task<Data?, Never>] = [:]
+
+    func cached(_ path: String) -> NSImage? { cache.object(forKey: path as NSString) }
+
+    func image(_ path: String) async -> NSImage? {
+        if let hit = cached(path) { return hit }
+        let task: Task<Data?, Never>
+        if let running = running[path] {
+            task = running
+        } else {
+            task = Task { try? await API.shared.bytes(path) }
+            running[path] = task
+        }
+        let data = await task.value
+        running[path] = nil
+        if let hit = cached(path) { return hit }
+        guard let data, let image = NSImage(data: data) else { return nil }
+        cache.setObject(image, forKey: path as NSString)
+        return image
+    }
+
+    func clear() { cache.removeAllObjects() }
+}

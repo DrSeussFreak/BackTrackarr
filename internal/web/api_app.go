@@ -1,0 +1,261 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/core"
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// The JSON the Android and Mac apps read. They sign in on the login page
+// inside the app (so passkeys and two-step sign-in work) and use that
+// session; scripts can use an API token. Everything here reads, except
+// POST /api/mark, which does what the Mark as watched button does.
+
+func (s *Server) routesAppAPI(admin *http.ServeMux) {
+	admin.HandleFunc("GET /api/me", s.apiMe)
+	admin.HandleFunc("GET /api/recs", s.apiRecs)
+	admin.HandleFunc("GET /api/title/{id}", s.apiTitle)
+	admin.HandleFunc("GET /api/show", s.apiShow)
+	admin.HandleFunc("GET /api/mark/plan", s.apiMarkPlan)
+	admin.HandleFunc("POST /api/mark", s.apiMark)
+}
+
+type apiPerson struct {
+	Name    string `json:"name"`
+	Display string `json:"display"`
+	Plays   int64  `json:"plays"`
+}
+
+type apiLink struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type apiLibrary struct {
+	Where string `json:"where"`
+	Note  string `json:"note,omitempty"`
+	URL   string `json:"url,omitempty"`
+}
+
+// apiInfo is TitleInfo with the parts built for each page.
+type apiInfo struct {
+	core.TitleInfo
+	Links   []apiLink    `json:"links"`
+	Library []apiLibrary `json:"library"`
+}
+
+func toAPIInfo(t core.TitleInfo) apiInfo {
+	out := apiInfo{TitleInfo: t, Links: []apiLink{}, Library: []apiLibrary{}}
+	for _, l := range t.Links {
+		out.Links = append(out.Links, apiLink{l.Name, l.URL})
+	}
+	for _, l := range t.Library {
+		out.Library = append(out.Library, apiLibrary{l.Where, l.Note, l.URL})
+	}
+	return out
+}
+
+func (s *Server) people(ctx context.Context) ([]apiPerson, string) {
+	users, _ := s.eng.VisibleUsers(ctx)
+	setDisplayNames(s.eng.DisplayNames(ctx))
+	out := []apiPerson{}
+	for _, u := range users {
+		out = append(out, apiPerson{Name: u.Name, Display: personName(u.Name), Plays: u.Count})
+	}
+	return out, s.defaultUser(users)
+}
+
+// apiUser is whose plays to show: ?user=, "all" for everyone, else the main
+// person.
+func (s *Server) apiUser(r *http.Request, def string) string {
+	return s.pickUser(r, def)
+}
+
+func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
+	people, def := s.people(r.Context())
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, M{"people": people, "default": def, "version": model.Version})
+}
+
+func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	users, _ := s.eng.VisibleUsers(ctx)
+	user := s.recsUser(r, users)
+	list, err := s.eng.RecList(ctx, user)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	out := []store.Rec{}
+	for _, rec := range list {
+		if rec.Seen || (kind != "" && rec.Kind != kind) {
+			continue
+		}
+		out = append(out, rec)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, M{"user": user, "items": out})
+}
+
+func (s *Server) apiTitle(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	m, err := s.st.GetMedia(ctx, id)
+	if err != nil {
+		jsonError(w, http.StatusNotFound, "That title is no longer here.")
+		return
+	}
+	_, def := s.people(ctx)
+	user := s.apiUser(r, def)
+	plays, _ := s.st.MediaPlays(ctx, id, user)
+	if plays == nil {
+		plays = []store.PlayRow{}
+	}
+	for i := range plays {
+		plays[i].User = personName(plays[i].User)
+	}
+	ratings, _ := s.st.MediaRatings(ctx, id)
+	var info core.TitleInfo
+	switch m.Kind {
+	case model.Movie:
+		info = s.eng.MovieInfo(ctx, m)
+	case model.Episode:
+		info = s.eng.EpisodeInfo(ctx, m)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, M{"media": m, "user": user, "plays": plays, "ratings": ratings, "info": toAPIInfo(info),
+		"can_mark": m.Kind == model.Movie || m.Kind == model.Episode})
+}
+
+type apiEpisode struct {
+	Season   int    `json:"season"`
+	Number   int    `json:"number"`
+	Title    string `json:"title,omitempty"`
+	Released string `json:"released,omitempty"`
+	MediaID  int64  `json:"media_id,omitempty"`
+	Plays    int    `json:"plays"`
+	Last     int64  `json:"last,omitempty"`
+	Aired    bool   `json:"aired"`
+}
+
+type apiSeason struct {
+	Number  int   `json:"number"`
+	Total   int   `json:"total"`
+	Watched int   `json:"watched"`
+	Plays   int   `json:"plays"`
+	Last    int64 `json:"last,omitempty"`
+}
+
+// apiShow describes a show and its seasons, or one season's episodes with
+// ?s=.
+func (s *Server) apiShow(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	show := strings.TrimSpace(r.URL.Query().Get("t"))
+	_, def := s.people(ctx)
+	user := s.apiUser(r, def)
+	eps, err := s.eng.ShowEpisodes(ctx, show, user)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if show == "" || len(eps) == 0 {
+		jsonError(w, http.StatusNotFound, "Nothing is recorded for that show yet.")
+		return
+	}
+	season := -1
+	if v := r.URL.Query().Get("s"); v != "" {
+		season, _ = strconv.Atoi(v)
+	}
+	out := M{"show": show, "user": user}
+	episodes := []apiEpisode{}
+	bySeason := map[int]*apiSeason{}
+	var order []int
+	watched, plays, total := 0, 0, 0
+	var last int64
+	for _, ep := range eps {
+		if season >= 0 && ep.Season != season {
+			continue
+		}
+		total++
+		if season >= 0 {
+			episodes = append(episodes, apiEpisode{ep.Season, ep.Number, ep.Title, ep.Released, ep.MediaID, ep.Plays, ep.Last, ep.Aired()})
+		}
+		row := bySeason[ep.Season]
+		if row == nil {
+			row = &apiSeason{Number: ep.Season}
+			bySeason[ep.Season] = row
+			order = append(order, ep.Season)
+		}
+		row.Total++
+		row.Plays += ep.Plays
+		row.Last = max(row.Last, ep.Last)
+		if ep.Watched() {
+			row.Watched++
+			watched++
+		}
+		plays += ep.Plays
+		last = max(last, ep.Last)
+	}
+	if season >= 0 {
+		out["season"], out["episodes"] = season, episodes
+	} else {
+		seasons := []apiSeason{}
+		for _, n := range order {
+			seasons = append(seasons, *bySeason[n])
+		}
+		out["seasons"] = seasons
+		out["info"] = toAPIInfo(s.eng.ShowInfo(ctx, show, 0))
+		ratings, _ := s.st.ShowRatings(ctx, show)
+		out["ratings"] = ratings
+	}
+	out["watched"], out["total"], out["plays"], out["last"] = watched, total, plays, last
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, out)
+}
+
+// apiMarkPlan says what Mark as watched would do, like the page before the
+// button. Nothing changes.
+func (s *Server) apiMarkPlan(w http.ResponseWriter, r *http.Request) {
+	req := markRequest(r.URL.Query().Get)
+	plan, err := s.eng.PlanMark(r.Context(), req)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, "Nothing would be marked: "+err.Error()+".")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, M{"plan": plan, "nothing": plan.Here == 0 && plan.Plex == 0})
+}
+
+// apiMark marks as watched. A movie or episode is done at once; a season or
+// show runs as a job, as on the site.
+func (s *Server) apiMark(w http.ResponseWriter, r *http.Request) {
+	req := markRequest(r.FormValue)
+	alsoPlex := r.FormValue("plex") == "1"
+	if req.Kind == "movie" || req.Kind == "episode" || req.Episode > 0 {
+		msg, err := s.eng.Mark(r.Context(), req, alsoPlex, func(string) {})
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, "Mark as watched didn't finish: "+err.Error()+".")
+			return
+		}
+		writeJSON(w, M{"ok": true, "message": msg})
+		return
+	}
+	started := s.eng.Jobs.Start(s.eng.Context(), "mark watched: "+req.Show, func(ctx context.Context, report func(string)) error {
+		msg, err := s.eng.Mark(ctx, req, alsoPlex, report)
+		if err == nil {
+			report(msg)
+		}
+		return err
+	})
+	if !started {
+		jsonError(w, http.StatusConflict, "That show is already being marked.")
+		return
+	}
+	writeJSON(w, M{"ok": true, "message": "Marking " + req.Show + " as watched. It finishes in the background."})
+}

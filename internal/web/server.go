@@ -226,6 +226,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesAutoDelete(admin)
 	s.routesHealth(admin)
 	s.routesTitles(admin)
+	s.routesAppAPI(admin)
 	s.routesRatings(admin)
 	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)

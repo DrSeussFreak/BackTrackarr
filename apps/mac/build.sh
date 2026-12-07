@@ -14,11 +14,14 @@ trap 'rm -rf -- "$WORK"' EXIT
 APP="$WORK/BackTrackarr.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-# Compile a private copy: file-sync tools can touch the original mid-build.
+# Compile a private copy: file-sync tools can touch the originals mid-build.
 mkdir -p "$WORK/src"
-cp main.swift "$WORK/src/main.swift"
+cp ./*.swift "$WORK/src/"
+SOURCES=("$WORK"/src/*.swift)
 for arch in arm64 x86_64; do
-  swiftc -O -swift-version 5 -target "$arch-apple-macos12" -framework Cocoa -framework WebKit "$WORK/src/main.swift" -o "$WORK/app-$arch"
+  swiftc -O -swift-version 5 -target "$arch-apple-macos12" \
+    -framework Cocoa -framework WebKit -framework SwiftUI -framework UserNotifications \
+    "${SOURCES[@]}" -o "$WORK/app-$arch"
 done
 lipo -create "$WORK/app-arm64" "$WORK/app-x86_64" -output "$APP/Contents/MacOS/BackTrackarr"
 
@@ -42,8 +45,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>BackTrackarr</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>2.0</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
   <key>NSHighResolutionCapable</key><true/>

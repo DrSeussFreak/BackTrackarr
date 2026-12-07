@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:Theme.DeviceDefault.NoActionBar">
+    <!-- Dark, like the site: near-black with its orange accent. -->
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">#FF111110</item>
+        <item name="android:colorPrimary">#FF0A0A09</item>
+        <item name="android:colorPrimaryDark">#FF0A0A09</item>
         <item name="android:colorAccent">#FB923C</item>
+        <item name="android:statusBarColor">#FF0A0A09</item>
+        <item name="android:navigationBarColor">#FF0A0A09</item>
+        <item name="android:textColorHighlight">#66FB923C</item>
     </style>
     <string name="change_server">Change server</string>
     <string name="widget_title">Continue watching</string>
