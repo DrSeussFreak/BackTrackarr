@@ -521,3 +521,25 @@ func TestDriveMigrationKeepsNonEmptyFolder(t *testing.T) {
 		t.Fatal("a folder with something left in it must stay")
 	}
 }
+
+// The owner moved BackTrackarr's folder into an "App Backups" another app
+// made, which drive.file can't see: it is used where it is, and no second
+// "App Backups" is made, even after reconnecting forgot the folder.
+func TestDriveFolderUsesOwnFolderMovedIntoHiddenParent(t *testing.T) {
+	e, st, f := driveEngine(t)
+	connectDrive(t, e)
+	ctx := context.Background()
+	f.folder("old-top", "BackTrackarr", "root", true) // ignored: at the top of My Drive
+	f.folder("moved", "BackTrackarr", "real-app-backups", true)
+	_ = st.SetKV(ctx, driveFolderKey, "") // as after reconnecting
+	id, err := e.driveFolder(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != "moved" || len(f.made) != 0 {
+		t.Fatalf("used %s, made %v", id, f.made)
+	}
+	if f.parentOf("moved") != "real-app-backups" {
+		t.Fatal("the moved folder must stay where the owner put it")
+	}
+}

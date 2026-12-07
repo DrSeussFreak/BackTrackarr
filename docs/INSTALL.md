@@ -358,7 +358,10 @@ copy, checks every table, and then switches to it.
   a path with `/` between folders). Each folder is reused if the app can see
   it and made if not. With `drive.file` it can see an `App Backups` made by
   another app only when that app uses the same Google Cloud project; if not,
-  BackTrackarr makes its own `App Backups`. When the path changes, backups
+  BackTrackarr makes its own `App Backups`. To keep one `App Backups`, move
+  the `BackTrackarr` folder into yours once, then delete the `App Backups`
+  BackTrackarr made (only once it's empty). BackTrackarr keeps using its
+  folder wherever you put it, even after reconnecting. When the path changes, backups
   already in Drive move to the new folder (same files), and an old folder
   BackTrackarr made goes to Drive's trash once nothing is left in it.
 

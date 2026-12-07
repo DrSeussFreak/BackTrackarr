@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -424,6 +425,15 @@ func (e *Engine) driveResolve(ctx context.Context, path []string) (string, []str
 		if len(list.Files) > 0 {
 			id = list.Files[0].ID
 		} else {
+			// Something would be made. First look for this app's own last
+			// folder moved inside another one: with drive.file the app can't
+			// see an "App Backups" another app made, so the owner moves the
+			// folder in by hand once and it is used from then on.
+			if own, err := e.driveMovedFolder(ctx, path[len(path)-1]); err != nil {
+				return "", nil, err
+			} else if own != "" {
+				return own, nil, nil
+			}
 			var made struct {
 				ID string `json:"id"`
 			}
@@ -440,6 +450,39 @@ func (e *Engine) driveResolve(ctx context.Context, path []string) (string, []str
 		parent = id
 	}
 	return parent, above, nil
+}
+
+// driveMovedFolder finds a folder this app made with the given name that
+// is inside some other folder, not at the top of My Drive. The oldest wins.
+func (e *Engine) driveMovedFolder(ctx context.Context, name string) (string, error) {
+	ids := func(q string) ([]string, error) {
+		var list struct {
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
+		}
+		err := e.driveJSON(ctx, http.MethodGet, driveAPI+"/files?fields=files(id)&orderBy=createdTime&pageSize=100&q="+url.QueryEscape(q), nil, &list)
+		var out []string
+		for _, f := range list.Files {
+			out = append(out, f.ID)
+		}
+		return out, err
+	}
+	q := fmt.Sprintf("name='%s' and mimeType='%s' and trashed=false and appProperties has { key='%s' and value='folder' }", driveQuote(name), driveFolderType, driveMark)
+	own, err := ids(q)
+	if err != nil || len(own) == 0 {
+		return "", err
+	}
+	top, err := ids(q + " and 'root' in parents")
+	if err != nil {
+		return "", err
+	}
+	for _, id := range own {
+		if !slices.Contains(top, id) {
+			return id, nil
+		}
+	}
+	return "", nil
 }
 
 // driveMigrate moves this app's backups from an old folder into the new one,
