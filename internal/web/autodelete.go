@@ -217,7 +217,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
 		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
 		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "Log": log,
-		"Skipped": prev.Skipped, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
+		"Skipped": prev.Skipped, "Waiting": prev.Waiting, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
 		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),

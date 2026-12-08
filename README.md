@@ -402,7 +402,9 @@ avoid rate limits and lockouts.
 The dashboard shows what's playing right now from Plex, Jellyfin, Emby and the
 browser scrobbler. **Auto-delete** can remove an episode or movie through Sonarr
 or Radarr after every user you assign has watched it. It deletes nothing unless
-you turn it on. See [docs/MEDIA_SOURCES.md](docs/MEDIA_SOURCES.md).
+you turn it on. Its preview also lists files that have been watched but are
+still inside their wait, so you can delete one early. See
+[docs/MEDIA_SOURCES.md](docs/MEDIA_SOURCES.md).
 
 ## Recommendations (Claude and Gemini)
 

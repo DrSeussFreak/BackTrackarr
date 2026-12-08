@@ -100,7 +100,10 @@ type DeleteSkip struct {
 
 // DeletePreview is everything the Auto-delete page shows about what is ready.
 type DeletePreview struct {
-	Ready    []DeleteCandidate
+	Ready []DeleteCandidate
+	// Waiting is files everyone has watched that are still inside their
+	// title's wait. Only Delete now touches them; the scheduled run doesn't.
+	Waiting  []DeleteCandidate
 	Skipped  []DeleteSkip
 	Problems []string
 	Kept     []store.PendingDelete
@@ -280,7 +283,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		}
 		rules = append(rules, tagged...)
 	}
-	var out []DeleteCandidate
+	var out, waitingNow []DeleteCandidate
 	for _, r := range rules {
 		if !scopeAllows(scope.ServerMode, scope.Servers, []string{r.Instance}) {
 			continue
@@ -305,12 +308,15 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", "Someone is playing it right now, so it waits until they stop"})
 			continue
 		}
-		cutoff := time.Now().Add(-time.Duration(r.GraceHours) * time.Hour).Unix()
+		// Everything watched is gathered, then split by the title's wait, so
+		// the page can also show what is still waiting and let it go early.
+		now := time.Now()
+		cutoff := now.Add(-time.Duration(r.GraceHours) * time.Hour).Unix()
 		var found []DeleteCandidate
 		if r.Kind == "series" {
-			found, err = e.seriesCandidates(ctx, a, r, cutoff)
+			found, err = e.seriesCandidates(ctx, a, r, now.Unix())
 		} else {
-			found, err = e.movieCandidates(ctx, a, r, cutoff)
+			found, err = e.movieCandidates(ctx, a, r, now.Unix())
 		}
 		if err != nil {
 			prev.Problems = append(prev.Problems, r.Title+": couldn't read it from "+r.Instance)
@@ -321,7 +327,14 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			found[i].Key = fmt.Sprintf("arr|%s|%s|%d", r.Instance, r.Kind, found[i].FileID)
 		}
 		ok, skipped := e.plexConfirms(ctx, r, found)
-		out = append(out, ok...)
+		for _, c := range ok {
+			if c.LastWatch > cutoff {
+				c.DueAt = c.LastWatch + int64(r.GraceHours)*3600
+				waitingNow = append(waitingNow, c)
+				continue
+			}
+			out = append(out, c)
+		}
 		prev.Skipped = append(prev.Skipped, skipped...)
 	}
 	dvr, skipped, problems := e.dvrCandidates(ctx)
@@ -354,6 +367,13 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		}
 		prev.Ready = append(prev.Ready, c)
 	}
+	for _, c := range waitingNow {
+		if p, ok := pending[c.Key]; ok && p.Kept {
+			continue
+		}
+		prev.Waiting = append(prev.Waiting, c)
+	}
+	sort.SliceStable(prev.Waiting, func(i, j int) bool { return prev.Waiting[i].DueAt < prev.Waiting[j].DueAt })
 	for _, p := range pending {
 		if p.Kept {
 			prev.Kept = append(prev.Kept, p)
@@ -630,7 +650,8 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 const deleteNowMax = 200
 
 // DeleteNow deletes the chosen files at once, without the wait. It is what
-// the Delete now button does after its preview. Only files that pass every
+// the Delete now button does after its preview, for files that are ready and
+// for ones still inside their wait. Only files that pass every
 // check right now are touched: each is looked up again here, so a file that
 // has stopped being ready since the preview (someone started watching, a
 // rule changed, it was kept) is left alone. It works while the master switch
@@ -646,7 +667,7 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 	}
 	deleted, over := 0, 0
 	var failed []string
-	for _, c := range prev.Ready {
+	for _, c := range append(append([]DeleteCandidate{}, prev.Ready...), prev.Waiting...) {
 		if !want[c.Key] {
 			continue
 		}
