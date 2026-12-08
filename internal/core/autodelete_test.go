@@ -388,6 +388,13 @@ func TestAutoDeleteLibraryFilter(t *testing.T) {
 			t.Errorf("%s: %d ready, want %d", name, got, c.want)
 		}
 	}
+	// Gone from Plex (deleted earlier) still says which library it was in.
+	if _, err := st.DB.Exec(`UPDATE plex_items SET deleted_at=1 WHERE guid='plex://movie/abc'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(DeleteScope{LibraryMode: "include", Libraries: []string{"Movies"}}); got != 1 {
+		t.Fatalf("a deleted item's library should still count: %d ready", got)
+	}
 	// Ruled out by the scope: the preview says why instead of leaving it out.
 	e.SetAutoDeleteScope(ctx, DeleteScope{LibraryMode: "include", Libraries: []string{"TV Shows"}})
 	prev, err := e.PreviewDeletes(ctx)

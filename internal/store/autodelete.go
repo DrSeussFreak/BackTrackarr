@@ -347,10 +347,14 @@ func itoa64(n int64) string {
 
 // TitleLibraries lists the Plex libraries holding a title, linking plays to
 // the archive by Plex guid.
+//
+// Items already gone from Plex count too: once auto-delete has removed every
+// watched episode, those are the only ones linked to plays, and the library
+// they were in is still the show's library.
 func (s *Store) TitleLibraries(ctx context.Context, r DeleteRule) ([]string, error) {
 	where, args := s.ruleWhere(r)
 	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT i.section_title FROM plex_items i JOIN media m ON m.plex_guid=i.guid
-		WHERE i.section_title IS NOT NULL AND i.deleted_at IS NULL AND `+where, args...)
+		WHERE i.section_title IS NOT NULL AND `+where, args...)
 	if err != nil {
 		return nil, err
 	}
