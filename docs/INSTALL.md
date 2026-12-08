@@ -312,8 +312,10 @@ automatically.
 
 A compressed snapshot is written to the data folder's `backups/` every day,
 and the last 7 are kept. Change both in Settings (`BACKUP_EVERY`, `BACKUP_KEEP`). To restore one, stop BackTrackarr,
-unzip it (`gunzip backtrackarr-….db.gz`), and put it in place as
-`backtrackarr.db`.
+decompress it (`zstd -d backtrackarr-….db.zst`; older backups use
+`gunzip backtrackarr-….db.gz`), and put it in place as `backtrackarr.db`.
+Saved lookups from other services (TMDB, OMDb and similar) aren't in backups;
+BackTrackarr fetches them again as pages need them.
 
 Every new backup is opened and checked before it is kept: the database inside
 must pass SQLite's own check. A backup that fails is thrown away and never

@@ -166,7 +166,7 @@ func TestPlainBackupIsChecked(t *testing.T) {
 	st.CompressBackups = true
 	addPlay(t, st, "Title")
 	name, err := st.Backup(ctx, 2)
-	if err != nil || !strings.HasSuffix(name, ".db.gz") {
+	if err != nil || !strings.HasSuffix(name, ".db.zst") {
 		t.Fatalf("%s %v", name, err)
 	}
 	if list := st.Backups(ctx); len(list) != 1 || list[0].Format != "plain" || list[0].Check == nil || !list[0].Check.OK || list[0].Check.Rows == 0 {

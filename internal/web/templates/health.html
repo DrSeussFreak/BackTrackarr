@@ -61,7 +61,7 @@
 <section class="panel">
   <h2>Standard backups</h2>
   {{if not .Encrypted}}
-  <p>Encryption is off, so backups are ordinary SQLite files (compressed with gzip) that any SQLite tool can open. <a href="/encryption">Turn on encryption</a> to get encrypted backups.</p>
+  <p>Encryption is off, so backups are ordinary SQLite files, compressed with zstd, that any SQLite tool can open after <code>zstd -d</code>. <a href="/encryption">Turn on encryption</a> to get encrypted backups.</p>
   {{else if .Standard}}
   <p><span class="ok">● On.</span> Each backup is a 7z archive protected with AES-256. 7-Zip, Keka or PeaZip opens it with your <b>recovery key</b> as the password, with no need for BackTrackarr. Inside is a normal SQLite database, the main tables as CSV and JSON, and a README.</p>
   <form method="post" action="/health/standard" onsubmit="return confirm('Go back to the older .btbak format for new backups?')">

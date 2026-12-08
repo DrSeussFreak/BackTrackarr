@@ -273,7 +273,7 @@ func buildSettings() {
 	add(g, "CLZ_IMPORT_DIR", "CLZ import folder", "text", "", "Blank uses import/clz in the data folder.")
 	add(g, "BACKUP_EVERY", "Back up every", "choice", DefaultBackupEvery, "")
 	add(g, "BACKUP_KEEP", "Backups to keep", "number", "7", "0 turns backups off.")
-	add(g, "BACKUP_COMPRESS", "Compress backups", "bool", "true", "Encrypted backups can't be compressed.")
+	add(g, "BACKUP_COMPRESS", "Compress backups", "bool", "true", "Applies to unencrypted backups. Encrypted and standard backups are always compressed.")
 
 	g = "Google Drive backups"
 	add(g, "GDRIVE_CLIENT_ID", "Google client ID", "text", "", "From a TVs and Limited Input client.")

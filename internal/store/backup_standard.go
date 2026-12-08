@@ -164,6 +164,29 @@ func workDir(fallback string) (string, error) {
 	return os.MkdirTemp(fallback, ".work-*")
 }
 
+// encryptInto writes the ordinary database at plain to dst, encrypted with
+// key, for a restore.
+func encryptInto(ctx context.Context, plain, dst string, key []byte) error {
+	removeDBFiles(dst)
+	src, err := openPlain(plain)
+	if err != nil {
+		return err
+	}
+	target, err := sqliteDSN(dst, key, "")
+	if err != nil {
+		src.Close()
+		return err
+	}
+	_, err = src.ExecContext(ctx, `VACUUM INTO ?`, target)
+	src.Close()
+	if err != nil {
+		removeDBFiles(dst)
+		return errors.New("couldn't write the restored database; check free disk space")
+	}
+	_ = os.Chmod(dst, 0o600)
+	return nil
+}
+
 func openPlain(path string) (*sql.DB, error) {
 	dsn, err := sqliteDSN(path, nil, "mode=ro")
 	if err != nil {
@@ -325,6 +348,9 @@ func (s *Store) backupStandard(ctx context.Context, name, password string) (stri
 	}
 	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
 		return "", errors.New("couldn't write the backup; check free disk space")
+	}
+	if err := trimRebuildable(ctx, plain); err != nil {
+		return "", err
 	}
 	if err := checkSnapshotKey(ctx, plain, nil); err != nil {
 		return "", fmt.Errorf("backup failed its integrity check: %w", err)
@@ -554,7 +580,7 @@ func backupFormat(name string) string {
 
 func (s *Store) backupPaths() []string {
 	var out []string
-	for _, g := range []string{"backtrackarr-*.db", "backtrackarr-*.db.gz", "backtrackarr-*.btbak", "backtrackarr-*.7z"} {
+	for _, g := range []string{"backtrackarr-*.db", "backtrackarr-*.db.gz", "backtrackarr-*.db.zst", "backtrackarr-*.btbak", "backtrackarr-*.7z"} {
 		m, _ := filepath.Glob(filepath.Join(s.dir, "backups", g))
 		out = append(out, m...)
 	}
@@ -621,10 +647,16 @@ func (s *Store) verifyAny(ctx context.Context, path string) (int64, error) {
 		}
 		defer os.RemoveAll(work)
 		p := filepath.Join(work, archiveDB)
-		if err := vault.OpenFile(path, p, s.enc.Key); err != nil {
+		defer wipeFile(p)
+		plain, err := vault.OpenFile(path, p, s.enc.Key)
+		if err != nil {
 			return 0, err
 		}
-		return countAfterCheck(ctx, p, s.enc.Key)
+		key := s.enc.Key
+		if plain {
+			key = nil
+		}
+		return countAfterCheck(ctx, p, key)
 	}
 	work, err := workDir(filepath.Dir(path))
 	if err != nil {
@@ -632,9 +664,15 @@ func (s *Store) verifyAny(ctx context.Context, path string) (int64, error) {
 	}
 	defer os.RemoveAll(work)
 	p := path
-	if strings.HasSuffix(path, ".gz") {
+	switch {
+	case strings.HasSuffix(path, ".gz"):
 		p = filepath.Join(work, archiveDB)
 		if err := gunzipFile(path, p); err != nil {
+			return 0, errors.New("the file is incomplete or damaged")
+		}
+	case strings.HasSuffix(path, ".zst"):
+		p = filepath.Join(work, archiveDB)
+		if err := unzstdFile(path, p); err != nil {
 			return 0, errors.New("the file is incomplete or damaged")
 		}
 	}
@@ -749,23 +787,9 @@ func restoreArchive(ctx context.Context, dir, file string, keyFile []byte, recov
 	}
 	path := filepath.Join(dir, dbFileName)
 	tmp := path + ".restoring"
-	removeDBFiles(tmp)
-	src, err := openPlain(plain)
-	if err != nil {
+	if err := encryptInto(ctx, plain, tmp, data); err != nil {
 		return err
 	}
-	target, err := sqliteDSN(tmp, data, "")
-	if err != nil {
-		src.Close()
-		return err
-	}
-	_, err = src.ExecContext(ctx, `VACUUM INTO ?`, target)
-	src.Close()
-	if err != nil {
-		removeDBFiles(tmp)
-		return errors.New("couldn't write the restored database; check free disk space")
-	}
-	_ = os.Chmod(tmp, 0o600)
 	if err := checkSnapshotKey(ctx, tmp, data); err != nil {
 		removeDBFiles(tmp)
 		return fmt.Errorf("the restored database failed its check: %w", err)

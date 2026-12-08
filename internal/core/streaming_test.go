@@ -264,7 +264,7 @@ func TestCompressedBackup(t *testing.T) {
 	}
 	defer st.Close()
 	name, err := st.Backup(context.Background(), 2)
-	if err != nil || !strings.HasSuffix(name, ".db.gz") {
+	if err != nil || !strings.HasSuffix(name, ".db.zst") {
 		t.Fatalf("backup: %s %v", name, err)
 	}
 	for i := 0; i < 2; i++ {

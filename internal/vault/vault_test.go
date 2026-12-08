@@ -95,7 +95,7 @@ func TestBackupRoundTripAndTamper(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := OpenFile(sealed, out, k); err != nil {
+		if _, err := OpenFile(sealed, out, k); err != nil {
 			t.Fatalf("size %d: %v", size, err)
 		}
 		if got, _ := os.ReadFile(out); !bytes.Equal(got, plain) {
@@ -108,7 +108,7 @@ func TestBackupRoundTripAndTamper(t *testing.T) {
 		flipped[len(flipped)-1] ^= 1
 		bad := filepath.Join(dir, "flipped")
 		os.WriteFile(bad, flipped, 0o600)
-		if err := OpenFile(bad, out, k); err == nil {
+		if _, err := OpenFile(bad, out, k); err == nil {
 			t.Fatalf("size %d: a changed byte was accepted", size)
 		}
 		if _, err := os.Stat(out); err == nil {
@@ -120,12 +120,54 @@ func TestBackupRoundTripAndTamper(t *testing.T) {
 			if size%chunkSize != 0 {
 				os.WriteFile(cut, b[:len(b)-(size%chunkSize+16)], 0o600)
 			}
-			if err := OpenFile(cut, out, k); err == nil {
+			if _, err := OpenFile(cut, out, k); err == nil {
 				t.Fatalf("size %d: a truncated backup was accepted", size)
 			}
 		}
-		if err := OpenFile(sealed, out, testKey(t)); err == nil {
+		if _, err := OpenFile(sealed, out, testKey(t)); err == nil {
 			t.Fatal("a wrong key was accepted")
+		}
+	}
+}
+
+func TestCompressedBackupRoundTripAndTamper(t *testing.T) {
+	for _, size := range []int{0, 1, chunkSize + 1, 5*chunkSize + 3} {
+		dir := t.TempDir()
+		plain := bytes.Repeat([]byte("BackTrackarr row "), size/17+1)[:size]
+		src, sealed, out := filepath.Join(dir, "src"), filepath.Join(dir, "b.btbak"), filepath.Join(dir, "out")
+		if err := os.WriteFile(src, plain, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		v, data, _, err := Create(testKey(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := SealCompressed(src, sealed, v, data); err != nil {
+			t.Fatal(err)
+		}
+		if fi, _ := os.Stat(sealed); size > chunkSize && fi.Size()*10 > int64(size) {
+			t.Fatalf("size %d: sealed to %d bytes, not compressed", size, fi.Size())
+		}
+		isPlain, err := OpenFile(sealed, out, data)
+		if err != nil || !isPlain {
+			t.Fatalf("size %d: %v %v", size, isPlain, err)
+		}
+		if got, _ := os.ReadFile(out); !bytes.Equal(got, plain) {
+			t.Fatalf("size %d: contents changed", size)
+		}
+		os.Remove(out)
+		b, _ := os.ReadFile(sealed)
+		b[len(b)-5] ^= 1
+		bad := filepath.Join(dir, "bad.btbak")
+		os.WriteFile(bad, b, 0o600)
+		if _, err := OpenFile(bad, out, data); err == nil {
+			t.Fatalf("size %d: a changed backup opened", size)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Fatalf("size %d: a damaged restore was left behind", size)
+		}
+		if _, err := OpenFile(sealed, out, testKey(t)); err == nil {
+			t.Fatalf("size %d: opened with the wrong key", size)
 		}
 	}
 }

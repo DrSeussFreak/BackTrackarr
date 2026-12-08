@@ -1,7 +1,8 @@
 // Package sevenzip writes and reads 7z archives protected with AES-256, the
 // format 7-Zip, Keka, PeaZip and p7zip open. It covers what a backup needs:
-// each file is its own stream, compressed with Deflate, then (optionally)
-// encrypted with 7-Zip's AES-256 method. The reader opens archives this
+// each file is its own stream, compressed with LZMA2 (7-Zip's own method; older
+// archives used Deflate, which is still read), then (optionally) encrypted
+// with 7-Zip's AES-256 method. The reader opens archives this
 // package wrote, so a backup can be checked and restored without other tools.
 package sevenzip
 
@@ -21,6 +22,8 @@ import (
 	"os"
 	"time"
 	"unicode/utf16"
+
+	"github.com/ulikunitz/xz/lzma"
 )
 
 var signature = []byte{'7', 'z', 0xBC, 0xAF, 0x27, 0x1C}
@@ -49,6 +52,7 @@ const (
 
 var (
 	methodDeflate = []byte{0x04, 0x01, 0x08}
+	methodLZMA2   = []byte{0x21}
 	methodAES     = []byte{0x06, 0xF1, 0x07, 0x01}
 )
 
@@ -80,10 +84,12 @@ type entry struct {
 	name      string
 	mod       time.Time
 	size      uint64 // the file itself
-	mid       uint64 // after Deflate, before encryption
+	mid       uint64 // after compression, before encryption
 	packed    uint64 // as stored
 	crc       uint32
 	encrypted bool
+	lzma2     bool // LZMA2; false means Deflate (archives made before LZMA2)
+	dictProp  byte // LZMA2's dictionary-size property
 	iv        []byte
 	offset    uint64 // of its stream, after the 32-byte start header
 	salt      []byte
@@ -197,7 +203,8 @@ func (w *Writer) Add(name string, mod time.Time, r io.Reader, encrypt bool) erro
 		sink = enc
 	}
 	mid := &countWriter{w: sink}
-	fw, err := flate.NewWriter(mid, flate.DefaultCompression)
+	e.lzma2, e.dictProp = true, lzma2DictProp
+	fw, err := lzma.Writer2Config{DictCap: lzma2Dict, Matcher: lzma.HashTable4}.NewWriter2(mid)
 	if err != nil {
 		return w.fail(err)
 	}
@@ -246,6 +253,35 @@ func putNum(b *bytes.Buffer, v uint64) {
 	}
 }
 
+// LZMA2 with a 64 MiB dictionary: property 28 is 2 << (28/2 + 11) bytes.
+const (
+	lzma2Dict     = 64 << 20
+	lzma2DictProp = 28
+)
+
+// lzma2DictSize turns LZMA2's one-byte property into a dictionary size.
+func lzma2DictSize(p byte) (int, bool) {
+	if p > 40 {
+		return 0, false
+	}
+	if p == 40 {
+		return 0xFFFFFFFF, true
+	}
+	return int(2|uint32(p&1)) << (p/2 + 11), true
+}
+
+func writeCompressor(b *bytes.Buffer, e entry) {
+	if !e.lzma2 {
+		b.WriteByte(byte(len(methodDeflate)))
+		b.Write(methodDeflate)
+		return
+	}
+	b.WriteByte(byte(len(methodLZMA2)) | 0x20)
+	b.Write(methodLZMA2)
+	putNum(b, 1)
+	b.WriteByte(e.dictProp)
+}
+
 func aesProps(salt, iv []byte) []byte {
 	// Both sizes are stored as "one flag bit, plus four more bits".
 	p := []byte{cyclesPower | 0x80 | 0x40, byte(len(salt)-1)<<4 | byte(len(iv)-1)}
@@ -273,19 +309,17 @@ func (w *Writer) header() []byte {
 	for _, e := range w.entries {
 		if !e.encrypted {
 			putNum(&b, 1)
-			b.WriteByte(byte(len(methodDeflate)))
-			b.Write(methodDeflate)
+			writeCompressor(&b, e)
 			continue
 		}
 		putNum(&b, 2)
-		b.WriteByte(byte(len(methodDeflate)))
-		b.Write(methodDeflate)
+		writeCompressor(&b, e)
 		props := aesProps(e.salt, e.iv)
 		b.WriteByte(byte(len(methodAES)) | 0x20)
 		b.Write(methodAES)
 		putNum(&b, uint64(len(props)))
 		b.Write(props)
-		putNum(&b, 0) // Deflate reads from...
+		putNum(&b, 0) // the decompressor reads from...
 		putNum(&b, 1) // ...what AES-256 decrypts
 		// One packed stream is left (the encrypted one), so no index list follows.
 	}
@@ -491,7 +525,24 @@ func (r *Reader) readIndex() error {
 		if coders != 1 && coders != 2 {
 			return errFormat
 		}
-		if flag := p.byte(); flag != byte(len(methodDeflate)) || !bytes.Equal(p.take(uint64(len(methodDeflate))), methodDeflate) {
+		switch flag := p.byte(); flag {
+		case byte(len(methodDeflate)):
+			if !bytes.Equal(p.take(uint64(len(methodDeflate))), methodDeflate) {
+				return errFormat
+			}
+		case byte(len(methodLZMA2)) | 0x20:
+			if !bytes.Equal(p.take(uint64(len(methodLZMA2))), methodLZMA2) {
+				return errFormat
+			}
+			props := p.take(p.num())
+			if len(props) != 1 {
+				return errFormat
+			}
+			if _, ok := lzma2DictSize(props[0]); !ok || props[0] > lzma2DictProp {
+				return errFormat // over 64 MiB: not one this package wrote
+			}
+			es[i].lzma2, es[i].dictProp = true, props[0]
+		default:
 			return errFormat
 		}
 		if coders == 1 {
@@ -643,9 +694,18 @@ func (r *Reader) Extract(name, password string, w io.Writer) error {
 			src = io.LimitReader(&cbcReader{r: src, mode: cipher.NewCBCDecrypter(block, e.iv), buf: make([]byte, 64<<10)}, int64(e.mid))
 		}
 		out := &crcWriter{w: w, h: crc32.NewIEEE()}
-		fr := flate.NewReader(src)
-		_, err := io.Copy(out, io.LimitReader(fr, int64(e.size)+1))
-		fr.Close()
+		var err error
+		if e.lzma2 {
+			dict, _ := lzma2DictSize(e.dictProp)
+			var lr io.Reader
+			if lr, err = (lzma.Reader2Config{DictCap: max(dict, lzma.MinDictCap)}).NewReader2(src); err == nil {
+				_, err = io.Copy(out, io.LimitReader(lr, int64(e.size)+1))
+			}
+		} else {
+			fr := flate.NewReader(src)
+			_, err = io.Copy(out, io.LimitReader(fr, int64(e.size)+1))
+			fr.Close()
+		}
 		if err != nil || out.n != e.size || out.h.Sum32() != e.crc {
 			if e.encrypted {
 				return ErrPassword

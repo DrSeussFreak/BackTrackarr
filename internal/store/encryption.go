@@ -267,7 +267,7 @@ func (s *Store) UnencryptedCopies() []string {
 	if _, err := os.Stat(p); err == nil {
 		out = append(out, p)
 	}
-	for _, g := range []string{"backtrackarr-*.db", "backtrackarr-*.db.gz"} {
+	for _, g := range []string{"backtrackarr-*.db", "backtrackarr-*.db.gz", "backtrackarr-*.db.zst"} {
 		m, _ := filepath.Glob(filepath.Join(s.dir, "backups", g))
 		out = append(out, m...)
 	}
@@ -320,11 +320,16 @@ func (s *Store) verifyBackup(ctx context.Context, name string) error {
 	p := tmp.Name()
 	tmp.Close()
 	os.Remove(p)
-	defer removeDBFiles(p)
-	if err := vault.OpenFile(name, p, s.enc.Key); err != nil {
+	defer wipeFile(p)
+	plain, err := vault.OpenFile(name, p, s.enc.Key)
+	if err != nil {
 		return err
 	}
-	return checkSnapshotKey(ctx, p, s.enc.Key)
+	key := s.enc.Key
+	if plain {
+		key = nil
+	}
+	return checkSnapshotKey(ctx, p, key)
 }
 
 // RestoreBackup puts an encrypted backup in place on a server with no
@@ -370,7 +375,30 @@ func RestoreBackup(ctx context.Context, dir, file, keyFile, recovery string) err
 	}
 	tmp := path + ".restoring"
 	removeDBFiles(tmp)
-	if err := vault.OpenFile(file, tmp, data); err != nil {
+	plain, err := vault.BackupIsPlain(file)
+	if err != nil {
+		return err
+	}
+	if plain {
+		// A compressed backup holds an ordinary database: open it in a private
+		// folder, check it, then write it encrypted into place.
+		work, err := workDir(dir)
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(work)
+		p := filepath.Join(work, archiveDB)
+		defer wipeFile(p)
+		if _, err := vault.OpenFile(file, p, data); err != nil {
+			return err
+		}
+		if err := fullCheck(ctx, p, nil); err != nil {
+			return fmt.Errorf("the database in this backup failed its check: %w", err)
+		}
+		if err := encryptInto(ctx, p, tmp, data); err != nil {
+			return err
+		}
+	} else if _, err := vault.OpenFile(file, tmp, data); err != nil {
 		return err
 	}
 	if err := checkSnapshotKey(ctx, tmp, data); err != nil {

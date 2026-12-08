@@ -7,7 +7,6 @@
 package store
 
 import (
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -16,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,7 +53,8 @@ type Store struct {
 	statsLastRun atomic.Int64
 	statsCost    atomic.Int64 // how long the last rebuild took, in nanoseconds
 
-	// CompressBackups gzips daily snapshots (BACKUP_COMPRESS, on by default).
+	// CompressBackups compresses unencrypted snapshots with zstd (BACKUP_COMPRESS,
+	// on by default). Encrypted and standard backups are always compressed.
 	CompressBackups bool
 
 	// Same idea for book and game stats.
@@ -1056,42 +1055,36 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 		s.rotateBackups(ctx, keep)
 		return out, nil
 	}
-	var key []byte
-	target := tmp
 	if s.enc != nil {
-		key = s.enc.Key
-		var err error
-		if target, err = sqliteDSN(tmp, key, ""); err != nil {
-			return "", err
-		}
-	}
-	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
-		removeDBFiles(tmp)
-		return "", errors.New("couldn't write the backup; check free disk space")
-	}
-	// A damaged snapshot must never rotate a good one out.
-	if err := checkSnapshotKey(ctx, tmp, key); err != nil {
-		removeDBFiles(tmp)
-		return "", fmt.Errorf("backup failed its integrity check: %w", err)
-	}
-	if s.enc != nil {
-		// Encrypted data doesn't compress, so it is sealed as it is.
-		sealed := strings.TrimSuffix(name, ".db") + ".btbak"
-		err := vault.SealFile(tmp, sealed, s.enc.Vault, key)
-		removeDBFiles(tmp)
+		out, err := s.backupSealed(ctx, strings.TrimSuffix(name, ".db")+".btbak")
 		if err != nil {
 			return "", err
 		}
-		name = sealed
-	} else if s.CompressBackups {
-		if err := gzipFile(tmp, name+".gz"); err != nil {
-			os.Remove(tmp)
+		name = out
+	} else {
+		if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
+			removeDBFiles(tmp)
+			return "", errors.New("couldn't write the backup; check free disk space")
+		}
+		if err := trimRebuildable(ctx, tmp); err != nil {
+			removeDBFiles(tmp)
 			return "", err
 		}
-		os.Remove(tmp)
-		name += ".gz"
-	} else if err := os.Rename(tmp, name); err != nil {
-		return "", err
+		// A damaged snapshot must never rotate a good one out.
+		if err := checkSnapshot(ctx, tmp); err != nil {
+			removeDBFiles(tmp)
+			return "", fmt.Errorf("backup failed its integrity check: %w", err)
+		}
+		if s.CompressBackups {
+			err := zstdFile(tmp, name+".zst")
+			removeDBFiles(tmp)
+			if err != nil {
+				return "", err
+			}
+			name += ".zst"
+		} else if err := os.Rename(tmp, name); err != nil {
+			return "", err
+		}
 	}
 	// Open the finished file as a restore would. One that fails is not kept,
 	// and never pushes a good one out.
@@ -1101,6 +1094,39 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 		return "", fmt.Errorf("the new backup failed its check, so it was not kept: %s", c.Problem)
 	}
 	s.rotateBackups(ctx, keep)
+	return name, nil
+}
+
+// backupSealed writes an encrypted backup to name: an ordinary copy of the
+// database is made in a private folder, its rebuildable caches dropped, then
+// compressed and sealed with the data key. The plain copy is wiped after.
+func (s *Store) backupSealed(ctx context.Context, name string) (string, error) {
+	work, err := workDir(filepath.Dir(name))
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(work)
+	plain := filepath.Join(work, archiveDB)
+	defer wipeFile(plain)
+	// "vfs=os" writes an ordinary file; without it the copy would inherit this
+	// connection's encrypting layer, and encrypted pages don't compress.
+	target, err := sqliteDSN(plain, nil, "vfs=os")
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
+		return "", errors.New("couldn't write the backup; check free disk space")
+	}
+	if err := trimRebuildable(ctx, plain); err != nil {
+		return "", err
+	}
+	// A damaged snapshot must never rotate a good one out.
+	if err := checkSnapshotKey(ctx, plain, nil); err != nil {
+		return "", fmt.Errorf("backup failed its integrity check: %w", err)
+	}
+	if err := vault.SealCompressed(plain, name, s.enc.Vault, s.enc.Key); err != nil {
+		return "", err
+	}
 	return name, nil
 }
 
@@ -1169,35 +1195,4 @@ func migrateOldName(dir, path string) {
 		}
 		return
 	}
-}
-
-// gzipFile compresses src into dst (written to a temp name first, so a crash
-// never leaves a truncated backup). BestSpeed keeps CPU use low.
-func gzipFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	tmp := dst + ".partial"
-	out, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	zw, _ := gzip.NewWriterLevel(out, gzip.BestSpeed)
-	if _, err := io.Copy(zw, in); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := zw.Close(); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, dst)
 }

@@ -13,12 +13,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // A backup file carries its own wrapped data key, so it can be restored on a
 // new server with only the key file or the recovery key. Its contents use
 // AES-256-GCM in numbered chunks: changing, reordering or cutting off any part
 // makes the restore fail instead of producing a damaged database.
+//
+// Older backups hold the page-encrypted database as it is. Newer ones hold an
+// ordinary database compressed with zstd ("comp" in the header), which is far
+// smaller: encrypted pages can't be compressed, so compression comes first.
 
 const (
 	backupMagic = "BTBK1\n"
@@ -31,7 +37,12 @@ type backupHeader struct {
 	Vault  Vault  `json:"vault"`
 	Salt   []byte `json:"salt"`
 	Prefix []byte `json:"prefix"`
+	Comp   string `json:"comp,omitempty"` // "zstd": an ordinary database, compressed
 }
+
+const compZstd = "zstd"
+
+var errDamaged = errors.New("this backup is incomplete or damaged")
 
 func chunkAEAD(data, salt []byte) (cipher.AEAD, error) {
 	key, err := hkdf.Key(sha256.New, data, salt, backupInfo, 32)
@@ -55,13 +66,44 @@ func chunkNonce(prefix []byte, n uint32, final bool) []byte {
 	return nonce
 }
 
-// SealFile writes src to dst as an encrypted backup.
-func SealFile(src, dst string, v *Vault, data []byte) (err error) {
+// SealFile writes src to dst as an encrypted backup, as it is.
+func SealFile(src, dst string, v *Vault, data []byte) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	return sealBackup(in, dst, v, data, "")
+}
+
+// SealCompressed compresses src, an ordinary (not page-encrypted) database,
+// with zstd at its strongest setting, then writes it to dst as an encrypted
+// backup. OpenFile reports such a backup as plain.
+func SealCompressed(src, dst string, v *Vault, data []byte) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	pr, pw := io.Pipe()
+	go func() {
+		zw, err := zstd.NewWriter(pw, zstd.WithEncoderLevel(zstd.SpeedBestCompression),
+			zstd.WithWindowSize(64<<20), zstd.WithEncoderConcurrency(1))
+		if err == nil {
+			if _, err = io.Copy(zw, bufio.NewReaderSize(in, 256<<10)); err == nil {
+				err = zw.Close()
+			} else {
+				zw.Close()
+			}
+		}
+		pw.CloseWithError(err)
+	}()
+	err = sealBackup(pr, dst, v, data, compZstd)
+	pr.CloseWithError(errors.New("stopped")) // unblocks the compressor if sealing failed
+	return err
+}
+
+func sealBackup(in io.Reader, dst string, v *Vault, data []byte, comp string) (err error) {
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -74,7 +116,7 @@ func SealFile(src, dst string, v *Vault, data []byte) (err error) {
 			os.Remove(dst)
 		}
 	}()
-	h := backupHeader{Vault: *v, Salt: make([]byte, 32), Prefix: make([]byte, 7)}
+	h := backupHeader{Vault: *v, Salt: make([]byte, 32), Prefix: make([]byte, 7), Comp: comp}
 	if _, err := rand.Read(h.Salt); err != nil {
 		return err
 	}
@@ -143,6 +185,21 @@ func ReadBackupVault(path string) (*Vault, error) {
 	return &h.Vault, nil
 }
 
+// BackupIsPlain reports whether OpenFile will give an ordinary database for
+// this backup (newer, compressed backups) rather than a page-encrypted one.
+func BackupIsPlain(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	h, _, err := readHeader(bufio.NewReader(f))
+	if err != nil {
+		return false, err
+	}
+	return h.Comp != "", nil
+}
+
 func readHeader(r io.Reader) (*backupHeader, []byte, error) {
 	magic := make([]byte, len(backupMagic))
 	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != backupMagic {
@@ -160,29 +217,33 @@ func readHeader(r io.Reader) (*backupHeader, []byte, error) {
 	if err := json.Unmarshal(head, &h); err != nil || len(h.Prefix) != 7 || len(h.Salt) != 32 {
 		return nil, nil, errors.New("this backup's header is damaged")
 	}
+	if h.Comp != "" && h.Comp != compZstd {
+		return nil, nil, errors.New("this backup was made by a newer version of BackTrackarr; update to restore it")
+	}
 	return &h, head, nil
 }
 
-// OpenFile decrypts a backup to dst, which holds the still page-encrypted
-// database. dst is removed if any part fails its check.
-func OpenFile(src, dst string, data []byte) (err error) {
+// OpenFile decrypts a backup to dst. plain reports that dst holds an
+// ordinary database (a compressed backup); otherwise it holds the still
+// page-encrypted database. dst is removed if any part fails its check.
+func OpenFile(src, dst string, data []byte) (plain bool, err error) {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer in.Close()
 	r := bufio.NewReaderSize(in, 256<<10)
 	h, head, err := readHeader(r)
 	if err != nil {
-		return err
+		return false, err
 	}
 	aead, err := chunkAEAD(data, h.Salt)
 	if err != nil {
-		return err
+		return false, err
 	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() {
 		if cerr := out.Close(); err == nil {
@@ -193,12 +254,48 @@ func OpenFile(src, dst string, data []byte) (err error) {
 		}
 	}()
 	w := bufio.NewWriterSize(out, 256<<10)
+	var sink io.Writer = w
+	var pw *io.PipeWriter
+	done := make(chan error, 1)
+	if h.Comp == compZstd {
+		var pr *io.PipeReader
+		pr, pw = io.Pipe()
+		sink = pw
+		go func() {
+			zr, err := zstd.NewReader(pr, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(1<<30))
+			if err == nil {
+				_, err = io.Copy(w, zr)
+				zr.Close()
+			}
+			pr.CloseWithError(err)
+			done <- err
+		}()
+	}
+	err = decryptChunks(r, sink, aead, h, head)
+	if pw != nil {
+		pw.CloseWithError(err)
+		zerr := <-done
+		// A write error here means the decompressor stopped: the data is bad.
+		if (err == nil && zerr != nil) || (err != nil && !errors.Is(err, ErrWrongKey) && !errors.Is(err, errDamaged)) {
+			err = errDamaged
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := w.Flush(); err != nil {
+		return false, err
+	}
+	return h.Comp != "", out.Sync()
+}
+
+func decryptChunks(r *bufio.Reader, w io.Writer, aead cipher.AEAD, h *backupHeader, head []byte) error {
 	ct := make([]byte, chunkSize+aead.Overhead())
 	plain := make([]byte, 0, chunkSize)
 	for n := uint32(0); ; n++ {
 		got, err := io.ReadFull(r, ct)
 		if err != nil && err != io.ErrUnexpectedEOF {
-			return errors.New("this backup is incomplete or damaged")
+			return errDamaged
 		}
 		_, peek := r.Peek(1)
 		final := err != nil || peek == io.EOF
@@ -210,11 +307,7 @@ func OpenFile(src, dst string, data []byte) (err error) {
 			return err
 		}
 		if final {
-			break
+			return nil
 		}
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	return out.Sync()
 }

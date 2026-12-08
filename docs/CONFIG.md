@@ -310,8 +310,9 @@ is a path from My Drive with `/` between folders; the default is
 `App Backups/BackTrackarr`. Changing it moves existing backups to the new
 folder. See Encryption and Google Drive backups in [INSTALL](INSTALL.md).
 
-**`BACKUP_COMPRESS`**: Compress backups? Default `true`. Leave it on, since a
-5 GB database shrinks to roughly 1–2 GB.
+**`BACKUP_COMPRESS`**: Compress unencrypted backups with zstd? Default `true`.
+Leave it on: a database typically shrinks 3–8×. Encrypted and standard
+backups are always compressed, whatever this says.
 
 ---
 

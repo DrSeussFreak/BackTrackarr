@@ -101,8 +101,11 @@ Rough sizes:
   MB to a couple of GB, growing slowly as versions are kept.
 
 **At 5 GB or more, mind the disk space for backups.** Each daily snapshot is
-a full copy, so they're gzip-compressed (`BACKUP_COMPRESS=true`, roughly
-3–5× smaller), and `BACKUP_KEEP` controls how many are kept. Memory use
+a full copy, so every backup is compressed before it is encrypted (zstd for
+`.btbak` and plain backups, LZMA2 for standard `.7z` ones, typically 3–8×
+smaller), and saved lookups that BackTrackarr can fetch again (TMDB, OMDb,
+Comic Vine and Google Books details, AI model lists) are left out of the
+copy. `BACKUP_KEEP` controls how many are kept. Memory use
 doesn't grow with the file: SQLite reads pages from disk and BackTrackarr
 caps its page cache at 8 MB.
 
