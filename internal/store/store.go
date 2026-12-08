@@ -25,6 +25,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver" // pure Go, no CGO
 	_ "github.com/ncruces/go-sqlite3/vfs/xts"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/memlimit"
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 	"github.com/DrSeussFreak/BackTrackarr/internal/vault"
 )
@@ -125,19 +126,34 @@ func OpenWith(dir string, enc *Encryption) (*Store, error) {
 
 // maxConns is the size of the connection pool. WAL lets readers run beside
 // the one writer, so more connections mean pages don't queue behind jobs.
-const maxConns = 8
+// Each connection is its own SQLite instance with its own memory, so a small
+// container (128 MB is common) gets fewer of them.
+func maxConns() int {
+	if memlimit.Small() {
+		return 4
+	}
+	return 8
+}
 
 // busyTimeoutMS is how long a single write waits for another writer.
 var busyTimeoutMS = 30000
 
 func dbParams() string {
-	return fmt.Sprintf("_txlock=immediate&_pragma=busy_timeout(%d)", busyTimeoutMS) + dbPragmas
+	return fmt.Sprintf("_txlock=immediate&_pragma=busy_timeout(%d)", busyTimeoutMS) + dbPragmas()
 }
 
-const dbPragmas = "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" +
-	"&_pragma=foreign_keys(ON)&_pragma=cache_size(-65536)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)" +
-	"&_pragma=soft_heap_limit(100663296)" +
-	"&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(2000)"
+// dbPragmas sizes SQLite's memory to the container. The page cache, memory
+// temp tables and mmap are per connection, so on a small limit they stay
+// small: 8 connections with a 64 MB cache each got a 128 MB container killed.
+func dbPragmas() string {
+	mem := "&_pragma=cache_size(-65536)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)" +
+		"&_pragma=soft_heap_limit(100663296)"
+	if memlimit.Small() {
+		mem = "&_pragma=cache_size(-2000)&_pragma=temp_store(FILE)&_pragma=soft_heap_limit(8388608)"
+	}
+	return "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)" + mem +
+		"&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(2000)"
+}
 
 // openDB opens a database file and brings its schema up to date.
 func openDB(path string, key []byte) (*sql.DB, error) {
@@ -151,8 +167,9 @@ func openDB(path string, key []byte) (*sql.DB, error) {
 	}
 	// Enough connections that pages still get one while background jobs
 	// (startup has about 20 of them) each hold one.
-	db.SetMaxOpenConns(maxConns)
-	db.SetMaxIdleConns(maxConns)
+	n := maxConns()
+	db.SetMaxOpenConns(n)
+	db.SetMaxIdleConns(n)
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
