@@ -315,9 +315,19 @@ func (s *Store) ruleWhere(r DeleteRule) (string, []any) {
 	return `m.kind='movie' AND ` + movieMatch, []any{r.TVDB, r.TMDB, r.IMDB}
 }
 
-// BeingWatched reports whether anyone may be watching this title. Unlike the
-// checks above it also matches by name, because here a false match only delays
-// a delete.
+// playingNow is the condition for a session that is still on screen: playing
+// or paused within the last 6 hours, or past the "watched" mark within the
+// last 30 minutes (the credits). A stopped session never counts, so a title
+// isn't held back for hours after someone finished it.
+func playingNow() string {
+	now := time.Now()
+	return `((x.state IN ('` + model.ActStart + `','` + model.ActPause + `') AND x.updated_at > ` + itoa64(now.Add(-6*time.Hour).Unix()) + `)
+		OR (x.state='` + model.ActWatched + `' AND x.updated_at > ` + itoa64(now.Add(-30*time.Minute).Unix()) + `))`
+}
+
+// BeingWatched reports whether anyone is playing this title right now. Unlike
+// the checks above it also matches by name, because here a false match only
+// delays a delete.
 func (s *Store) BeingWatched(ctx context.Context, r DeleteRule) (bool, error) {
 	where, args := s.ruleWhere(r)
 	name := `m.kind='movie' AND lower(m.title)=lower(?4)`
@@ -326,7 +336,7 @@ func (s *Store) BeingWatched(ctx context.Context, r DeleteRule) (bool, error) {
 	}
 	var n int
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions x JOIN media m ON m.id=x.media_id WHERE ((`+where+`) OR (`+name+`))
-		AND x.updated_at > `+itoa64(time.Now().Add(-6*time.Hour).Unix()), append(args, r.Title)...).Scan(&n)
+		AND `+playingNow(), append(args, r.Title)...).Scan(&n)
 	return n > 0, err
 }
 
@@ -863,6 +873,6 @@ func (s *Store) WatchedByGuid(ctx context.Context, guid string) (map[string]int6
 func (s *Store) ShowBeingWatched(ctx context.Context, show string) bool {
 	var n int
 	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions x JOIN media m ON m.id=x.media_id
-		WHERE m.kind='episode' AND lower(m.show_title)=lower(?) AND x.updated_at > ?`, show, time.Now().Add(-6*time.Hour).Unix()).Scan(&n)
+		WHERE m.kind='episode' AND lower(m.show_title)=lower(?) AND `+playingNow(), show).Scan(&n)
 	return n > 0
 }

@@ -302,6 +302,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		if busy, err := e.st.BeingWatched(ctx, r); err != nil {
 			return nil, err
 		} else if busy {
+			prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", "Someone is playing it right now, so it waits until they stop"})
 			continue
 		}
 		cutoff := time.Now().Add(-time.Duration(r.GraceHours) * time.Hour).Unix()
