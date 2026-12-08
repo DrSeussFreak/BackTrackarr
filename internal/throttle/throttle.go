@@ -45,7 +45,12 @@ var rules = map[string]Rule{
 	"api.hardcover.app":                 {Every: 1050 * time.Millisecond}, // 60 per minute
 	"api.steampowered.com":              {Every: 1100 * time.Millisecond},
 	"retroachievements.org":             {Every: time.Second},
-	"plex.tv":                           {Every: 500 * time.Millisecond, NoAuthStop: true}, // shared users' tokens can be refused
+	"plex.tv":                           {Every: 500 * time.Millisecond, NoAuthStop: true},        // shared users' tokens can be refused
+	"api.mdblist.com":                   {Every: 350 * time.Millisecond, WriteEvery: time.Second}, // 1,000 reads and 300 writes per 5 min, 1,000 a day on free accounts
+	"api.listenbrainz.org":              {Every: 1100 * time.Millisecond},                         // no more than one call per second
+	"graphql.anilist.co":                {Every: 2100 * time.Millisecond},                         // 30 per minute while degraded (90 normally)
+	"api.myanimelist.net":               {Every: time.Second},                                     // unpublished; 403 means "DoS detected"
+	"myanimelist.net":                   {Every: time.Second},
 	"api.anthropic.com":                 {Every: time.Second},
 	"generativelanguage.googleapis.com": {Every: time.Second, PerModel: true}, // each model has its own quota
 }

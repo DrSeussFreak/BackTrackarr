@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -350,6 +351,77 @@ func (e *Engine) connProbes() []*ConnProbe {
 		}),
 		{ID: "relays", Name: "Plex webhook relays", Group: track, Keys: []string{"RELAY_URLS"}, needs: []string{"RELAY_URLS"}, run: func(t *connRun) { t.testURLs("RELAY_URLS", "relay") }},
 		{ID: "webhooks", Name: "JSON webhooks", Group: track, Keys: []string{"WEBHOOK_URLS"}, needs: []string{"WEBHOOK_URLS"}, run: func(t *connRun) { t.testURLs("WEBHOOK_URLS", "webhook") }},
+		{ID: "mdblist", Name: "MDBList", Group: track, Keys: []string{"MDBLIST_API_KEY"}, needs: []string{"MDBLIST_API_KEY"}, run: func(t *connRun) {
+			var u struct {
+				Username   string `json:"username"`
+				Plan       string `json:"plan"`
+				Requests   int    `json:"api_requests"`
+				RequestsNo int    `json:"api_requests_count"`
+			}
+			if !t.get(base(e.cfg.MDBListURL)+"/user?"+url.Values{"apikey": {t.v("MDBLIST_API_KEY")}}.Encode(), nil, &u) {
+				return
+			}
+			t.add("Key accepted for %s", u.Username)
+			if u.Requests > 0 {
+				t.add("%d of %d requests used today", u.RequestsNo, u.Requests)
+			}
+			if !e.cfg.MDBListEnabled {
+				t.warn("The key works, but MDBList is switched off", "Turn on Use MDBList in Settings.")
+			}
+		}},
+		{ID: "listenbrainz", Name: "ListenBrainz", Group: track, Keys: []string{"LISTENBRAINZ_TOKEN"}, needs: []string{"LISTENBRAINZ_TOKEN"}, run: func(t *connRun) {
+			var v struct {
+				Valid    bool   `json:"valid"`
+				UserName string `json:"user_name"`
+			}
+			if !t.get(base(e.cfg.ListenBrainzURL)+"/1/validate-token", map[string]string{"Authorization": "Token " + t.v("LISTENBRAINZ_TOKEN")}, &v) {
+				return
+			}
+			if !v.Valid {
+				t.fail("ListenBrainz rejected the token", "Copy the user token from listenbrainz.org, Settings.")
+				return
+			}
+			t.add("Token accepted for %s", v.UserName)
+			if !e.cfg.ListenBrainzEnabled {
+				t.warn("The token works, but ListenBrainz is switched off", "Turn on Send music to ListenBrainz in Settings.")
+			}
+		}},
+		{ID: "anilist", Name: "AniList", Group: track, Keys: []string{"ANILIST_TOKEN"}, needs: []string{"ANILIST_TOKEN"}, run: func(t *connRun) {
+			var res struct {
+				Data struct {
+					Viewer struct {
+						Name string `json:"name"`
+					} `json:"Viewer"`
+				} `json:"data"`
+			}
+			body, _ := json.Marshal(map[string]any{"query": "{ Viewer { name } }"})
+			r := t.call(http.MethodPost, base(e.cfg.AniListURL), map[string]string{"Authorization": "Bearer " + t.v("ANILIST_TOKEN")}, body)
+			if !t.finish(r, &res) {
+				return
+			}
+			if res.Data.Viewer.Name == "" {
+				t.fail("AniList rejected the token", "Get a new token from AniList's pin page; they last a year.")
+				return
+			}
+			t.add("Token accepted for %s", res.Data.Viewer.Name)
+			if !e.cfg.AniListEnabled {
+				t.warn("The token works, but AniList is switched off", "Turn on Update AniList in Settings.")
+			}
+		}},
+		{ID: "myanimelist", Name: "MyAnimeList", Group: track, Keys: []string{"MAL_CLIENT_ID"}, needs: []string{"MAL_CLIENT_ID"}, run: func(t *connRun) {
+			if !t.get(base(e.cfg.MALURL)+"/v2/anime/1?fields=id", map[string]string{"X-MAL-CLIENT-ID": t.v("MAL_CLIENT_ID")}, nil) {
+				return
+			}
+			t.add("Client ID accepted")
+			switch s := e.Sink("myanimelist"); {
+			case !e.cfg.MALEnabled:
+				t.warn("The client works, but MyAnimeList is switched off", "Turn on Update MyAnimeList in Settings.")
+			case s == nil || !s.Ready(t.ctx):
+				t.warn("App is valid, but your account isn't connected", "Open Sync and click Connect next to MyAnimeList.")
+			default:
+				t.add("Account connected")
+			}
+		}},
 
 		{ID: "tmdb", Name: "TMDB", Group: meta, Keys: []string{"TMDB_API_KEY"}, needs: []string{"TMDB_API_KEY"}, run: func(t *connRun) {
 			k, target := t.v("TMDB_API_KEY"), base(e.cfg.TMDBURL)
@@ -457,6 +529,28 @@ func (e *Engine) connProbes() []*ConnProbe {
 				t.add("Key accepted, watch history is readable")
 			}
 		}), plektPatience),
+		{ID: "kodi", Name: "Kodi", Group: history, Keys: []string{"KODI_URL", "KODI_USER", "KODI_PASSWORD"}, needs: []string{"KODI_URL"}, run: func(t *connRun) {
+			h := map[string]string{}
+			if u, pw := t.v("KODI_USER"), t.v("KODI_PASSWORD"); u != "" || pw != "" {
+				h["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(u+":"+pw))
+			}
+			var res struct {
+				Result struct {
+					Version struct {
+						Major int `json:"major"`
+						Minor int `json:"minor"`
+					} `json:"version"`
+				} `json:"result"`
+			}
+			body := []byte(`{"jsonrpc":"2.0","id":1,"method":"JSONRPC.Version"}`)
+			if !t.finish(t.call(http.MethodPost, base(t.v("KODI_URL"))+"/jsonrpc", h, body), &res) {
+				return
+			}
+			t.add("JSON-RPC %d.%d", res.Result.Version.Major, res.Result.Version.Minor)
+			if !e.cfg.KodiEnabled {
+				t.warn("Kodi answers, but reading it is switched off", "Turn on Read Kodi in Settings.")
+			}
+		}},
 		simple("seerr", "Jellyseerr or Overseerr", history, "SEERR_URL", "SEERR_API_KEY", func(t *connRun, b, k string) {
 			var st struct {
 				Version string `json:"version"`

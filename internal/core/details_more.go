@@ -196,6 +196,14 @@ func (e *Engine) arrFind(ctx context.Context, kind, title string, year int, ids 
 type arrNote struct {
 	at   time.Time
 	note string
+	miss bool // the instance didn't answer
+}
+
+func (n arrNote) keep() time.Duration {
+	if n.miss {
+		return arrMissFor
+	}
+	return arrNoteFor
 }
 
 var arrNotes sync.Map // instance|id -> arrNote
@@ -230,7 +238,7 @@ func (e *Engine) arrEntry(ctx context.Context, kind string, r store.ArrRecord) L
 		monitored = "Monitored"
 	}
 	key := fmt.Sprintf("%s|%d", r.Instance, r.ArrID)
-	if v, ok := arrNotes.Load(key); ok && time.Since(v.(arrNote).at) < arrNoteFor {
+	if v, ok := arrNotes.Load(key); ok && time.Since(v.(arrNote).at) < v.(arrNote).keep() {
 		ent.Note = v.(arrNote).note
 		return ent
 	}
@@ -238,7 +246,27 @@ func (e *Engine) arrEntry(ctx context.Context, kind string, r store.ArrRecord) L
 	if inst == nil {
 		return ent
 	}
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	if note := budgeted(ctx, pageBudget, func(ctx context.Context) string {
+		note, ok := inst.arrStatus(ctx, kind, r.ArrID, monitored)
+		if !ok {
+			// No answer: the plain note is kept for an hour rather than
+			// asked for again on every load.
+			arrNotes.Store(key, arrNote{at: time.Now(), note: monitored, miss: true})
+			return ""
+		}
+		arrNotes.Store(key, arrNote{at: time.Now(), note: note})
+		return note
+	}); note != "" {
+		ent.Note = note
+	}
+	return ent
+}
+
+// arrStatus asks an instance how a series or movie stands: episodes and
+// size, or whether the movie is downloaded. ok is false when it didn't
+// answer.
+func (inst *arrClient) arrStatus(ctx context.Context, kind string, id int64, monitored string) (string, bool) {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if kind == "series" {
 		var d struct {
@@ -249,8 +277,8 @@ func (e *Engine) arrEntry(ctx context.Context, kind string, r store.ArrRecord) L
 				Size  int64 `json:"sizeOnDisk"`
 			} `json:"statistics"`
 		}
-		if inst.do(cctx, "GET", "/series/"+strconv.FormatInt(r.ArrID, 10), nil, nil, &d) != nil {
-			return ent
+		if inst.do(cctx, "GET", "/series/"+strconv.FormatInt(id, 10), nil, nil, &d) != nil {
+			return "", false
 		}
 		parts := []string{monitored}
 		if d.Stats.Count > 0 {
@@ -259,26 +287,23 @@ func (e *Engine) arrEntry(ctx context.Context, kind string, r store.ArrRecord) L
 		if d.Stats.Size > 0 {
 			parts = append(parts, sizeText(d.Stats.Size))
 		}
-		ent.Note = strings.Join(parts, " · ")
-	} else {
-		var d struct {
-			HasFile bool  `json:"hasFile"`
-			Size    int64 `json:"sizeOnDisk"`
-		}
-		if inst.do(cctx, "GET", "/movie/"+strconv.FormatInt(r.ArrID, 10), nil, nil, &d) != nil {
-			return ent
-		}
-		if d.HasFile {
-			ent.Note = monitored + " · Downloaded"
-			if d.Size > 0 {
-				ent.Note += " · " + sizeText(d.Size)
-			}
-		} else {
-			ent.Note = monitored + " · Not downloaded yet"
-		}
+		return strings.Join(parts, " · "), true
 	}
-	arrNotes.Store(key, arrNote{at: time.Now(), note: ent.Note})
-	return ent
+	var d struct {
+		HasFile bool  `json:"hasFile"`
+		Size    int64 `json:"sizeOnDisk"`
+	}
+	if inst.do(cctx, "GET", "/movie/"+strconv.FormatInt(id, 10), nil, nil, &d) != nil {
+		return "", false
+	}
+	if !d.HasFile {
+		return monitored + " · Not downloaded yet", true
+	}
+	note := monitored + " · Downloaded"
+	if d.Size > 0 {
+		note += " · " + sizeText(d.Size)
+	}
+	return note, true
 }
 
 func sizeText(b int64) string {
@@ -300,10 +325,19 @@ func (e *Engine) library(ctx context.Context, plexHit *store.PlexEntry, kind str
 		ent := LibraryEntry{Where: "Plex", Note: plexHit.Section, URL: e.plexLink(ctx, plexHit.RatingKey)}
 		out = append(out, ent)
 	}
-	for _, r := range recs {
-		out = append(out, e.arrEntry(ctx, kind, r))
+	// Each instance is asked at the same time, so a page waits for the
+	// slowest one rather than for all of them in turn.
+	ents := make([]LibraryEntry, len(recs))
+	var wg sync.WaitGroup
+	for i, r := range recs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ents[i] = e.arrEntry(ctx, kind, r)
+		}()
 	}
-	return out
+	wg.Wait()
+	return append(out, ents...)
 }
 
 // tmdbFind finds a title's TMDB id from its IMDb or TVDB id, which Plex and

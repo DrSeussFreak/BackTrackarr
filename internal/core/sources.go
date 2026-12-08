@@ -40,10 +40,17 @@ func (e *Engine) historyPullers() map[string]func(context.Context, *uniRun) erro
 	if c.PlektURL != "" && c.PlektKey != "" {
 		out["plekt"] = e.pullPlekt
 	}
+	if c.KodiEnabled && c.KodiURL != "" {
+		out["kodi"] = e.pullKodi
+	}
+	if c.MDBListEnabled && c.MDBListKey != "" {
+		out["mdblist"] = e.pullMDBList
+	}
 	return out
 }
 
-var historyLabels = map[string]string{"tautulli": "Tautulli", "floppy": "Floppy", "crosswatch": "CrossWatch", "plekt": "Plekt"}
+var historyLabels = map[string]string{"tautulli": "Tautulli", "floppy": "Floppy", "crosswatch": "CrossWatch", "plekt": "Plekt",
+	"kodi": "Kodi", "mdblist": "MDBList watchlist and lists"}
 
 // HistorySources lists the connected apps.
 func (e *Engine) HistorySources(ctx context.Context) []HistorySource {

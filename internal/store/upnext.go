@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 // What the dashboard's "Continue watching" is built from: the shows someone
@@ -21,6 +22,22 @@ func userIs(user string, args []any) (string, []any) {
 		return ``, args
 	}
 	return ` AND p.user = ?`, append(args, user)
+}
+
+// forUser is userIs for queries that take the person as ?1. They are written
+// with (?1=” OR p.user=?1), which SQLite can't answer from an index, so
+// every play gets read even for one person. This swaps in p.user=?1 for one
+// person and a test that is simply true for everyone (?1 stays in use, so
+// the arguments don't change).
+func forUser(q, user string) string {
+	for _, col := range []string{"p.user", "r.user"} {
+		test := "?1=''"
+		if user != "" {
+			test = col + "=?1"
+		}
+		q = strings.ReplaceAll(q, "(?1='' OR "+col+"=?1)", test)
+	}
+	return q
 }
 
 // RecentShows lists the shows watched since a time, most recent first.

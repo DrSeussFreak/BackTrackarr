@@ -108,16 +108,21 @@
   {{if or .MovieTo .ShowTo}}<p class="muted small">Your choice of where movies and shows go is remembered, and each title's Add button starts on it.</p>{{end}}
   {{end}}
 
-  <table class="recs">
-    <tbody>
+  <div class="reclist recs">
     {{range .Recs}}
-      <tr>
-        <td class="rec-pick"><input type="checkbox" name="id" value="{{.ID}}" form="rec-bulk" aria-label="Select {{.Title}}"></td>
-        <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span><b>{{.Title}}</b>{{if .Year}} ({{.Year}}){{end}}
+      <article class="rec-card">
+        <div class="rec-side">
+          <span class="thumb {{if eq .Kind "movie"}}movie{{else}}show{{end}}" aria-hidden="true">{{initial .Title}}{{with poster (or (and (eq .Kind "movie") "movie") "show") (or (and (eq .Kind "movie") .Year (printf "%s (%d)" .Title .Year)) .Title)}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span>
+          <span class="rec-pick"><input type="checkbox" name="id" value="{{.ID}}" form="rec-bulk" aria-label="Select {{.Title}}"></span>
+        </div>
+        <div class="rec-main">
+        <div class="rec-head"><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span><b>{{.Title}}</b>{{if .Year}} <span class="muted">({{.Year}})</span>{{end}}</div>
+        <div>
           {{if .InPlex}}<span class="tag" title="Already in your Plex library">in Plex</span>{{end}}
           {{$t := .Title}}{{$b := badges .Providers}}
           {{range $b.Show}}<a class="tag {{if mine .}}ok{{end}}" href="{{watchlink . $t}}" target="_blank" rel="noopener" title="Find it on {{.}}">{{.}}</a>{{end}}
           {{if $b.More}}<details class="more-tags"><summary>+ {{len $b.More}} more</summary>{{range $b.More}}<a class="tag" href="{{watchlink . $t}}" target="_blank" rel="noopener" title="Find it on {{.}}">{{.}}</a>{{end}}</details>{{end}}
+        </div>
           <div class="rec-ratings small">
             {{if .IMDBRating}}<span class="nowrap"><a href="https://www.imdb.com/title/{{.IMDB}}/ratings/" target="_blank" rel="noopener" title="How IMDb's rating breaks down"><b>IMDb {{score .IMDBRating}}</b></a> <span class="muted">{{votes .IMDBVotes}}</span></span>
             {{else if .IMDB}}<a href="https://www.imdb.com/title/{{.IMDB}}/" target="_blank" rel="noopener">IMDb page</a>{{end}}
@@ -128,8 +133,8 @@
           {{if .Overview}}<p class="rec-plot small">{{.Overview}}</p>{{end}}
           <div class="rec-why small"><b>Why:</b> {{.Reason}}
             {{if .Because}}<span class="muted">Based on</span> {{range $i, $w := .Because}}{{if $i}}, {{end}}<a href="{{if $w.IMDB}}https://www.imdb.com/title/{{$w.IMDB}}/{{else}}{{imdbfind $w.Title}}{{end}}" target="_blank" rel="noopener">{{$w.Title}}</a>{{end}}{{end}}
-          </div></td>
-        <td class="nowrap rec-actions">
+          </div>
+        <div class="rec-actions">
           {{if .AddedTo}}<span class="ok small">added to {{.AddedTo}}</span>{{end}}
           {{if and $.HasSeerr (not .InPlex)}}<form method="post" action="/recs/{{.ID}}/seerr" class="inline"><button class="ghost">Request</button></form>{{end}}
           {{if and (not .InPlex) .Instances}}
@@ -142,11 +147,11 @@
           {{end}}
           <form method="post" action="/recs/{{.ID}}/watched" class="inline"><button class="ghost" title="{{if eq .Kind "movie"}}Add it to your history on its release date, and never recommend it again{{else}}Add its episodes to your history on their air dates, and never recommend it again{{end}}">Already watched</button></form>
           <form method="post" action="/recs/{{.ID}}/ignore" class="inline"><button class="ghost" title="Never recommend this again">Ignore</button></form>
-        </td>
-      </tr>
-    {{else}}<tr><td class="muted">{{if .Total}}Nothing on your list matches. Change “Show” or “Where” above.{{else}}Nothing left on your list. Press Recommend to add more.{{end}}</td></tr>{{end}}
-    </tbody>
-  </table>
+        </div>
+        </div>
+      </article>
+    {{else}}<div class="empty"><span class="empty-icon" aria-hidden="true">✨</span>{{if .Total}}<b>Nothing on your list matches</b><p>Change “Show” or “Where” above to see more.</p>{{else}}<b>Nothing left on your list</b><p>Press Recommend to add more.</p>{{end}}</div>{{end}}
+  </div>
   {{if gt .Pages 1}}
   <p class="pager">
     <span class="muted small">{{.From}} to {{.To}} of {{.Matching}} · page {{.View.Page}} of {{.Pages}}</span>

@@ -96,7 +96,7 @@ func (s *Store) DeletePlays(ctx context.Context, ids []int64) (int, error) {
 		return nil
 	})
 	if n > 0 {
-		s.gen.Add(1)
+		s.changed(ctx)
 	}
 	return n, err
 }

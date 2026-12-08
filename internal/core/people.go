@@ -78,6 +78,24 @@ func (e *Engine) PlexAccess(ctx context.Context, refresh bool) (names []string, 
 	if e.plex == nil || (have && !refresh && time.Since(time.Unix(last.At, 0)) < plexAccessEvery) {
 		return last.Names, time.Unix(last.At, 0), have
 	}
+	if have && !refresh {
+		// Out of date: pages get the last answer, and plex.tv is asked
+		// behind them, so no page waits on it.
+		if e.access.CompareAndSwap(false, true) {
+			go func() {
+				defer e.access.Store(false)
+				e.askPlexAccess(e.ctx, last)
+			}()
+		}
+		return last.Names, time.Unix(last.At, 0), have
+	}
+	return e.askPlexAccess(ctx, last)
+}
+
+// askPlexAccess asks Plex and plex.tv who has access now, and saves the
+// answer. On failure it returns last.
+func (e *Engine) askPlexAccess(ctx context.Context, last plexAccess) (names []string, at time.Time, known bool) {
+	have := last.At > 0
 	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	machine, err := e.MachineID(cctx)
@@ -92,7 +110,7 @@ func (e *Engine) PlexAccess(ctx context.Context, refresh bool) (names []string, 
 	}
 	var fresh []string
 	var pairs [][2]string
-	acc, _ := e.plex.Accounts(cctx) // the server's own names for people, by account id
+	acc, _ := e.plexAccounts(cctx) // the server's own names for people, by account id
 	if acc["1"] != "" {
 		fresh = append(fresh, acc["1"]) // the owner
 	}

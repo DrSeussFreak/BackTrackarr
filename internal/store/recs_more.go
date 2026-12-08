@@ -151,7 +151,7 @@ func (s *Store) MostPlayedFrom(ctx context.Context, user string, includePrivate 
 		FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE (?1='' OR p.user=?1) AND (?2 OR p.private=0) AND m.kind!='track' AND `+familyFilter+`
 		GROUP BY 1, 2 ORDER BY c DESC LIMIT ?3`, fams)
-	return s.rated(ctx, q, user, includePrivate, limit, nil, nil, nil, nil, nil, f)
+	return s.rated(ctx, forUser(q, user), user, includePrivate, limit, nil, nil, nil, nil, nil, f)
 }
 
 // RecentTitlesFrom is RecentTitles limited to plays from the given source families.
@@ -161,7 +161,7 @@ func (s *Store) RecentTitlesFrom(ctx context.Context, user string, includePrivat
 		FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE (?1='' OR p.user=?1) AND (?2 OR p.private=0) AND m.kind!='track' AND p.watched_at > ?4 AND `+familyFilter+`
 		GROUP BY 1, 2 ORDER BY MAX(p.watched_at) DESC LIMIT ?3`, fams)
-	return s.rated(ctx, q, user, includePrivate, limit, time.Now().AddDate(0, -6, 0).Unix(), nil, nil, nil, nil, f)
+	return s.rated(ctx, forUser(q, user), user, includePrivate, limit, time.Now().AddDate(0, -6, 0).Unix(), nil, nil, nil, nil, f)
 }
 
 // ArrLibrary returns titles in one Sonarr, Radarr or Whisparr instance,
@@ -223,7 +223,7 @@ func (s *Store) SeenSetNow(ctx context.Context, user string) (map[string]bool, e
 	s.famMu.Lock()
 	c, ok := s.seenSets[user]
 	if ok && (c.gen == gen || c.took > seenSetSlow) {
-		if c.gen != gen && !s.seenBusy[user] {
+		if c.gen != gen && !s.seenBusy[user] && time.Since(c.at) >= rebuildGap {
 			if s.seenBusy == nil {
 				s.seenBusy = map[string]bool{}
 			}
@@ -257,7 +257,7 @@ func (s *Store) loadSeenSet(ctx context.Context, user string) (map[string]bool, 
 	if s.seenSets == nil {
 		s.seenSets = map[string]cachedSeen{}
 	}
-	s.seenSets[user] = cachedSeen{gen: gen, set: set, took: time.Since(start)}
+	s.seenSets[user] = cachedSeen{gen: gen, set: set, took: time.Since(start), at: time.Now()}
 	s.famMu.Unlock()
 	return set, nil
 }
@@ -266,6 +266,7 @@ type cachedSeen struct {
 	gen  int64
 	set  map[string]bool
 	took time.Duration // how long it took to build
+	at   time.Time     // when it was built
 }
 
 // RecentRecRuns returns a person's latest runs, without their titles.

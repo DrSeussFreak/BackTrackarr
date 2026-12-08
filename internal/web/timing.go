@@ -118,11 +118,19 @@ func (s *Server) learnZone(r *http.Request) {
 	if err != nil {
 		return
 	}
-	_ = s.st.SetKV(r.Context(), tzKey, name)
 	zoneMu.Lock()
 	time.Local = loc
 	zoneMu.Unlock()
 	s.log.Info("times are now shown in the browser's time zone", "zone", name)
+	// Saved behind the page: an import holding the write lock would
+	// otherwise make this request wait for it.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := s.st.SetKV(ctx, tzKey, name); err != nil {
+			s.log.Debug("time zone not saved; the next page after a restart learns it again", "err", err)
+		}
+	}()
 }
 
 // soonWhen is when a Coming soon item happens: "today 7:30 pm", "Fri Dec 5,

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
@@ -195,11 +196,36 @@ type ArrRecord struct {
 // ArrFind finds a title in Sonarr ("series") or Radarr ("movie") by any of
 // its ids, or else by its exact name and year.
 func (s *Store) ArrFind(ctx context.Context, kind, title string, year, tvdb, tmdb int, imdb string) ([]ArrRecord, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT instance, arr_id, COALESCE(title,''), COALESCE(tvdb,0), COALESCE(tmdb,0),
-		COALESCE(imdb,''), COALESCE(monitored,0), data FROM arr_items WHERE kind=?1 AND deleted_at IS NULL AND (
-		(?2<>0 AND tvdb=?2) OR (?3<>0 AND tmdb=?3) OR (?4<>'' AND imdb=?4) OR
-		(?5<>'' AND title=?5 COLLATE NOCASE AND (?6=0 OR COALESCE(year,0) IN (0,?6)))) ORDER BY instance`,
-		kind, tvdb, tmdb, imdb, title, year)
+	// One lookup per id the title has, each answered from its own index, and
+	// the name last. A single WHERE with ORs between them read every row,
+	// whole Sonarr and Radarr records included. Ids rank before the name, so
+	// an instance's id match wins over a same-named title.
+	const cols = `SELECT instance, arr_id, COALESCE(title,''), COALESCE(tvdb,0), COALESCE(tmdb,0),
+		COALESCE(imdb,''), COALESCE(monitored,0), data, `
+	const live = ` AND kind=? AND deleted_at IS NULL`
+	var parts []string
+	var args []any
+	if tvdb != 0 {
+		parts = append(parts, cols+`1 FROM arr_items WHERE tvdb=?`+live)
+		args = append(args, tvdb, kind)
+	}
+	if tmdb != 0 {
+		parts = append(parts, cols+`2 FROM arr_items WHERE tmdb=?`+live)
+		args = append(args, tmdb, kind)
+	}
+	if imdb != "" {
+		parts = append(parts, cols+`3 FROM arr_items WHERE imdb=?`+live)
+		args = append(args, imdb, kind)
+	}
+	if title != "" {
+		parts = append(parts, cols+`4 FROM arr_items WHERE title=? COLLATE NOCASE`+live+` AND (?=0 OR COALESCE(year,0) IN (0,?))`)
+		args = append(args, title, kind, year, year)
+	}
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	// The last column is the rank; ORDER BY names it by position.
+	rows, err := s.DB.QueryContext(ctx, strings.Join(parts, " UNION ALL ")+` ORDER BY 1, 9`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +235,8 @@ func (s *Store) ArrFind(ctx context.Context, kind, title string, year, tvdb, tmd
 	for rows.Next() {
 		var r ArrRecord
 		var data []byte
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Title, &r.TVDB, &r.TMDB, &r.IMDB, &r.Monitored, &data); err != nil {
+		var rank int
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Title, &r.TVDB, &r.TMDB, &r.IMDB, &r.Monitored, &data, &rank); err != nil {
 			return nil, err
 		}
 		if seen[r.Instance] {

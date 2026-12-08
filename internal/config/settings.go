@@ -289,6 +289,27 @@ func buildSettings() {
 	add(g, "PLEKT_URL", "Plekt address", "url", "", "")
 	add(g, "PLEKT_API_KEY", "Plekt API key", "secret", "", "")
 
+	g = "MDBList"
+	add(g, "MDBLIST_ENABLED", "Use MDBList", "bool", "false", "Sends plays, removals and ratings, and reads your watchlist and lists.")
+	add(g, "MDBLIST_API_KEY", "MDBList API key", "secret", "", "From mdblist.com, Preferences, API. Free accounts get 1,000 requests a day.")
+
+	g = "Kodi"
+	add(g, "KODI_ENABLED", "Read Kodi", "bool", "false", "Reads watched movies and episodes once a day. Nothing in Kodi is changed.")
+	add(g, "KODI_URL", "Kodi address", "url", "", "With the web server port, e.g. http://localhost:8080. Turn on Settings, Services, Control, Allow remote control via HTTP.")
+	add(g, "KODI_USER", "Kodi username", "text", "", "As set in Kodi's web server settings. Default kodi.")
+	add(g, "KODI_PASSWORD", "Kodi password", "secret", "", "")
+
+	g = "ListenBrainz"
+	add(g, "LISTENBRAINZ_ENABLED", "Send music to ListenBrainz", "bool", "false", "Music plays only. Movies and TV are never sent.")
+	add(g, "LISTENBRAINZ_TOKEN", "ListenBrainz user token", "secret", "", "From listenbrainz.org, Settings, User token.")
+
+	g = "Anime"
+	add(g, "ANILIST_ENABLED", "Update AniList", "bool", "false", "Moves your AniList progress forward as you watch anime.")
+	add(g, "ANILIST_TOKEN", "AniList access token", "secret", "", "Make an API client at anilist.co/settings/developer with the redirect URL https://anilist.co/api/v2/oauth/pin, then open https://anilist.co/api/v2/oauth/authorize?client_id=YOUR_ID&response_type=token and paste the token shown. It lasts a year.")
+	add(g, "MAL_ENABLED", "Update MyAnimeList", "bool", "false", "Moves your MyAnimeList progress forward as you watch anime. Connect it on Sync after saving the client.")
+	add(g, "MAL_CLIENT_ID", "MyAnimeList client ID", "text", "", "From myanimelist.net/apiconfig. Set the app's redirect URL to your public address followed by /sync/myanimelist/callback.")
+	add(g, "MAL_CLIENT_SECRET", "MyAnimeList client secret", "secret", "", "Only if your MyAnimeList app has one (web apps do).")
+
 	g = "Requests"
 	add(g, "SEERR_URL", "Jellyseerr or Overseerr address", "url", "", "")
 	add(g, "SEERR_API_KEY", "Jellyseerr or Overseerr API key", "secret", "", "From Settings, General, API Key.")

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -80,24 +82,52 @@ func (e *Engine) tmdbEpisodes(ctx context.Context, show string) []tvEpisode {
 	if err := e.tmdb(ctx, fmt.Sprintf("/tv/%d", h.IDs.TMDB), nil, &tv); err != nil {
 		return nil
 	}
-	var out []tvEpisode
+	// Seasons are fetched a few at a time: a long-running show has dozens.
+	var nums []int
 	for _, s := range tv.Seasons {
-		if s.Number == 0 || len(out) > 5000 {
-			continue // specials aren't part of "the whole show"
+		if s.Number != 0 { // specials aren't part of "the whole show"
+			nums = append(nums, s.Number)
 		}
-		var season struct {
-			Episodes []struct {
-				Number int    `json:"episode_number"`
-				Name   string `json:"name"`
-				Air    string `json:"air_date"`
-			} `json:"episodes"`
+	}
+	seasons := make([][]tvEpisode, len(nums))
+	var failed atomic.Bool
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for i, n := range nums {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if failed.Load() {
+				return
+			}
+			var season struct {
+				Episodes []struct {
+					Number int    `json:"episode_number"`
+					Name   string `json:"name"`
+					Air    string `json:"air_date"`
+				} `json:"episodes"`
+			}
+			if err := e.tmdb(ctx, fmt.Sprintf("/tv/%d/season/%d", h.IDs.TMDB, n), url.Values{}, &season); err != nil {
+				failed.Store(true)
+				return
+			}
+			for _, ep := range season.Episodes {
+				seasons[i] = append(seasons[i], tvEpisode{n, ep.Number, ep.Name, ep.Air})
+			}
+		}()
+	}
+	wg.Wait()
+	if failed.Load() {
+		return nil // a partial list would make "the whole show" a lie
+	}
+	var out []tvEpisode
+	for _, eps := range seasons {
+		if len(out) > 5000 {
+			break
 		}
-		if err := e.tmdb(ctx, fmt.Sprintf("/tv/%d/season/%d", h.IDs.TMDB, s.Number), url.Values{}, &season); err != nil {
-			return nil // a partial list would make "the whole show" a lie
-		}
-		for _, ep := range season.Episodes {
-			out = append(out, tvEpisode{s.Number, ep.Number, ep.Name, ep.Air})
-		}
+		out = append(out, eps...)
 	}
 	if b, err := json.Marshal(out); err == nil && len(out) > 0 {
 		_ = e.st.SetKV(ctx, key, string(b))
@@ -127,7 +157,9 @@ func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode
 		ep.Title, ep.Released, ep.InPlex = p.Title, p.Released, true
 	}
 	if len(inPlex) == 0 {
-		for _, t := range e.tmdbEpisodes(ctx, show) {
+		// The first look at a show Plex doesn't have asks TMDB for every
+		// season; the page doesn't wait past its budget for that.
+		for _, t := range budgeted(ctx, 2*pageBudget, func(ctx context.Context) []tvEpisode { return e.tmdbEpisodes(ctx, show) }) {
 			ep := get(t.S, t.E)
 			ep.Title, ep.Released = t.T, t.D
 		}
@@ -434,6 +466,9 @@ func (e *Engine) unwatchedInPlex(ctx context.Context, ratingKey string) string {
 	return ratingKey
 }
 
+// markBatch is how many plays Mark writes in one transaction.
+const markBatch = 200
+
 // Mark carries out a plan made a moment ago from the same request. Plex is
 // touched only when alsoPlex is set.
 func (e *Engine) Mark(ctx context.Context, req MarkRequest, alsoPlex bool, report func(string)) (string, error) {
@@ -442,21 +477,51 @@ func (e *Engine) Mark(ctx context.Context, req MarkRequest, alsoPlex bool, repor
 		return "", err
 	}
 	recorded, inPlex, failed := 0, 0, 0
-	for i, it := range plan.items {
+	// Plays are written markBatch at a time, each batch in one transaction:
+	// a whole series is a few commits instead of one per episode, and caches
+	// built from plays are rebuilt once per batch.
+	for start := 0; start < len(plan.items) && ctx.Err() == nil; start += markBatch {
+		batch := plan.items[start:min(start+markBatch, len(plan.items))]
+		ok, bad := 0, 0
+		err := e.st.InTx(ctx, func(ctx context.Context) error {
+			ok, bad = 0, 0
+			for i, it := range batch {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if it.at.IsZero() {
+					continue
+				}
+				if len(plan.items) > 1 {
+					report(fmt.Sprintf("marking %d of %d: %s", start+i+1, len(plan.items), it.label))
+				}
+				ev := model.Event{Action: model.ActWatched, Media: it.media, User: plan.User, Owner: plan.plexOwner,
+					Progress: 100, At: it.at, Source: manualSource, Private: it.private}
+				if err := e.Ingest(ctx, ev, false); err != nil {
+					bad++
+					continue
+				}
+				ok++
+			}
+			return nil
+		})
+		if err != nil {
+			for _, it := range batch {
+				if !it.at.IsZero() {
+					failed++
+				}
+			}
+			continue
+		}
+		recorded += ok
+		failed += bad
+	}
+	e.Wake() // what was queued for other services in those batches
+	// Plex is asked outside any transaction, so the database isn't held
+	// while it answers.
+	for _, it := range plan.items {
 		if ctx.Err() != nil {
 			break
-		}
-		if len(plan.items) > 1 {
-			report(fmt.Sprintf("marking %d of %d: %s", i+1, len(plan.items), it.label))
-		}
-		if !it.at.IsZero() {
-			ev := model.Event{Action: model.ActWatched, Media: it.media, User: plan.User, Owner: plan.plexOwner,
-				Progress: 100, At: it.at, Source: manualSource, Private: it.private}
-			if err := e.Ingest(ctx, ev, false); err != nil {
-				failed++
-				continue
-			}
-			recorded++
 		}
 		if alsoPlex && it.plexKey != "" && plan.plexOwner {
 			// Noted first, so the library scan never counts this as a second play.

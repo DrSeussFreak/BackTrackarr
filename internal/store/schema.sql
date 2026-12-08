@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS plays (
 CREATE INDEX IF NOT EXISTS plays_watched      ON plays(watched_at);
 CREATE INDEX IF NOT EXISTS plays_user_watched ON plays(user, watched_at);
 CREATE INDEX IF NOT EXISTS plays_source       ON plays(source); -- plays per source, without reading every play
+CREATE INDEX IF NOT EXISTS plays_user_media   ON plays(user, media_id); -- one person's titles, for watched sets and stats
 
 CREATE TABLE IF NOT EXISTS ratings (
   media_id  INTEGER NOT NULL REFERENCES media(id),
@@ -244,6 +245,7 @@ CREATE TABLE IF NOT EXISTS arr_items (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS arr_items_tmdb ON arr_items(tmdb) WHERE tmdb IS NOT NULL;
 CREATE INDEX IF NOT EXISTS arr_items_tvdb ON arr_items(tvdb) WHERE tvdb IS NOT NULL;
+CREATE INDEX IF NOT EXISTS arr_items_imdb ON arr_items(imdb) WHERE imdb IS NOT NULL;
 -- Everything the catalog lists, so it never opens a row: each row carries the
 -- whole Sonarr or Radarr record, and deleted_at sits after it.
 DROP INDEX IF EXISTS arr_items_title;
@@ -302,7 +304,8 @@ CREATE TABLE IF NOT EXISTS recs (
   rt          TEXT,
   detail_at   INTEGER
 );
-CREATE INDEX IF NOT EXISTS recs_run ON recs(run_id)
+CREATE INDEX IF NOT EXISTS recs_run ON recs(run_id);
+CREATE INDEX IF NOT EXISTS recs_kind_title ON recs(kind, title)
 ;
 
 -- ---------- books, audiobooks and games ----------

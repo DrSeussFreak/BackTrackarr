@@ -35,18 +35,52 @@ func (e *Engine) RecWatched(ctx context.Context, recID int64) (title string, rec
 		e.markShowAtRelease([]store.WatchedAside{w})
 		return rec.Title, true, nil
 	}
-	recorded, err = e.recordMovieAtRelease(ctx, w)
-	return rec.Title, recorded, err
+	if e.releaseKnown(ctx, w) {
+		recorded, err = e.recordMovieAtRelease(ctx, w)
+		return rec.Title, recorded, err
+	}
+	// The release date needs TMDB, which can take seconds: the play is
+	// recorded behind the page instead of making it wait.
+	if who := e.asideUser(ctx, w); e.seenMovie(ctx, who, w) {
+		return rec.Title, false, nil
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+		defer cancel()
+		if _, err := e.recordMovieAtRelease(ctx, w); err != nil {
+			e.log.Warn("couldn't record a watched movie", "title", w.Title, "err", err)
+		}
+	}()
+	return rec.Title, true, nil
+}
+
+// releaseKnown says whether a movie's release date can be had without asking
+// TMDB: it has no TMDB id, or TMDB's answer is saved.
+func (e *Engine) releaseKnown(ctx context.Context, w store.WatchedAside) bool {
+	if w.TMDB <= 0 || e.cfg.TMDBKey == "" {
+		return true
+	}
+	_, ok := e.cachedTitleInfo(ctx, "movie", w.TMDB)
+	return ok
+}
+
+func (e *Engine) asideUser(ctx context.Context, w store.WatchedAside) string {
+	if w.User != "" {
+		return w.User
+	}
+	return e.defaultUser(ctx)
+}
+
+func (e *Engine) seenMovie(ctx context.Context, who string, w store.WatchedAside) bool {
+	seen, err := e.st.SeenSetNow(ctx, who)
+	return err == nil && seen["movie|"+store.NormTitle(w.Title)+"|"+strconv.Itoa(w.Year)]
 }
 
 // recordMovieAtRelease adds one play on the movie's release date, unless the
 // person already has a play of it.
 func (e *Engine) recordMovieAtRelease(ctx context.Context, w store.WatchedAside) (bool, error) {
-	who := w.User
-	if who == "" {
-		who = e.defaultUser(ctx)
-	}
-	if seen, err := e.st.SeenSetNow(ctx, who); err == nil && seen["movie|"+store.NormTitle(w.Title)+"|"+strconv.Itoa(w.Year)] {
+	who := e.asideUser(ctx, w)
+	if e.seenMovie(ctx, who, w) {
 		return false, nil
 	}
 	day := ""

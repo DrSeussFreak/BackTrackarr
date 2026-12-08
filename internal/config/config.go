@@ -116,6 +116,26 @@ type Config struct {
 	PlektURL        string
 	PlektKey        string
 
+	// More connections, each off until its switch is on.
+	MDBListEnabled      bool
+	MDBListKey          string
+	MDBListURL          string
+	KodiEnabled         bool
+	KodiURL             string
+	KodiUser            string
+	KodiPassword        string
+	ListenBrainzEnabled bool
+	ListenBrainzToken   string
+	ListenBrainzURL     string
+	AniListEnabled      bool
+	AniListToken        string
+	AniListURL          string
+	MALEnabled          bool
+	MALClientID         string
+	MALClientSecret     string
+	MALURL              string
+	MALAuthURL          string
+
 	// Sign-in. AuthReset removes MFA and passkeys at startup (lost authenticator).
 	SessionTTL time.Duration
 	TrustProxy bool
@@ -271,9 +291,28 @@ func Load() *Config {
 		CrossWatchToken:   env("CROSSWATCH_TOKEN", ""),
 		PlektURL:          strings.TrimRight(env("PLEKT_URL", ""), "/"),
 		PlektKey:          env("PLEKT_API_KEY", ""),
-		SessionTTL:        time.Duration(envInt("SESSION_DAYS", 30)) * 24 * time.Hour,
-		TrustProxy:        envBool("TRUST_PROXY", false),
-		AuthReset:         envBool("AUTH_RESET", false),
+
+		MDBListEnabled:      envBool("MDBLIST_ENABLED", false),
+		MDBListKey:          env("MDBLIST_API_KEY", ""),
+		MDBListURL:          strings.TrimRight(env("MDBLIST_BASE_URL", "https://api.mdblist.com"), "/"),
+		KodiEnabled:         envBool("KODI_ENABLED", false),
+		KodiURL:             strings.TrimRight(env("KODI_URL", ""), "/"),
+		KodiUser:            env("KODI_USER", ""),
+		KodiPassword:        env("KODI_PASSWORD", ""),
+		ListenBrainzEnabled: envBool("LISTENBRAINZ_ENABLED", false),
+		ListenBrainzToken:   env("LISTENBRAINZ_TOKEN", ""),
+		ListenBrainzURL:     strings.TrimRight(env("LISTENBRAINZ_BASE_URL", "https://api.listenbrainz.org"), "/"),
+		AniListEnabled:      envBool("ANILIST_ENABLED", false),
+		AniListToken:        strings.TrimSpace(strings.TrimPrefix(env("ANILIST_TOKEN", ""), "Bearer ")),
+		AniListURL:          strings.TrimRight(env("ANILIST_BASE_URL", "https://graphql.anilist.co"), "/"),
+		MALEnabled:          envBool("MAL_ENABLED", false),
+		MALClientID:         env("MAL_CLIENT_ID", ""),
+		MALClientSecret:     env("MAL_CLIENT_SECRET", ""),
+		MALURL:              strings.TrimRight(env("MAL_BASE_URL", "https://api.myanimelist.net"), "/"),
+		MALAuthURL:          strings.TrimRight(env("MAL_AUTH_BASE_URL", "https://myanimelist.net"), "/"),
+		SessionTTL:          time.Duration(envInt("SESSION_DAYS", 30)) * 24 * time.Hour,
+		TrustProxy:          envBool("TRUST_PROXY", false),
+		AuthReset:           envBool("AUTH_RESET", false),
 	}
 	c.ClzImportDir = env("CLZ_IMPORT_DIR", c.DataDir+"/import/clz")
 	c.StreamImportDir = env("STREAMING_IMPORT_DIR", c.DataDir+"/import/streaming")

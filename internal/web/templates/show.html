@@ -1,28 +1,63 @@
 {{define "content"}}
 {{if .Missing}}
 <div class="head"><h1>Not found</h1></div>
-<section class="panel"><p>Nothing is recorded for {{if .Show}}<b>{{.Show}}</b>{{else}}that show{{end}} yet. <a href="/history">Back to History</a></p></section>
+<section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">📺</span><b>Nothing is recorded for {{if .Show}}{{.Show}}{{else}}that show{{end}} yet</b><p>Once someone watches an episode, its seasons and progress show up here.</p><div class="row"><a class="btn ghost" href="/history">Back to History</a></div></div></section>
 {{else}}
-<div class="head">
-  <h1>{{if .IsSeason}}<a class="title" href="{{showurl .Show -1}}">{{.Show}}</a> · Season {{.Season}}{{else}}{{.Show}}{{end}}</h1>
-  <form method="get" class="inline">
-    <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
-    <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
-      <option value="all" {{if not .User}}selected{{end}}>Everyone</option>
-      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}</option>{{end}}
-    </select>
-  </form>
-</div>
+<section class="hero{{if not .Info.Poster}} noart{{end}}">
+  {{template "heroart" .Info}}
+  <div class="hero-body">
+    <p class="eyebrow"><span class="chip kind-show">{{if .IsSeason}}Season{{else}}Show{{end}}</span> {{template "titlemeta" .Info}}</p>
+    <h1>{{if .IsSeason}}<a class="title" href="{{showurl .Show -1}}">{{.Show}}</a> · Season {{.Season}}{{else}}{{.Show}}{{end}}</h1>
+    {{if not .IsSeason}}{{template "herochips" .Info}}{{end}}
+    <div class="hero-actions">
+      <details class="pop">
+        <summary>✓ Mark as watched <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body">
+          <p>Marks every episode {{if .IsSeason}}of this season{{else}}of the show{{end}} that isn't recorded yet. You see exactly what will happen before anything changes.</p>
+          <form method="get" action="/mark" class="markform">
+            <input type="hidden" name="kind" value="{{if .IsSeason}}season{{else}}show{{end}}">
+            <input type="hidden" name="show" value="{{.Show}}">
+            {{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}
+            <input type="hidden" name="back" value="{{.Back}}">
+            {{template "markfields" .}}
+            <button>Mark as watched…</button>
+          </form>
+        </div>
+      </details>
+      {{if .Plays}}
+      <details class="pop">
+        <summary class="ghost">Mark as unwatched <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body">
+          <p>Removes every play of {{if .IsSeason}}this season{{else}}the whole show{{end}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
+          <form method="get" action="/unmark" class="markform">
+            <input type="hidden" name="kind" value="{{if .IsSeason}}season{{else}}show{{end}}">
+            <input type="hidden" name="show" value="{{.Show}}">
+            {{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}
+            <input type="hidden" name="back" value="{{.Back}}">
+            {{template "unmarkuser" .}}
+            <button class="ghost">Mark as unwatched…</button>
+          </form>
+        </div>
+      </details>
+      {{end}}
+      <form method="get" class="inline">
+        <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
+        <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
+          <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
+          {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}'s plays</option>{{end}}
+        </select>
+      </form>
+    </div>
+  </div>
+</section>
 
-{{if not .IsSeason}}{{template "titleinfo" .Info}}{{end}}
-<section class="panel">
-  <div class="cards">
+<section class="cards">
     <div class="card"><div class="k">Episodes watched</div><div class="v">{{.Watched}} <span class="muted small">of {{.Total}}</span></div></div>
     <div class="card"><div class="k">Plays</div><div class="v">{{.Plays}}</div></div>
     {{if .Last}}<div class="card"><div class="k">Last watched</div><div class="v small">{{ts .Last}}</div></div>{{end}}
     {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, average of rated episodes</span></div></div>{{end}}
-  </div>
 </section>
+{{if not .IsSeason}}{{template "titledetails" .Info}}{{end}}
 
 {{if .IsSeason}}
 <section class="panel">
@@ -52,7 +87,7 @@
     {{range .Seasons}}
     <tr>
       <td><a class="title" href="{{showurl $.Show .Number}}&user={{if $.User}}{{$.User}}{{else}}all{{end}}">{{if .Number}}Season {{.Number}}{{else}}Specials{{end}}</a></td>
-      <td>{{.Watched}} of {{.Total}}{{if eq .Watched .Total}} <span class="ok">✓</span>{{end}}</td>
+      <td><div class="progress"><span class="track"><span class="fill{{if eq .Watched .Total}} done{{end}}" style="width: {{pct (i64 .Watched) (i64 .Total)}}%"></span></span> <span class="small nowrap">{{.Watched}} of {{.Total}}{{if eq .Watched .Total}} <span class="ok">✓</span>{{end}}</span></div></td>
       <td>{{.Plays}}</td>
       <td class="mono small nowrap">{{if .Last}}{{ts .Last}}{{end}}</td>
     </tr>
@@ -62,32 +97,6 @@
 </section>
 {{end}}
 
-<section class="panel">
-  <h2>Mark as watched</h2>
-  <p class="small">Marks every episode {{if .IsSeason}}of this season{{else}}of the show{{end}} that isn't recorded yet. You see exactly what will happen before anything changes.</p>
-  <form method="get" action="/mark" class="row markform">
-    <input type="hidden" name="kind" value="{{if .IsSeason}}season{{else}}show{{end}}">
-    <input type="hidden" name="show" value="{{.Show}}">
-    {{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}
-    <input type="hidden" name="back" value="{{.Back}}">
-    {{template "markfields" .}}
-    <button>Mark as watched…</button>
-  </form>
-</section>
-{{if .Plays}}
-<section class="panel">
-  <h2>Mark as unwatched</h2>
-  <p class="small">Removes every play of {{if .IsSeason}}this season{{else}}the whole show{{end}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
-  <form method="get" action="/unmark" class="row markform">
-    <input type="hidden" name="kind" value="{{if .IsSeason}}season{{else}}show{{end}}">
-    <input type="hidden" name="show" value="{{.Show}}">
-    {{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}
-    <input type="hidden" name="back" value="{{.Back}}">
-    {{template "unmarkuser" .}}
-    <button class="ghost">Mark as unwatched…</button>
-  </form>
-</section>
-{{end}}
 {{template "jobs" .Jobs}}
 {{end}}
 {{end}}

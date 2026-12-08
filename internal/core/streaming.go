@@ -501,10 +501,8 @@ func (e *Engine) defaultUser(ctx context.Context) string {
 	if len(e.cfg.ScrobbleUsers) > 0 {
 		return e.cfg.ScrobbleUsers[0]
 	}
-	if e.plex != nil {
-		if acc, err := e.plex.Accounts(ctx); err == nil && acc["1"] != "" {
-			return acc["1"]
-		}
+	if acc, err := e.plexAccounts(ctx); err == nil && acc["1"] != "" {
+		return acc["1"]
 	}
 	return "me"
 }

@@ -37,6 +37,17 @@ type MediaFilter interface {
 	CanSend(m model.Media) bool
 }
 
+// KindFilter is a sink that takes only some kinds of media, such as music
+// only. Sinks without it take movies and episodes.
+type KindFilter interface {
+	Takes(kind string) bool
+}
+
+// CallbackAuthorizer finishes a sign-in that returns to this app with a code.
+type CallbackAuthorizer interface {
+	FinishAuth(ctx context.Context, state, code string) error
+}
+
 // HistoryRemover is a sink that can take plays back off the service's
 // watch history, for plays removed here (Mark as unwatched, Remove).
 type HistoryRemover interface {
@@ -85,6 +96,19 @@ func Build(cfg *config.Config, st *store.Store) []Sink {
 	}
 	if cfg.FloppyURL != "" {
 		out = append(out, &Floppy{BaseURL: cfg.FloppyURL, Token: cfg.FloppyToken})
+	}
+	if cfg.MDBListEnabled && cfg.MDBListKey != "" {
+		out = append(out, &MDBList{BaseURL: cfg.MDBListURL, Key: cfg.MDBListKey})
+	}
+	if cfg.ListenBrainzEnabled && cfg.ListenBrainzToken != "" {
+		out = append(out, &ListenBrainz{BaseURL: cfg.ListenBrainzURL, Token: cfg.ListenBrainzToken})
+	}
+	if cfg.AniListEnabled && cfg.AniListToken != "" {
+		out = append(out, &AniList{BaseURL: cfg.AniListURL, Token: cfg.AniListToken, st: st})
+	}
+	if cfg.MALEnabled && cfg.MALClientID != "" {
+		out = append(out, &MAL{ClientID: cfg.MALClientID, Secret: cfg.MALClientSecret, APIURL: cfg.MALURL,
+			AuthURL: cfg.MALAuthURL, AppURL: cfg.BaseURL, st: st})
 	}
 	for i, u := range cfg.RelayURLs {
 		out = append(out, &Relay{N: i + 1, URL: u})

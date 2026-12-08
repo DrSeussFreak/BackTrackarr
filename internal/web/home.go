@@ -21,6 +21,7 @@ func homeDefaults() []HomeSection {
 		{ID: "now", Title: "Now playing", Wide: true},
 		{ID: "next", Title: "Continue watching", Wide: true},
 		{ID: "stats", Title: "Totals", Wide: true},
+		{ID: "activity", Title: "Activity", Wide: true},
 		{ID: "years", Title: "By year"},
 		{ID: "shows", Title: "Top shows"},
 		{ID: "movies", Title: "Most-watched movies"},

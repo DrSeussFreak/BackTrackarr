@@ -7,7 +7,8 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/static/logo-512.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<meta name="theme-color" content="#17171a">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222220" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="{{asset "app.css"}}">
 {{if .Refresh}}<meta name="bt-refresh" content="4"><noscript><meta http-equiv="refresh" content="4"></noscript>{{end}}
 </head>
@@ -15,27 +16,39 @@
 <header class="top">
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28">BackTrackarr</a>
   {{if not .Bare}}
-  <nav>
-    <a href="/" {{if eq .Nav "dash"}}class="on"{{end}}>Dashboard</a>
-    <a href="/history" {{if eq .Nav "history"}}class="on"{{end}}>History</a>
-    <a href="/streaming" {{if eq .Nav "streaming"}}class="on"{{end}}>Streaming</a>
-    <a href="/library" {{if eq .Nav "library"}}class="on"{{end}}>Library</a>
-    <a href="/comics" {{if eq .Nav "comics"}}class="on"{{end}}>Comics</a>
-    <a href="/books" {{if eq .Nav "books"}}class="on"{{end}}>Books</a>
-    <a href="/games" {{if eq .Nav "games"}}class="on"{{end}}>Games</a>
-    <a href="/recs" {{if eq .Nav "recs"}}class="on"{{end}}>For you</a>
-    <a href="/sync" {{if eq .Nav "sync"}}class="on"{{end}}>Sync</a>
-    <a href="/setup" {{if eq .Nav "setup"}}class="on"{{end}}>Setup</a>
-    <a href="/import" {{if eq .Nav "import"}}class="on"{{end}}>Import</a>
-    <a href="/autodelete" {{if eq .Nav "autodelete"}}class="on"{{end}}>Auto-delete</a>
-    <a href="/jobs" {{if eq .Nav "jobs"}}class="on"{{end}}>Jobs</a>
-    <a href="/health" {{if eq .Nav "health"}}class="on"{{end}}>Health</a>
-    <a href="/connections" {{if eq .Nav "connections"}}class="on"{{end}}>Connections</a>
-    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Settings</a>
-    <a href="/notifications" {{if eq .Nav "notifications"}}class="on"{{end}}>Notifications</a>
-    <a href="/security" {{if eq .Nav "security"}}class="on"{{end}}>Security</a>
+  {{$n := .Nav}}
+  <nav class="watchnav" aria-label="Watching">
+    <a href="/" {{if eq $n "dash"}}class="on" aria-current="page"{{end}}>Home</a>
+    <a href="/history" {{if eq $n "history"}}class="on" aria-current="page"{{end}}>History</a>
+    <a href="/recs" {{if eq $n "recs"}}class="on" aria-current="page"{{end}}>For you</a>
+    <a href="/streaming" {{if eq $n "streaming"}}class="on" aria-current="page"{{end}}>Streaming</a>
+    <a href="/library" {{if eq $n "library"}}class="on" aria-current="page"{{end}}>Library</a>
+    <a href="/books" {{if eq $n "books"}}class="on" aria-current="page"{{end}}>Books</a>
+    <a href="/games" {{if eq $n "games"}}class="on" aria-current="page"{{end}}>Games</a>
+    <a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>
   </nav>
-  <form method="post" action="/logout" class="signout"><button class="link" title="Sign out">Sign out</button></form>
+  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security")}}
+  <details class="adminmenu{{if $admin}} on{{end}}">
+    <summary title="Settings, imports and upkeep"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="label">Admin</span> <span class="caret" aria-hidden="true">▾</span></summary>
+    <div class="menu">
+      <h3>Connect</h3>
+      <a href="/setup" {{if eq $n "setup"}}class="on" aria-current="page"{{end}}>Setup <small>connect Plex and more</small></a>
+      <a href="/sync" {{if eq $n "sync"}}class="on" aria-current="page"{{end}}>Sync <small>send plays out</small></a>
+      <a href="/import" {{if eq $n "import"}}class="on" aria-current="page"{{end}}>Import <small>files and services</small></a>
+      <a href="/connections" {{if eq $n "connections"}}class="on" aria-current="page"{{end}}>Connections <small>test each service</small></a>
+      <h3>Upkeep</h3>
+      <a href="/autodelete" {{if eq $n "autodelete"}}class="on" aria-current="page"{{end}}>Auto-delete</a>
+      <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
+      <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
+      <h3>Preferences</h3>
+      <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
+      <a href="/notifications" {{if eq $n "notifications"}}class="on" aria-current="page"{{end}}>Notifications</a>
+      <a href="/security" {{if eq $n "security"}}class="on" aria-current="page"{{end}}>Security</a>
+      <hr>
+      <form method="post" action="/logout" class="signout"><button class="link" title="Sign out">Sign out</button></form>
+    </div>
+  </details>
+  <script>(function () { var m = document.currentScript.previousElementSibling; document.addEventListener("click", function (e) { if (m.open && !m.contains(e.target)) m.open = false; }); document.addEventListener("keydown", function (e) { if (e.key === "Escape" && m.open) { m.open = false; m.querySelector("summary").focus(); } }); })();</script>
   {{end}}
 </header>
 <main>
@@ -99,22 +112,28 @@
 {{end}}
 
 {{define "playtable"}}
-<table class="plays">
+<table class="plays playrows">
   <thead><tr><th>Watched</th><th>Title</th><th>User</th><th>Source</th><th></th></tr></thead>
   <tbody>
   {{range .}}
-    <tr>
+    <tr class="k-{{.Media.Kind}}">
       <td class="nowrap mono">{{ts .WatchedAt}}</td>
-      <td><span class="tag {{.Media.Kind}}">{{.Media.Kind}}</span>{{if .Private}}<span class="tag private" title="Private library: never sent to other services">private</span>{{end}} {{titlelinks .Media}}</td>
+      <td><div class="titlecell"><span class="thumb {{.Media.Kind}}" aria-hidden="true">{{initial (or .Media.ShowTitle .Media.Title)}}{{with rowposter .Media}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span><div><span class="tag {{.Media.Kind}}">{{.Media.Kind}}</span>{{if .Private}}<span class="tag private" title="Private library: never sent to other services">private</span>{{end}} {{titlelinks .Media}}</div></div></td>
       <td>{{if .User}}<a href="/?user={{.User}}" title="{{person .User}}: history and totals">{{person .User}}</a>{{else}}<span class="muted">nobody</span>{{end}}</td>
       <td class="muted">{{.Source}}{{if .Player}} · {{.Player}}{{end}}</td>
       <td><form method="post" action="/plays/{{.ID}}/delete" onsubmit="return confirm('Remove this play from history? It is also removed from connected services that keep watch history, such as Trakt. Imports won\'t add it back. Plex isn\'t changed.')"><button class="link small" title="Remove this play from history">Remove</button></form></td>
     </tr>
   {{else}}
-    <tr><td colspan="5" class="muted">Nothing here yet.</td></tr>
+    <tr class="empty-row"><td colspan="5">{{template "empty" "plays"}}</td></tr>
   {{end}}
   </tbody>
 </table>
+{{end}}
+
+{{define "empty"}}
+{{if eq . "plays"}}<div class="empty"><span class="empty-icon" aria-hidden="true">🎬</span><b>No plays here yet</b><p>Plays appear here as soon as someone finishes a movie or episode in Plex. You can also bring in past history.</p><div class="row"><a class="btn ghost" href="/import">Import history</a> <a class="btn ghost" href="/setup">Check setup</a></div></div>
+{{else if eq . "list"}}<div class="empty compact"><b>Nothing here yet</b><p>This fills in as you watch.</p></div>
+{{else}}<div class="empty compact"><b>Nothing here yet</b></div>{{end}}
 {{end}}
 
 {{define "unmarkuser"}}
@@ -139,10 +158,41 @@
   <div class="titlebody">
     {{with .Tagline}}<p class="muted"><i>{{.}}</i></p>{{end}}
     {{with .Summary}}<p>{{.}}</p>{{end}}
-    <p class="small muted">{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} pages{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Network}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}{{with .Status}} · {{.}}{{end}}{{if .Seasons}} · {{.Seasons}} season{{if ne .Seasons 1}}s{{end}}{{end}}{{if .Episodes}}, {{.Episodes}} episodes{{end}}</p>
+    <p class="small muted">{{template "titlemeta" .}}</p>
     {{with .NextAir}}<p class="small"><b>Next episode:</b> {{datestr .}}{{with $.NextName}}, “{{.}}”{{end}}</p>{{end}}
     {{if .Score}}<p class="small"><b>{{printf "%.1f" .Score}}</b> <span class="muted">of 10 from {{.Votes}} TMDB user{{if ne .Votes 1}}s{{end}}</span></p>{{end}}
     {{if .Genres}}<p class="small">{{range .Genres}}<span class="tag">{{.}}</span> {{end}}</p>{{end}}
+    {{template "titleextras" .}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "titlemeta"}}{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} pages{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Network}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}{{with .Status}} · {{.}}{{end}}{{if .Seasons}} · {{.Seasons}} season{{if ne .Seasons 1}}s{{end}}{{end}}{{if .Episodes}}, {{.Episodes}} episodes{{end}}{{end}}
+
+{{define "heroart"}}<div class="hero-clip" aria-hidden="true">{{with .Poster}}<img class="hero-bg" src="{{.}}" alt="" onerror="this.remove()">{{end}}</div>{{with .Poster}}<img class="hero-poster" src="{{.}}" alt="" width="168" height="252" onerror="this.remove()">{{end}}{{end}}
+
+{{define "herochips"}}
+{{if or .Score .Genres .Rated}}<div class="chips">
+  {{if .Score}}<span class="chip score" title="{{printf "%.1f" .Score}} of 10 from {{.Votes}} TMDB user{{if ne .Votes 1}}s{{end}}">★ {{printf "%.1f" .Score}} <small>TMDB</small></span>{{end}}
+  {{range .Genres}}<span class="chip">{{.}}</span>{{end}}
+</div>{{end}}
+{{with .Tagline}}<p class="tagline">{{.}}</p>{{end}}
+{{end}}
+
+{{define "titledetails"}}
+{{if or .Summary .Crew .People .Cast .Links .Trailer .Library .NextAir}}
+<section class="panel titleinfo">
+  <div class="titlebody">
+    {{with .Summary}}<p class="lead">{{.}}</p>{{end}}
+    {{with .NextAir}}<p class="small"><b>Next episode:</b> {{datestr .}}{{with $.NextName}}, “{{.}}”{{end}}</p>{{end}}
+    {{template "titleextras" .}}
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "titleextras"}}
     {{range .Crew}}<p class="small">{{.}}</p>{{end}}
     {{if .People}}
     <h3 class="small muted">Cast</h3>
@@ -156,7 +206,4 @@
     <ul class="librarylist">{{range .Library}}<li>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><b>Open in {{.Where}}</b> ↗</a>{{else}}<b>{{.Where}}</b>{{end}}{{with .Note}} <span class="muted small">{{.}}</span>{{end}}</li>{{end}}</ul>
     {{end}}
     {{with .From}}<p class="small muted">Details from {{.}}{{if or (eq . "TMDB") (eq . "Plex and TMDB")}}. This product uses the TMDB API but is not endorsed or certified by TMDB{{end}}.</p>{{end}}
-  </div>
-</section>
-{{end}}
 {{end}}

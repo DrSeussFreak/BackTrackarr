@@ -116,6 +116,10 @@ func OpenWith(dir string, enc *Encryption) (*Store, error) {
 	return &Store{DB: db, dir: dir, enc: enc, CompressBackups: true}, nil
 }
 
+// maxConns is the size of the connection pool. WAL lets readers run beside
+// the one writer, so more connections mean pages don't queue behind jobs.
+const maxConns = 8
+
 // busyTimeoutMS is how long a single write waits for another writer.
 var busyTimeoutMS = 30000
 
@@ -124,7 +128,8 @@ func dbParams() string {
 }
 
 const dbPragmas = "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" +
-	"&_pragma=foreign_keys(ON)&_pragma=cache_size(-4000)&_pragma=temp_store(FILE)&_pragma=soft_heap_limit(33554432)" +
+	"&_pragma=foreign_keys(ON)&_pragma=cache_size(-65536)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)" +
+	"&_pragma=soft_heap_limit(100663296)" +
 	"&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(2000)"
 
 // openDB opens a database file and brings its schema up to date.
@@ -137,8 +142,10 @@ func openDB(path string, key []byte) (*sql.DB, error) {
 	if err != nil {
 		return nil, errors.New("couldn't open the database")
 	}
-	db.SetMaxOpenConns(4)
-	db.SetMaxIdleConns(4)
+	// Enough connections that pages still get one while background jobs
+	// (startup has about 20 of them) each hold one.
+	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
@@ -156,10 +163,34 @@ func openDB(path string, key []byte) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	optimize(db, true)
 	return db, nil
 }
 
-func (s *Store) Close() error { return s.DB.Close() }
+// optimize refreshes the query planner's statistics where they are missing
+// or out of date. analysis_limit keeps it to a quick sample of each index,
+// so it takes milliseconds even on a long history. A failure only means the
+// planner keeps its old numbers.
+func optimize(db *sql.DB, start bool) {
+	q := "PRAGMA optimize"
+	if start {
+		q = "PRAGMA optimize=0x10002" // also tables never analyzed, as on a new connection
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_, _ = conn.ExecContext(ctx, "PRAGMA analysis_limit=1000")
+	_, _ = conn.ExecContext(ctx, q)
+}
+
+func (s *Store) Close() error {
+	optimize(s.DB, false)
+	return s.DB.Close()
+}
 
 func ns(v string) any {
 	if v == "" {
@@ -298,6 +329,7 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 		return err
 	}
 	now := time.Now().Unix()
+	var before model.Media // the row as it was, to tell whether anything changed
 	if id == 0 {
 		res, err := s.q(ctx).ExecContext(ctx, `INSERT INTO media
 			(kind,title,year,show_title,album,season,episode,duration_s,imdb,tmdb,tvdb,trakt,mbid,show_imdb,show_tmdb,show_tvdb,show_trakt,plex_guid,plex_key,updated_at)
@@ -313,6 +345,9 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 			return err
 		}
 	} else {
+		if before, err = s.GetMedia(ctx, id); err != nil {
+			return err
+		}
 		args := []any{m.Title, ni(m.Year), ns(m.ShowTitle), ns(m.Album), ni(m.DurationS),
 			ns(m.IDs.IMDB), ni(m.IDs.TMDB), ni(m.IDs.TVDB), ni(m.IDs.Trakt), ns(m.IDs.MBID),
 			ns(m.ShowIDs.IMDB), ni(m.ShowIDs.TMDB), ni(m.ShowIDs.TVDB), ni(m.ShowIDs.Trakt),
@@ -331,10 +366,12 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 			return err
 		}
 	}
-	s.gen.Add(1)
 	got, err := s.GetMedia(ctx, id)
 	if err != nil {
 		return err
+	}
+	if got != before {
+		s.changed(ctx) // a new row, or new details: an import of known titles changes nothing
 	}
 	*m = got
 	return nil
@@ -376,7 +413,7 @@ func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at t
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		s.gen.Add(1)
+		s.changed(ctx)
 	}
 	return n > 0, nil
 }
@@ -605,27 +642,27 @@ func (s *Store) Stats(ctx context.Context, user string) (*Stats, error) {
 
 func (s *Store) computeStats(ctx context.Context, user string) (*Stats, error) {
 	st := &Stats{}
-	err := s.DB.QueryRowContext(ctx, `SELECT
+	err := s.DB.QueryRowContext(ctx, forUser(`SELECT
 		COALESCE(SUM(m.kind='movie'),0), COALESCE(SUM(m.kind='episode'),0), COALESCE(SUM(m.kind='track'),0),
 		COALESCE(SUM(CASE WHEN m.kind!='track' THEN m.duration_s END),0),
 		COALESCE(SUM(CASE WHEN m.kind='track' THEN m.duration_s END),0),
 		COUNT(DISTINCT CASE WHEN m.kind='episode' THEN COALESCE(m.show_tvdb, m.show_tmdb, m.show_title) END),
 		COUNT(DISTINCT CASE WHEN m.kind='track' THEN m.show_title END)
-		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1)`, user).
+		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1)`, user), user).
 		Scan(&st.Movies, &st.Episodes, &st.Tracks, &st.Seconds, &st.ListenSeconds, &st.Shows, &st.Artists)
 	if err != nil {
 		return nil, err
 	}
 	st.Plays = st.Movies + st.Episodes
 	yearStart := time.Date(time.Now().Year(), 1, 1, 0, 0, 0, 0, time.Local).Unix()
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plays p JOIN media m ON m.id=p.media_id
-		WHERE p.watched_at >= ?2 AND m.kind!='track' AND (?1='' OR p.user=?1)`, user, yearStart).Scan(&st.ThisYear); err != nil {
+	if err := s.DB.QueryRowContext(ctx, forUser(`SELECT COUNT(*) FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE p.watched_at >= ?2 AND m.kind!='track' AND (?1='' OR p.user=?1)`, user), user, yearStart).Scan(&st.ThisYear); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT CAST(strftime('%Y', p.watched_at, 'unixepoch') AS INTEGER) y,
+	rows, err := s.DB.QueryContext(ctx, forUser(`SELECT CAST(strftime('%Y', p.watched_at, 'unixepoch') AS INTEGER) y,
 		COALESCE(SUM(m.kind='movie'),0), COALESCE(SUM(m.kind='episode'),0), COALESCE(SUM(m.kind='track'),0),
 		COALESCE(SUM(CASE WHEN m.kind!='track' THEN m.duration_s END),0)
-		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1) GROUP BY y ORDER BY y DESC`, user)
+		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1) GROUP BY y ORDER BY y DESC`, user), user)
 	if err != nil {
 		return nil, err
 	}
@@ -642,27 +679,27 @@ func (s *Store) computeStats(ctx context.Context, user string) (*Stats, error) {
 		st.Years = append(st.Years, y)
 	}
 	rows.Close()
-	if st.TopShows, err = s.nameCounts(ctx, `SELECT MAX(m.show_title), COUNT(*) c FROM plays p JOIN media m ON m.id=p.media_id
+	if st.TopShows, err = s.nameCounts(ctx, forUser(`SELECT MAX(m.show_title), COUNT(*) c FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE m.kind='episode' AND COALESCE(TRIM(m.show_title),'')<>'' AND (?1='' OR p.user=?1)
-		GROUP BY COALESCE(m.show_tvdb, m.show_tmdb, m.show_title) ORDER BY c DESC LIMIT 10`, user); err != nil {
+		GROUP BY COALESCE(m.show_tvdb, m.show_tmdb, m.show_title) ORDER BY c DESC LIMIT 10`, user), user); err != nil {
 		return nil, err
 	}
-	if st.TopMovies, err = s.nameCounts(ctx, `SELECT m.title || CASE WHEN m.year IS NULL THEN '' ELSE ' (' || m.year || ')' END, COUNT(*) c
+	if st.TopMovies, err = s.nameCounts(ctx, forUser(`SELECT m.title || CASE WHEN m.year IS NULL THEN '' ELSE ' (' || m.year || ')' END, COUNT(*) c
 		FROM plays p JOIN media m ON m.id=p.media_id
-		WHERE m.kind='movie' AND (?1='' OR p.user=?1) GROUP BY m.id ORDER BY c DESC, m.title LIMIT 10`, user); err != nil {
+		WHERE m.kind='movie' AND (?1='' OR p.user=?1) GROUP BY m.id ORDER BY c DESC, m.title LIMIT 10`, user), user); err != nil {
 		return nil, err
 	}
-	if st.TopArtists, err = s.nameCounts(ctx, `SELECT m.show_title, COUNT(*) c FROM plays p JOIN media m ON m.id=p.media_id
+	if st.TopArtists, err = s.nameCounts(ctx, forUser(`SELECT m.show_title, COUNT(*) c FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE m.kind='track' AND m.show_title IS NOT NULL AND (?1='' OR p.user=?1)
-		GROUP BY m.show_title ORDER BY c DESC LIMIT 10`, user); err != nil {
+		GROUP BY m.show_title ORDER BY c DESC LIMIT 10`, user), user); err != nil {
 		return nil, err
 	}
 	// Rewatches: video items played more than once by the same user.
-	if st.Rewatched, err = s.nameCounts(ctx, `SELECT CASE WHEN m.kind='episode'
+	if st.Rewatched, err = s.nameCounts(ctx, forUser(`SELECT CASE WHEN m.kind='episode'
 			THEN COALESCE(NULLIF(TRIM(m.show_title),''), m.title) || ' · S' || printf('%02d', m.season) || 'E' || printf('%02d', m.episode) ELSE m.title END, COUNT(*) c
 		FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE m.kind!='track' AND NOT (m.kind='episode' AND COALESCE(m.season,0) >= 1900 AND COALESCE(m.episode,0) = 0)
-		AND (?1='' OR p.user=?1) GROUP BY m.id, p.user HAVING c > 1 ORDER BY c DESC LIMIT 10`, user); err != nil {
+		AND (?1='' OR p.user=?1) GROUP BY m.id, p.user HAVING c > 1 ORDER BY c DESC LIMIT 10`, user), user); err != nil {
 		return nil, err
 	}
 	return st, nil
@@ -775,7 +812,7 @@ type Session struct {
 func (s *Store) GetSession(ctx context.Context, key string) (*Session, error) {
 	var ss Session
 	var upd int64
-	err := s.DB.QueryRowContext(ctx, `SELECT key, media_id, user, state, progress, scrobbled, updated_at FROM sessions WHERE key=?`, key).
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT key, media_id, user, state, progress, scrobbled, updated_at FROM sessions WHERE key=?`, key).
 		Scan(&ss.Key, &ss.MediaID, &ss.User, &ss.State, &ss.Progress, &ss.Scrobbled, &upd)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -788,7 +825,7 @@ func (s *Store) GetSession(ctx context.Context, key string) (*Session, error) {
 }
 
 func (s *Store) PutSession(ctx context.Context, ss Session) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO sessions(key,media_id,user,state,progress,scrobbled,updated_at,player,source) VALUES(?,?,?,?,?,?,?,?,?)
+	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO sessions(key,media_id,user,state,progress,scrobbled,updated_at,player,source) VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(key) DO UPDATE SET media_id=excluded.media_id, user=excluded.user, state=excluded.state,
 		progress=excluded.progress, scrobbled=excluded.scrobbled, updated_at=excluded.updated_at,
 		player=excluded.player, source=excluded.source`,
@@ -797,7 +834,7 @@ func (s *Store) PutSession(ctx context.Context, ss Session) error {
 }
 
 func (s *Store) DeleteSession(ctx context.Context, key string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE key=?`, key)
+	_, err := s.q(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE key=?`, key)
 	return err
 }
 
@@ -813,13 +850,14 @@ type OutboxRow struct {
 	CreatedAt int64
 }
 
+// Enqueue adds a delivery. Inside InTx it is part of that transaction.
 func (s *Store) Enqueue(ctx context.Context, sink, action string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	now := time.Now().Unix()
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO outbox(sink,action,payload,next_at,created_at) VALUES(?,?,?,?,?)`,
+	_, err = s.q(ctx).ExecContext(ctx, `INSERT INTO outbox(sink,action,payload,next_at,created_at) VALUES(?,?,?,?,?)`,
 		sink, action, string(b), now, now)
 	return err
 }
@@ -862,7 +900,7 @@ func (s *Store) AddSkipped(ctx context.Context, sink string, ev model.Event, rea
 		return err
 	}
 	now := time.Now().Unix()
-	_, err = s.DB.ExecContext(ctx, `INSERT INTO outbox(sink,action,payload,status,next_at,created_at,done_at,last_error)
+	_, err = s.q(ctx).ExecContext(ctx, `INSERT INTO outbox(sink,action,payload,status,next_at,created_at,done_at,last_error)
 		SELECT ?,?,?,'skipped',?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM outbox WHERE sink=? AND status='skipped' AND payload=?)`,
 		sink, ev.Action, string(b), now, now, now, reason, sink, string(b))
 	return err

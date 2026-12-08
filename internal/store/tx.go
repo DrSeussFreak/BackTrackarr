@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -17,6 +18,22 @@ type querier interface {
 }
 
 type txKey struct{}
+
+// txChanged is carried beside a transaction. A write inside it that changes
+// plays or media sets it, and gen moves once the transaction commits: never
+// before, or a cache rebuilt in between would keep the old rows under the
+// new number until the next change.
+type txChanged struct{}
+
+// changed notes that plays or media changed, so cached answers built from
+// them are rebuilt. Inside InTx it waits for the commit.
+func (s *Store) changed(ctx context.Context) {
+	if f, ok := ctx.Value(txChanged{}).(*atomic.Bool); ok {
+		f.Store(true)
+		return
+	}
+	s.gen.Add(1)
+}
 
 // q returns the transaction carried by ctx, or the database.
 func (s *Store) q(ctx context.Context) querier {
@@ -38,10 +55,18 @@ func (s *Store) InTx(ctx context.Context, fn func(ctx context.Context) error) er
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
+	dirty := new(atomic.Bool)
+	inner := context.WithValue(context.WithValue(ctx, txKey{}, tx), txChanged{}, dirty)
+	if err := fn(inner); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if dirty.Load() {
+		s.gen.Add(1)
+	}
+	return nil
 }
 
 // How long a transaction keeps waiting for its turn to write.

@@ -97,6 +97,10 @@ func (s *Store) HistoryNewer(ctx context.Context, q HistoryQuery) (int, error) {
 
 // HistoryCursorAt is the cursor that starts a page after `skip` plays, or
 // 0, 0 for the first page.
+//
+// It walks from whichever end is nearer: OFFSET reads every row it skips, so
+// the last page of a long history, read from the newest play, would step
+// over nearly all of them on every load.
 func (s *Store) HistoryCursorAt(ctx context.Context, q HistoryQuery, skip int) (int64, int64, error) {
 	if skip <= 0 {
 		return 0, 0, nil
@@ -106,8 +110,15 @@ func (s *Store) HistoryCursorAt(ctx context.Context, q HistoryQuery, skip int) (
 	if q.Kind != "" || q.Search != "" {
 		from = `plays p JOIN media m ON m.id = p.media_id`
 	}
-	args = append(args, skip-1)
+	order, offset := `DESC`, skip-1
+	if total, err := s.HistoryCount(ctx, q); err == nil && skip <= total && total-skip < skip-1 {
+		// The play at newest-first position skip-1 is at oldest-first
+		// position total-skip.
+		order, offset = `ASC`, total-skip
+	}
+	args = append(args, offset)
 	var ts, id int64
-	err := s.DB.QueryRowContext(ctx, `SELECT p.watched_at, p.id FROM `+from+cond+` ORDER BY p.watched_at DESC, p.id DESC LIMIT 1 OFFSET ?`, args...).Scan(&ts, &id)
+	err := s.DB.QueryRowContext(ctx, `SELECT p.watched_at, p.id FROM `+from+cond+
+		` ORDER BY p.watched_at `+order+`, p.id `+order+` LIMIT 1 OFFSET ?`, args...).Scan(&ts, &id)
 	return ts, id, err
 }

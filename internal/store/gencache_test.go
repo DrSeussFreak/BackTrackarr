@@ -55,6 +55,7 @@ func TestSlowAnswersDoNotMakePagesWait(t *testing.T) {
 	// Pretend it is slow: the page gets what was held, the fresh answer follows.
 	st.usersC.mu.Lock()
 	st.usersC.took = time.Minute
+	st.usersC.at = time.Time{} // and last built long ago
 	st.usersC.mu.Unlock()
 	play("alex", "plex-webhook")
 	if got := names(); got != "sam=3 alex=1 " {
@@ -69,6 +70,18 @@ func TestSlowAnswersDoNotMakePagesWait(t *testing.T) {
 		if fresh {
 			if got := names(); got != "sam=3 alex=2 " {
 				t.Fatalf("after the refresh: %q", got)
+			}
+			// Just rebuilt: another change is served stale, with no rebuild
+			// started until rebuildGap has passed.
+			play("alex", "plex-webhook")
+			if got := names(); got != "sam=3 alex=2 " {
+				t.Fatalf("within the gap the held answer is served: %q", got)
+			}
+			st.usersC.mu.Lock()
+			busy := st.usersC.busy
+			st.usersC.mu.Unlock()
+			if busy {
+				t.Fatal("a rebuild started within rebuildGap")
 			}
 			return
 		}

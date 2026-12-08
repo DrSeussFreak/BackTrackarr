@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 )
@@ -48,6 +50,12 @@ func (s *Store) canonical(ctx context.Context, user string) string {
 // same watch as someone's named play (the same title within three hours).
 // Plex "Mark as watched" scans recorded managed users' watches that way.
 func (s *Store) DropNamelessDuplicates(ctx context.Context) (int64, error) {
+	// Usually there are none: a quick look first keeps the delete, and the
+	// write lock it takes, out of every startup.
+	var one int
+	if err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM plays WHERE user = '' LIMIT 1`).Scan(&one); errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
 	r, err := s.DB.ExecContext(ctx, `DELETE FROM plays WHERE user = '' AND EXISTS (SELECT 1 FROM plays t
 		WHERE t.user <> '' AND t.media_id = plays.media_id AND t.watched_at BETWEEN plays.watched_at - ?1 AND plays.watched_at + ?1)`, dedupeWindow)
 	if err != nil {
@@ -55,7 +63,7 @@ func (s *Store) DropNamelessDuplicates(ctx context.Context) (int64, error) {
 	}
 	n, _ := r.RowsAffected()
 	if n > 0 {
-		s.gen.Add(1)
+		s.changed(ctx)
 	}
 	return n, nil
 }
@@ -154,7 +162,7 @@ func (s *Store) MergePerson(ctx context.Context, from, to string) (MergeResult, 
 	aliasCache.mu.Lock()
 	aliasCache.ok = false
 	aliasCache.mu.Unlock()
-	s.gen.Add(1)
+	s.changed(ctx)
 	return res, nil
 }
 

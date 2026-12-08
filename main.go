@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -144,6 +145,11 @@ func run() (bool, error) {
 		log.Warn("couldn't load saved jobs", "err", err)
 	}
 
+	// About twenty loops start here, and most read the database first thing.
+	// Started all at once they queued for its connections, and the first
+	// pages after a restart waited behind them. What live playback needs
+	// starts now; the rest follow one at a time, a moment apart.
+	later := stagger(ctx, 750*time.Millisecond)
 	go eng.RunWorker(ctx)
 	if px != nil && cfg.PlexPoll > 0 {
 		go eng.RunPoller(ctx, cfg.PlexPoll)
@@ -151,48 +157,48 @@ func run() (bool, error) {
 	if px != nil {
 		go eng.RunNowPlaying(ctx)
 	}
+	later(func() { st.StatsNow(ctx, "") }) // have home page totals ready after a restart
 	if px != nil && cfg.PlexArchiveEvery > 0 {
-		go eng.RunArchiver(ctx)
+		later(func() { eng.RunArchiver(ctx) })
 	}
 	if px != nil {
-		go eng.RunRatingSync(ctx)
+		later(func() { eng.RunRatingSync(ctx) })
 	}
 	if px != nil && cfg.PlexWatchScan > 0 {
-		go eng.RunWatchScan(ctx)
+		later(func() { eng.RunWatchScan(ctx) })
 	}
 	if cfg.BackupKeep > 0 {
-		go eng.RunBackups(ctx)
+		later(func() { eng.RunBackups(ctx) })
 	}
-	go eng.RunHealth(ctx)
-	go eng.RunCLZWatcher(ctx)
-	go eng.RunStreamWatcher(ctx)
-	go eng.RunShelfWatcher(ctx)
+	later(func() { eng.RunHealth(ctx) })
+	later(func() { eng.RunCLZWatcher(ctx) })
+	later(func() { eng.RunStreamWatcher(ctx) })
+	later(func() { eng.RunShelfWatcher(ctx) })
 	if len(eng.HistorySources(ctx)) > 0 {
-		go eng.RunHistorySources(ctx)
+		later(func() { eng.RunHistorySources(ctx) })
 	}
-	go eng.RunNotifications(ctx) // the daily digest; other notifications go out as things happen
-	// Nameless copies of named watches, from before managed users had names in scans.
-	go func() {
+	later(func() { eng.RunNotifications(ctx) }) // the daily digest; other notifications go out as things happen
+	if len(cfg.Arr) > 0 {
+		later(func() { eng.RunAutoDelete(ctx) }) // does nothing until the master switch is on
+	}
+	if cfg.Shelf.SyncEvery > 0 && eng.HasShelfSources(ctx) {
+		later(func() { eng.RunShelfSync(ctx) })
+	}
+	if cfg.TrackerPull > 0 && (cfg.TraktClientID != "" || cfg.SimklClientID != "") {
+		later(func() { eng.RunTrackerPull(ctx) })
+	}
+	if len(cfg.Arr) > 0 && cfg.ArrArchiveEvery > 0 {
+		later(func() { eng.RunArrArchiver(ctx) })
+	}
+	later(func() { eng.RunAIModels(ctx) })   // keeps the model dropdowns current
+	later(func() { eng.RunRecRefresh(ctx) }) // does nothing without an AI key or a first request
+	// Nameless copies of named watches, from before managed users had names
+	// in scans. It deletes, so it holds the write lock: it goes last.
+	later(func() {
 		if n, err := st.DropNamelessDuplicates(ctx); err == nil && n > 0 {
 			log.Info("removed plays recorded twice, once without a name", "plays", n)
 		}
-	}()
-	if len(cfg.Arr) > 0 {
-		go eng.RunAutoDelete(ctx) // does nothing until the master switch is on
-	}
-	if cfg.Shelf.SyncEvery > 0 && eng.HasShelfSources(ctx) {
-		go eng.RunShelfSync(ctx)
-	}
-	if cfg.TrackerPull > 0 && (cfg.TraktClientID != "" || cfg.SimklClientID != "") {
-		go eng.RunTrackerPull(ctx)
-	}
-	if len(cfg.Arr) > 0 && cfg.ArrArchiveEvery > 0 {
-		go eng.RunArrArchiver(ctx)
-	}
-	go eng.RunAIModels(ctx)   // keeps the model dropdowns current
-	go eng.RunRecRefresh(ctx) // does nothing without an AI key or a first request
-
-	go st.StatsNow(ctx, "") // have home page totals ready after a restart
+	})
 	st.WarmShelfStats()
 
 	ui := web.New(cfg, st, eng, log)
@@ -288,7 +294,7 @@ func useDataTemp(dataDir string) {
 func setupThrottle(cfg *config.Config, st *store.Store) *throttle.Transport {
 	t := throttle.Install()
 	c := cfg.Shelf
-	own := []string{cfg.PlexURL, cfg.FloppyURL, cfg.SeerrURL, cfg.TautulliURL, cfg.CrossWatchURL, cfg.PlektURL, c.AudiobookshelfURL, c.KomgaURL, c.KavitaURL, c.RommURL}
+	own := []string{cfg.PlexURL, cfg.FloppyURL, cfg.SeerrURL, cfg.TautulliURL, cfg.CrossWatchURL, cfg.PlektURL, cfg.KodiURL, c.AudiobookshelfURL, c.KomgaURL, c.KavitaURL, c.RommURL}
 	for _, a := range cfg.Arr {
 		own = append(own, a.URL)
 	}
@@ -338,4 +344,28 @@ func healthcheck(cfg *config.Config) int {
 	}
 	resp.Body.Close()
 	return 0
+}
+
+// stagger returns a function that starts each function it is given in its
+// own goroutine, the first after gap and each next one gap after the one
+// before. Nothing starts once ctx is done.
+func stagger(ctx context.Context, gap time.Duration) func(func()) {
+	var mu sync.Mutex
+	n := 0
+	return func(f func()) {
+		mu.Lock()
+		n++
+		wait := time.Duration(n) * gap
+		mu.Unlock()
+		go func() {
+			t := time.NewTimer(wait)
+			defer t.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			f()
+		}()
+	}
 }

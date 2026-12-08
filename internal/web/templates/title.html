@@ -1,56 +1,66 @@
 {{define "content"}}
 {{if .Missing}}
 <div class="head"><h1>Not found</h1></div>
-<section class="panel"><p>That title is no longer here. <a href="/history">Back to History</a></p></section>
+<section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🔍</span><b>That title is no longer here</b><p>It may have been combined with another entry or removed from history.</p><div class="row"><a class="btn ghost" href="/history">Back to History</a></div></div></section>
 {{else}}
-<div class="head">
-  <h1>{{titlelinks .Media}}</h1>
-  <form method="get" class="inline">
-    <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
-      <option value="all" {{if not .User}}selected{{end}}>Everyone</option>
-      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}</option>{{end}}
-    </select>
-  </form>
-</div>
-
-{{template "titleinfo" .Info}}
-<section class="panel">
-  <div class="cards">
-    <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>
-    {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}</span></div></div>{{end}}
+<section class="hero{{if not .Info.Poster}} noart{{end}}">
+  {{template "heroart" .Info}}
+  <div class="hero-body">
+    <p class="eyebrow"><span class="chip kind-{{.Media.Kind}}">{{if eq .Media.Kind "episode"}}Episode{{else if eq .Media.Kind "movie"}}Movie{{else}}{{.Media.Kind}}{{end}}</span> {{template "titlemeta" .Info}}</p>
+    <h1>{{titlelinks .Media}}</h1>
+    {{template "herochips" .Info}}
+    <div class="hero-actions">
+      {{if .CanMark}}
+      <details class="pop">
+        <summary>✓ Mark as watched <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body">
+          <p>Adds a play to one person's history. You see exactly what will happen before anything changes.</p>
+          <form method="get" action="/mark" class="markform">
+            <input type="hidden" name="kind" value="{{.Media.Kind}}">
+            <input type="hidden" name="id" value="{{.Media.ID}}">
+            <input type="hidden" name="back" value="{{.Back}}">
+            {{template "markfields" .}}
+            <button>Mark as watched…</button>
+          </form>
+        </div>
+      </details>
+      {{if .Plays}}
+      <details class="pop">
+        <summary class="ghost">Mark as unwatched <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body">
+          <p>Removes every play of this {{.Media.Kind}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
+          <form method="get" action="/unmark" class="markform">
+            <input type="hidden" name="kind" value="{{.Media.Kind}}">
+            <input type="hidden" name="id" value="{{.Media.ID}}">
+            <input type="hidden" name="back" value="{{.Back}}">
+            {{template "unmarkuser" .}}
+            <button class="ghost">Mark as unwatched…</button>
+          </form>
+        </div>
+      </details>
+      {{end}}
+      {{end}}
+      <form method="get" class="inline">
+        <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
+          <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
+          {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}'s plays</option>{{end}}
+        </select>
+      </form>
+    </div>
   </div>
-  {{if not .Ratings}}<p class="muted small">No rating yet.</p>{{end}}
 </section>
 
-<section class="panel">
+<section class="cards">
+  <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>
+  {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}</span></div></div>{{end}}
+  {{if not .Ratings}}<div class="card"><div class="k">Rating</div><div class="v none">No rating yet</div></div>{{end}}
+</section>
+
+{{template "titledetails" .Info}}
+
+<section class="panel noposters">
   <h2>Each time it was watched</h2>
   {{template "playtable" .Plays}}
 </section>
-
-{{if .CanMark}}
-<section class="panel">
-  <h2>Mark as watched</h2>
-  <form method="get" action="/mark" class="row markform">
-    <input type="hidden" name="kind" value="{{.Media.Kind}}">
-    <input type="hidden" name="id" value="{{.Media.ID}}">
-    <input type="hidden" name="back" value="{{.Back}}">
-    {{template "markfields" .}}
-    <button>Mark as watched…</button>
-  </form>
-</section>
-{{if .Plays}}
-<section class="panel">
-  <h2>Mark as unwatched</h2>
-  <p class="small">Removes every play of this {{.Media.Kind}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
-  <form method="get" action="/unmark" class="row markform">
-    <input type="hidden" name="kind" value="{{.Media.Kind}}">
-    <input type="hidden" name="id" value="{{.Media.ID}}">
-    <input type="hidden" name="back" value="{{.Back}}">
-    {{template "unmarkuser" .}}
-    <button class="ghost">Mark as unwatched…</button>
-  </form>
-</section>
-{{end}}
-{{end}}
 {{end}}
 {{end}}

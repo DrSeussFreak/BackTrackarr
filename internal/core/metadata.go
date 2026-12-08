@@ -49,6 +49,18 @@ func (e *Engine) tmdb(ctx context.Context, p string, q url.Values, out any) erro
 	if q == nil {
 		q = url.Values{}
 	}
+	miss := tmdbKey(p, q.Encode())
+	if err := e.tmdbFailed(miss); err != nil {
+		return err
+	}
+	err := e.tmdbDo(ctx, p, q, out)
+	if err != nil {
+		e.noteTMDBFailure(ctx, miss, err)
+	}
+	return err
+}
+
+func (e *Engine) tmdbDo(ctx context.Context, p string, q url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "", nil)
 	if err != nil {
 		return err
@@ -69,7 +81,7 @@ func (e *Engine) tmdb(ctx context.Context, p string, q url.Values, out any) erro
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("tmdb %s: %s", p, resp.Status)
+		return &statusError{path: p, code: resp.StatusCode, text: resp.Status}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }

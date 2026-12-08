@@ -35,22 +35,19 @@
   <section class="panel" id="continue-watching">
     <h2>Continue watching{{if $.NextFor}} <span class="muted small">for {{person $.NextFor}}</span>{{end}}</h2>
     {{with $.Next}}
+    {{if or .Episodes .Movies}}
+    <ul class="poster-grid scroller" aria-label="Up next">
+      {{range .Episodes}}<li class="poster-card"><a href="/show?t={{.Show}}&s={{.Season}}&user={{$.NextFor}}" title="{{.Show}}: next is S{{printf "%02d" .Season}}E{{printf "%02d" .Episode}}{{with .Title}}, {{.}}{{end}}">
+        <span class="thumb show" aria-hidden="true">{{initial .Show}}{{with poster "show" .Show}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}<span class="badge">S{{printf "%02d" .Season}}E{{printf "%02d" .Episode}}</span>{{if .More}}<span class="badge r">+{{.More}}</span>{{end}}</span>
+        <span class="pc-title">{{.Show}}</span></a>
+        <span class="pc-sub">{{if .Title}}{{.Title}}{{else}}Episode {{.Episode}}{{end}}</span></li>{{end}}
+      {{range .Movies}}<li class="poster-card"><a href="{{findurl "movie" .Title}}" title="You watched {{.After}}">
+        <span class="thumb movie" aria-hidden="true">{{initial .Title}}{{with poster "movie" .Title}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}<span class="badge">{{.Kind}}</span></span>
+        <span class="pc-title">{{.Title}}{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</span></a>
+        <span class="pc-sub">After {{.After}}</span></li>{{end}}
+    </ul>
+    {{else}}<div class="empty compact"><b>You're all caught up</b><p>Nothing new is waiting in the shows you've been watching, and no unwatched sequels are in Radarr.</p></div>{{end}}
     <div class="upnext">
-      <div>
-        <h3>Next episodes</h3>
-        {{if .Episodes}}<ul class="plain">{{range .Episodes}}
-          <li><a class="title" href="/show?t={{.Show}}&s={{.Season}}&user={{$.NextFor}}">{{.Show}}</a>
-            <span class="mono small">S{{printf "%02d" .Season}}E{{printf "%02d" .Episode}}</span>{{if .More}} <span class="tag">+{{.More}} more</span>{{end}}
-            {{if .Title}}<div class="muted small">{{.Title}}</div>{{end}}</li>{{end}}</ul>
-        {{else}}<p class="muted small">You're caught up on everything you've been watching.</p>{{end}}
-      </div>
-      <div>
-        <h3>Sequels and prequels</h3>
-        {{if .Movies}}<ul class="plain">{{range .Movies}}
-          <li><a class="title" href="{{findurl "movie" .Title}}">{{.Title}}</a>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}} <span class="tag movie">{{.Kind}}</span>
-            <div class="muted small">You watched {{.After}}</div></li>{{end}}</ul>
-        {{else}}<p class="muted small">No unwatched movie in Radarr belongs to a series you've started.</p>{{end}}
-      </div>
       <div>
         <h3>Coming soon</h3>
         {{if .Soon}}<ul class="plain">{{range .Soon}}
@@ -72,42 +69,59 @@
     <div class="card"><div class="k">Shows</div><div class="v">{{num .Shows}}</div></div>
     <div class="card"><div class="k">Time watched</div><div class="v">{{hours .Seconds}}</div></div>
     <div class="card"><div class="k">This year</div><div class="v">{{num .ThisYear}}</div></div>
+    {{with $.Activity}}<div class="card" title="Plays in each of the last 12 weeks"><div class="k">This week</div><div class="v">{{num (i64 .ThisWeek)}}</div>{{with trend .ThisWeek .LastWeek}}<div class="delta {{.}}">{{if eq . "up"}}▲{{else if eq . "down"}}▼{{else}}={{end}} {{$.Activity.LastWeek}} last week</div>{{end}}
+      {{if .Spark}}<svg class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><polygon points="{{.SparkArea}}"/><polyline points="{{.Spark}}"/></svg>{{end}}</div>{{end}}
     {{if .Tracks}}<div class="card"><div class="k">Tracks played</div><div class="v">{{num .Tracks}}</div></div>
     <div class="card"><div class="k">Listening time</div><div class="v">{{hours .ListenSeconds}}</div></div>{{end}}
   </section>
   {{end}}
+{{else if eq .ID "activity"}}
+  {{with $.Activity}}{{if .Total}}<section class="panel">
+    <h2>Activity <span class="more muted">movies and episodes, last 12 months</span></h2>
+    <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} plays on {{.ActiveDays}} days in the last year">
+      {{range .Months}}<text x="{{.X}}" y="10">{{.Name}}</text>{{end}}
+      <text x="0" y="37">Mon</text><text x="0" y="61">Wed</text><text x="0" y="85">Fri</text>
+      {{range .Days}}<rect x="{{.X}}" y="{{.Y}}" width="10" height="10" class="{{if .Future}}future{{else if .Level}}h{{.Level}}{{end}}">{{if not .Future}}<title>{{.Date}}: {{if .N}}{{.N}} play{{if ne .N 1}}s{{end}}{{else}}nothing{{end}}</title>{{end}}</rect>{{end}}
+    </svg></div>
+    <script>(function (w) { w.scrollLeft = w.scrollWidth; })(document.currentScript.previousElementSibling);</script>
+    <div class="heatfoot">
+      <span><b>{{num (i64 .Total)}}</b> plays on <b>{{.ActiveDays}}</b> days · busiest day <b>{{.BestDay}}</b>{{if .Streak}} · <b>{{.Streak}}</b>-day streak{{end}}</span>
+      <span class="heatkey" aria-hidden="true">Less <i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
+    </div>
+  </section>{{else}}<section class="panel home-empty"><h2>Activity</h2><div class="empty compact"><b>No plays in the last year</b><p>The heatmap fills in as you watch.</p></div></section>{{end}}
+  {{else}}<section class="panel home-empty"><h2>Activity</h2><div class="empty compact"><b>Couldn't count plays just now</b></div></section>{{end}}
 {{else if eq .ID "years"}}
   <section class="panel">
-    <h2>By year</h2>
+    <h2>By year <span class="legend"><span><i style="background: var(--movie)"></i>Movies</span><span><i style="background: var(--episode)"></i>Episodes</span></span></h2>
     {{$max := $.Stats.MaxYear}}
     {{range $.Stats.Years}}
       <div class="bar">
         <span class="y mono">{{.Year}}</span>
-        <span class="track"><span class="fill" style="width: {{pct .Plays $max}}%"></span></span>
+        <span class="track" title="{{num .Movies}} movies, {{num .Episodes}} episodes">{{if .Movies}}<span class="fill movie" style="width: {{pct .Movies $max}}%"></span>{{end}}{{if .Episodes}}<span class="fill episode" style="width: {{pct .Episodes $max}}%"></span>{{end}}</span>
         <span class="n mono">{{num .Plays}}</span>
       </div>
-    {{else}}<p class="muted">No plays yet.</p>{{end}}
+    {{else}}<div class="empty compact"><b>No plays yet</b><p>Each year's movies and episodes show here.</p></div>{{end}}
   </section>
 {{else if eq .ID "shows"}}
   <section class="panel">
     <h2>Top shows</h2>
-    <ol class="rank">{{range $.Stats.TopShows}}<li><span><a class="title" href="{{findurl "show" .Name}}">{{.Name}}</a></span><span class="mono muted">{{num .Count}}</span></li>{{else}}<li class="muted">—</li>{{end}}</ol>
+    {{if $.Stats.TopShows}}<ol class="rank posters">{{range $.Stats.TopShows}}<li><span class="thumb show" aria-hidden="true">{{initial .Name}}{{with poster "show" .Name}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span><span><a class="title" href="{{findurl "show" .Name}}">{{.Name}}</a></span><span class="mono muted" title="episodes watched">{{num .Count}}</span></li>{{end}}</ol>{{else}}{{template "empty" "list"}}{{end}}
   </section>
 {{else if eq .ID "movies"}}
   <section class="panel">
     <h2>Most-watched movies</h2>
-    <ol class="rank">{{range $.Stats.TopMovies}}<li><span><a class="title" href="{{findurl "movie" .Name}}">{{.Name}}</a></span><span class="mono muted">{{num .Count}}×</span></li>{{else}}<li class="muted">—</li>{{end}}</ol>
+    {{if $.Stats.TopMovies}}<ol class="rank posters">{{range $.Stats.TopMovies}}<li><span class="thumb movie" aria-hidden="true">{{initial .Name}}{{with poster "movie" .Name}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span><span><a class="title" href="{{findurl "movie" .Name}}">{{.Name}}</a></span><span class="mono muted">{{num .Count}}×</span></li>{{end}}</ol>{{else}}{{template "empty" "list"}}{{end}}
   </section>
 {{else if eq .ID "rewatched"}}
   {{if $.Stats.Rewatched}}<section class="panel">
     <h2>Most rewatched</h2>
     <ol class="rank">{{range $.Stats.Rewatched}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}×</span></li>{{end}}</ol>
-  </section>{{else}}<section class="panel home-empty"><h2>Most rewatched</h2><p class="muted small">Nothing here yet.</p></section>{{end}}
+  </section>{{else}}<section class="panel home-empty"><h2>Most rewatched</h2>{{template "empty" "list"}}</section>{{end}}
 {{else if eq .ID "artists"}}
   {{if $.Stats.TopArtists}}<section class="panel">
     <h2>Top artists</h2>
     <ol class="rank">{{range $.Stats.TopArtists}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}</span></li>{{end}}</ol>
-  </section>{{else}}<section class="panel home-empty"><h2>Top artists</h2><p class="muted small">Nothing here yet.</p></section>{{end}}
+  </section>{{else}}<section class="panel home-empty"><h2>Top artists</h2>{{template "empty" "list"}}</section>{{end}}
 {{else if eq .ID "recent"}}
   <section class="panel">
     <h2>Recently watched <a class="more" href="/history{{if $.User}}?user={{$.User}}{{end}}">all history →</a></h2>
@@ -122,12 +136,12 @@
     {{with $.Games}}<div class="card"><div class="k"><a href="/games">Games</a></div><div class="v">{{num .Titles}}</div></div>
     <div class="card"><div class="k">Games finished</div><div class="v">{{num .Finished}}</div></div>
     <div class="card"><div class="k">Time played</div><div class="v">{{hours .Seconds}}</div></div>{{end}}
-  </section>{{else}}<section class="panel home-empty"><h2>Books and games totals</h2><p class="muted small">Nothing here yet.</p></section>{{end}}
+  </section>{{else}}<section class="panel home-empty"><h2>Books and games totals</h2>{{template "empty" "list"}}</section>{{end}}
 {{else if eq .ID "shelfrecent"}}
   {{if $.ShelfRecent}}<section class="panel">
     <h2>Recently read and played</h2>
     {{template "shelfevents" $.ShelfRecent}}
-  </section>{{else}}<section class="panel home-empty"><h2>Recently read and played</h2><p class="muted small">Nothing here yet.</p></section>{{end}}
+  </section>{{else}}<section class="panel home-empty"><h2>Recently read and played</h2>{{template "empty" "list"}}</section>{{end}}
 {{end}}
 </div>
 {{end}}

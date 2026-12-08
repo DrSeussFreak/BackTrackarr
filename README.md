@@ -143,6 +143,10 @@ Plex or on `MY_STREAMING_SERVICES`.
 | **Floppy** | `POST /api/v1/scrobble` with an API token | ✓ | ✓ push (one per item) | – |
 | **Floppy/Yamtrack, CrossWatch, Trakt's own Plex scrobbler, Scrob…** | Plex webhook relay (`RELAY_URLS`) | ✓ (raw Plex events) | – | ✓ (as `media.rate`) |
 | **Anything else** | Generic JSON webhook (`WEBHOOK_URLS`) | ✓ | ✓ | ✓ |
+| **MDBList** | API key (`apikey`) | – | ✓ push, per-play removal | ✓ (1–10, half steps) |
+| **ListenBrainz** | User token, music only | ✓ playing now | ✓ import, removal | – |
+| **AniList** | GraphQL, access token from the pin page | – | ✓ progress, removal | movies |
+| **MyAnimeList** | API v2, OAuth with PKCE | – | ✓ progress, removal | movies |
 
 **Plekt and WeTrakr:** I couldn't find a public API for either one. When
 they publish one, adding a sink is about 80 lines in
@@ -151,6 +155,56 @@ in `RELAY_URLS`.
 
 **CrossWatch** is a sync engine itself. Point a relay at its Plex webhook,
 or let CrossWatch pull from Trakt/Simkl after BackTrackarr has pushed to them.
+
+## More connections: MDBList, Kodi, ListenBrainz, AniList, MyAnimeList
+
+Each one is off until its switch is on in **Settings**, and each has a
+**Test** button on Connections. Every request is paced (see
+`internal/throttle`), and keys are never shown in errors or logs.
+
+- **MDBList** (*Settings, MDBList*). Paste your API key from mdblist.com,
+  Preferences, API. Finished plays go to MDBList's watch history with their
+  real time, ratings go to its ratings (1–10 in half steps), and a play
+  removed here is removed there too: only that play, found by its time
+  (MDBList keeps one play per title per 12 hours). Removal needs a TMDB
+  id. Your MDBList watchlist and your own lists are read once a day, or from
+  *Import* with the other history sources, and kept as watchlist and list
+  records. Free accounts get 1,000 requests a day, shared with every app
+  using the key.
+- **Kodi** (*Settings, Kodi*). In Kodi, turn on *Settings, Services,
+  Control, Allow remote control via HTTP* and set a username and password.
+  Enter the address with the web server port, e.g.
+  `http://localhost:8080`. BackTrackarr reads watched movies and episodes
+  through JSON-RPC (`VideoLibrary.GetMovies`, `GetEpisodes`, `GetTVShows`),
+  with their TMDB, IMDb and TVDB ids. Kodi keeps a play count and the last
+  time played, not each play, so one play per title is imported at its
+  last-played time. Nothing in Kodi is changed.
+- **ListenBrainz** (*Settings, ListenBrainz*). Paste your user token from
+  listenbrainz.org, Settings. Only music is sent: a starting track as
+  *playing now*, a finished one as a listen, and older ones as imports of
+  up to 1,000. A removed play is found by its time and track name and
+  deleted; ListenBrainz applies deletions within the hour.
+- **AniList and MyAnimeList** (*Settings, Anime*). Both keep progress per
+  show and season, not dated plays. Titles are matched by name through
+  AniList's search (which also gives the MyAnimeList id), and only an exact
+  match of one of AniList's titles counts, so shows that aren't anime are
+  skipped. Season 2 and later are matched as "Show Season 2" and similar.
+  Progress only moves forward, and watching the last episode marks the
+  entry completed. A removal is sent only when nothing of that title is
+  left here, and it takes progress back by one only if the removed episode
+  is the last one counted (a movie's entry is deleted). Movie ratings are
+  copied too.
+  - *AniList:* create a client at anilist.co/settings/developer with the
+    redirect URL `https://anilist.co/api/v2/oauth/pin`, open
+    `https://anilist.co/api/v2/oauth/authorize?client_id=YOUR_ID&response_type=token`,
+    and paste the token shown into Settings. It lasts a year.
+  - *MyAnimeList:* create an app at myanimelist.net/apiconfig with the
+    redirect URL set to your public address followed by
+    `/sync/myanimelist/callback` (e.g.
+    `https://backtrackarr.example.com/sync/myanimelist/callback`). Paste
+    the client ID (and secret, if it has one) into Settings, then click
+    **Connect** next to MyAnimeList on Sync and approve. The token renews
+    on its own.
 
 ## How scrobbling works
 
@@ -303,7 +357,8 @@ on one person's history at a time.
 Track plays from webhooks, the session poller and the history import are
 stored. A track counts as played at 50%, the same rule Last.fm uses. The
 dashboard shows listening time and top artists. Trakt, Simkl and Floppy
-don't take music, so tracks go only to relays and generic webhooks.
+don't take music, so tracks go only to ListenBrainz, relays and generic
+webhooks.
 
 ## Comics (CLZ)
 

@@ -43,6 +43,10 @@ type Engine struct {
 	next   upNextCache
 	notes  notifier
 	health healthState
+
+	accounts accountsCache // the Plex server's account names (plex_accounts.go)
+	access   atomic.Bool   // a PlexAccess refresh is running
+	tmdbMiss tmdbMisses    // TMDB requests that failed recently (budget.go)
 }
 
 func New(ctx context.Context, cfg *config.Config, st *store.Store, px *plex.Client, all []sinks.Sink, log *slog.Logger) *Engine {
@@ -740,6 +744,9 @@ func (e *Engine) FinishPercent(kind string) float64 { return e.cfg.FinishPercent
 // accepts reports whether a sink takes this kind of media. Trakt, Simkl and
 // Floppy are video-only; relays and generic webhooks take everything.
 func accepts(s sinks.Sink, kind string) bool {
+	if k, ok := s.(sinks.KindFilter); ok { // e.g. ListenBrainz: music only
+		return k.Takes(kind)
+	}
 	if kind != model.Track {
 		return true
 	}

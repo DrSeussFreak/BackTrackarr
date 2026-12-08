@@ -31,36 +31,36 @@ func (s *Store) RatedTitles(ctx context.Context, user string, desc bool, limit i
 	if desc {
 		order = "DESC"
 	}
-	return s.rated(ctx, `SELECT m.kind, `+titleExpr+`, COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0), AVG(r.rating), 0
+	return s.rated(ctx, forUser(`SELECT m.kind, `+titleExpr+`, COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0), AVG(r.rating), 0
 		FROM ratings r JOIN media m ON m.id=r.media_id
 		WHERE (?1='' OR r.user=?1) AND m.kind!='track'
-		GROUP BY m.kind='movie', `+titleExpr+` ORDER BY AVG(r.rating) `+order+`, COUNT(*) DESC LIMIT ?2`, user, limit)
+		GROUP BY m.kind='movie', `+titleExpr+` ORDER BY AVG(r.rating) `+order+`, COUNT(*) DESC LIMIT ?2`, user), user, limit)
 }
 
 // MostPlayed returns the titles a user went back to most (rewatches and long
 // series runs), excluding private plays unless includePrivate.
 func (s *Store) MostPlayed(ctx context.Context, user string, includePrivate bool, limit int) ([]Rated, error) {
-	return s.rated(ctx, `SELECT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
+	return s.rated(ctx, forUser(`SELECT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
 		COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0), 0, COUNT(*) c
 		FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE (?1='' OR p.user=?1) AND (?2 OR p.private=0) AND m.kind!='track'
-		GROUP BY 1, 2 ORDER BY c DESC LIMIT ?3`, user, includePrivate, limit)
+		GROUP BY 1, 2 ORDER BY c DESC LIMIT ?3`, user), user, includePrivate, limit)
 }
 
 // RecentTitles returns what a user watched most recently.
 func (s *Store) RecentTitles(ctx context.Context, user string, includePrivate bool, limit int) ([]Rated, error) {
-	return s.rated(ctx, `SELECT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
+	return s.rated(ctx, forUser(`SELECT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
 		COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0), 0, COUNT(*)
 		FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE (?1='' OR p.user=?1) AND (?2 OR p.private=0) AND m.kind!='track' AND p.watched_at > ?3
-		GROUP BY 1, 2 ORDER BY MAX(p.watched_at) DESC LIMIT ?4`, user, includePrivate, time.Now().AddDate(0, -6, 0).Unix(), limit)
+		GROUP BY 1, 2 ORDER BY MAX(p.watched_at) DESC LIMIT ?4`, user), user, includePrivate, time.Now().AddDate(0, -6, 0).Unix(), limit)
 }
 
 // TopArtists returns a user's most played artists.
 func (s *Store) TopArtistsFor(ctx context.Context, user string, limit int) ([]Rated, error) {
-	return s.rated(ctx, `SELECT 'artist', m.show_title, 0, 0, COUNT(*) c FROM plays p JOIN media m ON m.id=p.media_id
+	return s.rated(ctx, forUser(`SELECT 'artist', m.show_title, 0, 0, COUNT(*) c FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE (?1='' OR p.user=?1) AND m.kind='track' AND m.show_title IS NOT NULL
-		GROUP BY m.show_title ORDER BY c DESC LIMIT ?2`, user, limit)
+		GROUP BY m.show_title ORDER BY c DESC LIMIT ?2`, user), user, limit)
 }
 
 func (s *Store) rated(ctx context.Context, q string, args ...any) ([]Rated, error) {
@@ -89,9 +89,9 @@ func (s *Store) rated(ctx context.Context, q string, args ...any) ([]Rated, erro
 // On a long history this reads every play the person has, which takes a
 // while. Pages use SeenSetNow, which doesn't wait for it.
 func (s *Store) SeenSet(ctx context.Context, user string) (map[string]bool, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
+	rows, err := s.DB.QueryContext(ctx, forUser(`SELECT DISTINCT CASE WHEN m.kind='episode' THEN 'show' ELSE m.kind END, `+titleExpr+`,
 		COALESCE(CASE WHEN m.kind='movie' THEN m.year END,0)
-		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1) AND m.kind!='track'`, user)
+		FROM plays p JOIN media m ON m.id=p.media_id WHERE (?1='' OR p.user=?1) AND m.kind!='track'`, user), user)
 	if err != nil {
 		return nil, err
 	}

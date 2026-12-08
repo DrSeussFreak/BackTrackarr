@@ -172,6 +172,8 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
+	fm["poster"] = s.posterURL
+	fm["rowposter"] = s.rowPoster
 	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
@@ -205,6 +207,7 @@ func (s *Server) Handler() http.Handler {
 	admin.HandleFunc("GET /sync", s.syncPage)
 	admin.HandleFunc("POST /sync/{name}/connect", s.connect)
 	admin.HandleFunc("POST /sync/{name}/disconnect", s.disconnect)
+	admin.HandleFunc("GET /sync/{name}/callback", s.syncCallback)
 	admin.HandleFunc("POST /sync/{name}/push", s.push)
 	admin.HandleFunc("POST /sync/{name}/retry", s.retry)
 	admin.HandleFunc("POST /import/plex", s.importPlex)
@@ -323,6 +326,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	data := M{"Title": "Dashboard", "Nav": "dash", "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": s.homeLayout(r.Context()),
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
+	data["Activity"] = s.activity(r.Context(), user)
 	// Books and games cover one account each, so they aren't split by Plex user.
 	if user == "" {
 		b, booksUpdating := s.st.ShelfStatsNow(r.Context(), "")
@@ -411,14 +415,29 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	users, _ := s.eng.VisibleUsers(ctx)
 	data := M{"Title": "History", "Nav": "history", "Rows": rows, "Q": hq, "Users": users,
 		"Next": nextCursor(rows, hq.Limit), "Page": int64(page), "Pages": int64(pages), "Total": int64(total), "First": link("")}
+	// Previous and Last are worked out only when followed (?page=N): finding
+	// where a deep page starts costs a walk through the plays before it, and
+	// doing that on every load made History slow on a long history.
+	pageLink := func(n int) string {
+		if n <= 1 {
+			return link("")
+		}
+		v := url.Values{"page": {strconv.Itoa(n)}}
+		for k, val := range map[string]string{"q": hq.Search, "kind": hq.Kind, "user": hq.User} {
+			if val != "" {
+				v.Set(k, val)
+			}
+		}
+		return "?" + v.Encode()
+	}
 	if page > 1 {
-		data["PrevURL"] = link(cursor(page - 1))
+		data["PrevURL"] = pageLink(page - 1)
 	}
 	if n := nextCursor(rows, hq.Limit); n != "" {
 		data["NextURL"] = link(n)
 	}
 	if page < pages {
-		data["LastURL"] = link(cursor(pages))
+		data["LastURL"] = pageLink(pages)
 	}
 	s.render(w, "history", data)
 }

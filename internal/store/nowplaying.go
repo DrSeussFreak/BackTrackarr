@@ -76,7 +76,7 @@ func (s *Store) HideSession(ctx context.Context, key string) (bool, error) {
 // EndOtherPlexSessions clears anything else showing for this user on this
 // player: a player can only play one thing at a time.
 func (s *Store) EndOtherPlexSessions(ctx context.Context, user, player, keep string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE sessions SET state=? WHERE user=? AND player=? AND key<>? AND source LIKE 'plex%' AND state IN (?,?,?,?)`,
+	_, err := s.q(ctx).ExecContext(ctx, `UPDATE sessions SET state=? WHERE user=? AND player=? AND key<>? AND source LIKE 'plex%' AND state IN (?,?,?,?)`,
 		model.ActStop, user, player, keep, model.ActStart, model.ActPause, model.ActWatched, model.ActHidden)
 	return err
 }

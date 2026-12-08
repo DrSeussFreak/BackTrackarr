@@ -44,6 +44,7 @@ func TestSeenSetNowDoesNotMakePagesWait(t *testing.T) {
 	st.famMu.Lock()
 	c := st.seenSets["sam"]
 	c.took = time.Minute
+	c.at = time.Time{} // built long ago, so a rebuild may start
 	st.seenSets["sam"] = c
 	st.famMu.Unlock()
 	play("Thief")

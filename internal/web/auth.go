@@ -223,10 +223,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			if time.Since(time.Unix(sess.SeenAt, 0)) > 5*time.Minute {
 				// Slide both expiries: the device drops the cookie at its own
 				// Max-Age even when the server-side session is still valid.
-				if err := s.st.TouchAuthSession(ctx, h, s.cfg.SessionTTL); err == nil {
-					if c, err := r.Cookie(sessionCookie); err == nil {
-						s.setCookie(w, r, sessionCookie, c.Value, s.cfg.SessionTTL)
-					}
+				// The page doesn't wait for the database to note it.
+				s.touchSessionLater(h)
+				if c, err := r.Cookie(sessionCookie); err == nil {
+					s.setCookie(w, r, sessionCookie, c.Value, s.cfg.SessionTTL)
 				}
 			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authKey{}, authInfo{User: sess.User, SessionID: h})))
@@ -238,6 +238,30 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		http.Error(w, "sign in required", http.StatusUnauthorized)
 	})
+}
+
+// touchWait is how long noting a session's use may wait for the database.
+// An import holds the write lock for many seconds at a time; the note is
+// skipped then, and made on a later page.
+const touchWait = 2 * time.Second
+
+var touching sync.Map // session hashes being noted now
+
+// touchSessionLater notes that a session is still in use without holding up
+// the page: with busy_timeout at 30s, waiting for it here made every page
+// stall while an import was writing.
+func (s *Server) touchSessionLater(h string) {
+	if _, busy := touching.LoadOrStore(h, true); busy {
+		return
+	}
+	go func() {
+		defer touching.Delete(h)
+		ctx, cancel := context.WithTimeout(context.Background(), touchWait)
+		defer cancel()
+		if err := s.st.TouchAuthSession(ctx, h, s.cfg.SessionTTL); err != nil {
+			s.log.Debug("session use not noted; it will be on a later page", "err", err)
+		}
+	}()
 }
 
 // ---------- login pages ----------

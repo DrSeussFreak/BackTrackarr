@@ -153,18 +153,29 @@ type tmdbInfo struct {
 
 var tmdbPosterName = regexp.MustCompile(`^[A-Za-z0-9]+\.(jpg|png)$`)
 
+func titleInfoKey(typ string, id int) string {
+	return fmt.Sprintf("info2|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
+}
+
+// cachedTitleInfo is tmdbTitleInfo's saved answer, if there is one, without
+// asking TMDB.
+func (e *Engine) cachedTitleInfo(ctx context.Context, typ string, id int) (TitleInfo, bool) {
+	var info TitleInfo
+	if v, _ := e.st.GetKV(ctx, titleInfoKey(typ, id)); v != "" && json.Unmarshal([]byte(v), &info) == nil {
+		return info, true
+	}
+	return info, false
+}
+
 // tmdbTitleInfo reads a movie's or show's details from TMDB. Kept for a month.
 func (e *Engine) tmdbTitleInfo(ctx context.Context, typ string, id int) TitleInfo {
 	if e.cfg.TMDBKey == "" || id == 0 {
 		return TitleInfo{}
 	}
-	key := fmt.Sprintf("info2|%s|%d|%s", typ, id, time.Now().Format("2006-01"))
-	if v, _ := e.st.GetKV(ctx, key); v != "" {
-		var info TitleInfo
-		if json.Unmarshal([]byte(v), &info) == nil {
-			return info
-		}
+	if info, ok := e.cachedTitleInfo(ctx, typ, id); ok {
+		return info
 	}
+	key := titleInfoKey(typ, id)
 	var d tmdbInfo
 	if err := e.tmdb(ctx, fmt.Sprintf("/%s/%d", typ, id), url.Values{"append_to_response": {"credits,external_ids,videos"}}, &d); err != nil {
 		return TitleInfo{}
@@ -227,6 +238,37 @@ func (t TitleInfo) fill(other TitleInfo) TitleInfo {
 	return t
 }
 
+// pageTMDB finds a title on TMDB and reads its details, within the
+// page's time budget. typ is TMDB's "movie" or "tv"; kind is lookup's
+// "movie" or "show". Over budget, ids come back as given and t is empty; the
+// answer is cached for the next load.
+func (e *Engine) pageTMDB(ctx context.Context, typ, kind, title string, year int, ids model.IDs) (model.IDs, TitleInfo) {
+	if e.cfg.TMDBKey == "" {
+		return ids, TitleInfo{}
+	}
+	type answer struct {
+		ids model.IDs
+		t   TitleInfo
+		ok  bool
+	}
+	a := budgeted(ctx, pageBudget, func(ctx context.Context) answer {
+		got := ids
+		if got.TMDB == 0 {
+			got.TMDB = e.tmdbFind(ctx, typ, got)
+		}
+		if got.TMDB == 0 {
+			if h, err := e.lookup(ctx, kind, title, year); err == nil && h != nil {
+				got.Merge(h.IDs)
+			}
+		}
+		return answer{got, e.tmdbTitleInfo(ctx, typ, got.TMDB), true}
+	})
+	if !a.ok {
+		return ids, TitleInfo{}
+	}
+	return a.ids, a.t
+}
+
 // MovieInfo describes a movie.
 func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
 	var info TitleInfo
@@ -238,15 +280,8 @@ func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
 		ids.Merge(plexIDs(plexHit.Raw))
 	}
 	recs := e.arrFind(ctx, "movie", m.Title, m.Year, &ids)
-	if ids.TMDB == 0 {
-		ids.TMDB = e.tmdbFind(ctx, "movie", ids)
-	}
-	if ids.TMDB == 0 && e.cfg.TMDBKey != "" {
-		if h, err := e.lookup(ctx, "movie", m.Title, m.Year); err == nil && h != nil {
-			ids.Merge(h.IDs)
-		}
-	}
-	t := e.tmdbTitleInfo(ctx, "movie", ids.TMDB)
+	var t TitleInfo
+	ids, t = e.pageTMDB(ctx, "movie", "movie", m.Title, m.Year, ids)
 	info = info.fill(t)
 	info.IDs = ids // what Plex and Sonarr/Radarr say wins over TMDB
 	info = info.addExtras(t)
@@ -266,15 +301,8 @@ func (e *Engine) ShowInfo(ctx context.Context, show string, tmdbID int) TitleInf
 		ids.Merge(plexIDs(plexHit.Raw))
 	}
 	recs := e.arrFind(ctx, "series", show, 0, &ids)
-	if ids.TMDB == 0 {
-		ids.TMDB = e.tmdbFind(ctx, "tv", ids)
-	}
-	if ids.TMDB == 0 && e.cfg.TMDBKey != "" {
-		if h, err := e.lookup(ctx, "show", show, 0); err == nil && h != nil {
-			ids.Merge(h.IDs)
-		}
-	}
-	t := e.tmdbTitleInfo(ctx, "tv", ids.TMDB)
+	var t TitleInfo
+	ids, t = e.pageTMDB(ctx, "tv", "show", show, 0, ids)
 	info = info.fill(t)
 	info.IDs = ids // what Plex and Sonarr/Radarr say wins over TMDB
 	info = info.addExtras(t)
