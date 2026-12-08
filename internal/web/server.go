@@ -174,7 +174,10 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["asset"] = assetURL
 	fm["poster"] = s.posterURL
 	fm["rowposter"] = s.rowPoster
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications"} {
+	fm["onwatchlist"] = func(kind, title string, year int) bool {
+		return s.watchingFor(context.Background(), kind, title, year) != 0
+	}
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -231,6 +234,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesTitles(admin)
 	s.routesAppAPI(admin)
 	s.routesRatings(admin)
+	s.routesWatching(root, admin)
 	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)
 		admin.ServeHTTP(w, r)
@@ -327,6 +331,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": s.homeLayout(r.Context()),
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
 	data["Activity"] = s.activity(r.Context(), user)
+	data["Checkins"], _ = s.st.OpenCheckins(r.Context(), "")
 	// Books and games cover one account each, so they aren't split by Plex user.
 	if user == "" {
 		b, booksUpdating := s.st.ShelfStatsNow(r.Context(), "")

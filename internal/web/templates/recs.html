@@ -145,6 +145,8 @@
             <button class="ghost">Add</button>{{end}}
           </form>
           {{end}}
+          {{if onwatchlist .Kind .Title .Year}}<a class="btn ghost on" href="/watchlist" title="It's on your watchlist">★ On watchlist</a>
+          {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="year" value="{{.Year}}">{{with .IMDB}}<input type="hidden" name="imdb" value="{{.}}">{{end}}{{with .TMDB}}<input type="hidden" name="tmdb" value="{{.}}">{{end}}{{with .TVDB}}<input type="hidden" name="tvdb" value="{{.}}">{{end}}<input type="hidden" name="back" value="/recs#list"><button class="ghost" title="Keep it on your watchlist for later">☆ Want to watch</button></form>{{end}}
           <form method="post" action="/recs/{{.ID}}/watched" class="inline"><button class="ghost" title="{{if eq .Kind "movie"}}Add it to your history on its release date, and never recommend it again{{else}}Add its episodes to your history on their air dates, and never recommend it again{{end}}">Already watched</button></form>
           <form method="post" action="/recs/{{.ID}}/ignore" class="inline"><button class="ghost" title="Never recommend this again">Ignore</button></form>
         </div>

@@ -1,0 +1,59 @@
+{{define "content"}}
+{{if .NewFeed}}
+<div class="head"><h1>Your calendar link</h1></div>
+<section class="panel">
+  <p>Copy this link into your calendar app (Google Calendar: <i>Other calendars → From URL</i>; Apple Calendar: <i>File → New Calendar Subscription</i>; Outlook: <i>Add calendar → Subscribe from web</i>).</p>
+  <p><code class="copy big-link" id="feed">{{.NewFeed}}</code> <button type="button" class="ghost" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('feed').textContent).then(() => { this.textContent = 'Copied ✓'; })">Copy</button></p>
+  <p class="small muted">Keep it private: anyone with the link can see what's coming up. It's shown only now. Lost it? Make a new one, and the old one stops working.</p>
+  <p><a class="btn" href="/calendar">Done</a></p>
+</section>
+{{else}}
+<div class="head">
+  <h1>{{.Label}}</h1>
+  <div class="row calnav">
+    <a class="btn ghost" href="{{.Prev}}" aria-label="Earlier" data-key="k">←</a>
+    <a class="btn ghost" href="{{.Today}}">Today</a>
+    <a class="btn ghost" href="{{.Next}}" aria-label="Later" data-key="j">→</a>
+    <nav class="pills seg" aria-label="View">
+      <a href="{{.Month}}" {{if eq .View "month"}}class="on" aria-current="page"{{end}}>Month</a>
+      <a href="{{.Week}}" {{if eq .View "week"}}class="on" aria-current="page"{{end}}>Week</a>
+    </nav>
+    <a class="btn ghost{{if .MineOnly}} on{{end}}" href="{{.ToggleMine}}" aria-pressed="{{if .MineOnly}}true{{else}}false{{end}}" title="Only shows you watch and titles on your watchlist">{{if .MineOnly}}★ Only mine{{else}}☆ Only mine{{end}}</a>
+    <details class="pop end">
+      <summary class="ghost">📅 Add to my calendar</summary>
+      <div class="pop-body">
+        <p>Get a private link your phone or computer calendar can subscribe to. It lists the next 90 days and updates by itself.</p>
+        <form method="post" action="/calendar/link"><button>{{if .HasFeed}}Make a new link{{else}}Get my calendar link{{end}}</button></form>
+        {{if .HasFeed}}<p class="small">A link is on. Making a new one turns the old one off.</p>
+        <form method="post" action="/calendar/link/off" onsubmit="return confirm('Turn the calendar link off? Calendars using it stop updating.')"><button class="ghost">Turn the link off</button></form>{{end}}
+      </div>
+    </details>
+  </div>
+</div>
+
+{{with .Problem}}<p class="flash alert">{{.}}</p>{{end}}
+
+{{if .NoArr}}
+<section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">📅</span><b>Connect Sonarr or Radarr to fill the calendar</b><p>Upcoming episodes come from Sonarr and movie releases from Radarr.</p><div class="row"><a class="btn" href="/setup">Open Setup</a></div></div></section>
+{{else}}
+<div class="cal {{.View}}" role="table" aria-label="{{.Label}}">
+  <div class="cal-head" role="row">{{range .WeekDays}}<span role="columnheader">{{.}}</span>{{end}}</div>
+  <div class="cal-grid">
+    {{range .Days}}
+    <div class="cal-day{{if not .InMonth}} out{{end}}{{if .Today}} today{{end}}{{if not .Items}} none{{end}}" role="cell">
+      <div class="cal-date"><span class="dow">{{.Date.Format "Mon"}}</span> {{.Date.Format "2"}}<span class="mon"> {{.Date.Format "Jan"}}</span>{{if .Today}} <span class="pill-today">today</span>{{end}}</div>
+      {{range .Items}}
+      <a class="cal-item k-{{.Kind}}{{if .Mine}} mine{{end}}{{if .Here}} here{{end}}" href="{{.URL}}" title="{{.Title}} {{.Detail}}{{if eq .Kind "movie"}} · {{.What}}{{end}} · from {{.From}}">
+        {{if .Mine}}<span aria-label="you follow this">★</span> {{end}}<b>{{.Title}}</b>
+        <span class="sub">{{if eq .Kind "episode"}}{{printf "S%02dE%02d" .Season .Episode}}{{if not .DateOnly}} · {{clock .At}}{{end}}{{else}}{{.What}}{{end}}{{if .Here}} · ✓ ready{{end}}</span>
+      </a>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+</div>
+{{if not .Shown}}<section class="panel"><div class="empty compact"><b>Nothing {{if .MineOnly}}you follow {{end}}comes out in this {{if eq .View "week"}}week{{else}}month{{end}}</b>{{if .MineOnly}}<p><a href="{{.ToggleMine}}">Show everything</a></p>{{end}}</div></section>{{end}}
+<p class="small muted cal-key"><span class="cal-item k-episode">Episode</span> <span class="cal-item k-movie">Movie release</span> <span class="cal-item mine">★ you follow it</span> From Sonarr and Radarr.</p>
+{{end}}
+{{end}}
+{{end}}

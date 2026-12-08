@@ -1,0 +1,26 @@
+{{define "content"}}
+<div class="head"><h1>{{if .Q}}Results for “{{.Q}}”{{else}}Search{{end}}</h1></div>
+<form method="get" action="/search" class="row searchpage" role="search">
+  <input type="search" name="q" value="{{.Q}}" placeholder="A movie, show, episode, book or game" aria-label="Search" autofocus>
+  <button>Search</button>
+</form>
+{{if .Q}}
+  {{if .Count}}
+    {{range .Groups}}{{if .Items}}
+    <section class="panel">
+      <h2>{{.Name}} <span class="more muted">{{len .Items}}</span></h2>
+      <ul class="results">
+        {{range .Items}}<li><a href="{{.URL}}"><span class="tag {{if eq .Kind "show"}}show{{else if eq .Kind "movie"}}movie{{else if eq .Kind "episode"}}episode{{end}}">{{.Kind}}</span><b>{{.Title}}</b>{{if .Year}} <span class="muted">({{.Year}})</span>{{end}}</a>
+          <span class="muted small">{{if eq .Kind "episode"}}{{.Label}}{{else if .Sub}}{{.Sub}}{{end}}{{if .Plays}}{{if or (eq .Kind "episode") .Sub}} · {{end}}watched {{.Plays}}×{{end}}</span></li>{{end}}
+      </ul>
+    </section>
+    {{end}}{{end}}
+  {{else}}
+  <section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🔍</span><b>Nothing called “{{.Q}}” here yet</b><p>Search looks at everything you've watched, read or played. To keep something for later, add it to your watchlist.</p>
+    <div class="row"><form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="title" value="{{.Q}}"><input type="hidden" name="kind" value="movie"><input type="hidden" name="back" value="/watchlist"><button class="ghost">☆ Add “{{.Q}}” as a movie</button></form>
+    <form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="title" value="{{.Q}}"><input type="hidden" name="kind" value="show"><input type="hidden" name="back" value="/watchlist"><button class="ghost">☆ Add it as a show</button></form></div></div></section>
+  {{end}}
+{{else}}
+<section class="panel"><div class="empty compact"><b>Type a few letters</b><p>Press <kbd>/</kbd> on any page to jump to the search box.</p></div></section>
+{{end}}
+{{end}}

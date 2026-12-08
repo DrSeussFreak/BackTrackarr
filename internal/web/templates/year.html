@@ -1,0 +1,83 @@
+{{define "content"}}
+{{$y := .Y}}{{$u := .User}}
+<div class="head">
+  <h1>{{$y.Year}} in review{{with $u}} <span class="muted small">for {{person .}}</span>{{end}}</h1>
+  <form method="get" class="inline">
+    {{if gt (len .Users) 1}}<select name="user" onchange="this.form.submit()" aria-label="Whose year">
+      <option value="">Everyone</option>
+      {{range .Users}}<option value="{{.Name}}" {{if eq .Name $u}}selected{{end}}>{{person .Name}}</option>{{end}}
+    </select>{{end}}
+  </form>
+</div>
+<nav class="pills" aria-label="Year">
+  {{range $y.Years}}<a href="/year/{{.}}{{with $u}}?user={{.}}{{end}}" {{if eq . $y.Year}}class="on" aria-current="page"{{end}}>{{.}}</a>{{end}}
+</nav>
+
+{{if not $y.Plays}}
+<section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🗓️</span><b>No movies or episodes in {{$y.Year}}</b><p>Pick another year above, or bring in past history.</p><div class="row"><a class="btn ghost" href="/import">Import history</a></div></div></section>
+{{else}}
+<section class="cards">
+  <div class="card"><div class="k">Time watched</div><div class="v">{{hours $y.Seconds}}</div>{{if $y.Untimed}}<div class="small muted">plus {{num (i64 $y.Untimed)}} plays with no running time</div>{{end}}</div>
+  <div class="card"><div class="k">Plays</div><div class="v">{{num (i64 $y.Plays)}}</div></div>
+  <div class="card"><div class="k">Movies</div><div class="v">{{num (i64 $y.Movies)}}</div></div>
+  <div class="card"><div class="k">Episodes</div><div class="v">{{num (i64 $y.Episodes)}}</div><div class="small muted">from {{$y.Shows}} show{{if ne $y.Shows 1}}s{{end}}</div></div>
+  <div class="card"><div class="k">Days with a play</div><div class="v">{{$y.Days}}</div>{{if $y.Streak}}<div class="small muted">longest run {{$y.Streak}} day{{if ne $y.Streak 1}}s{{end}}</div>{{end}}</div>
+  <div class="card"><div class="k">Favourite day</div><div class="v">{{$y.Weekday}}</div></div>
+</section>
+
+<section class="panel">
+  <h2>Month by month <span class="legend"><span><i style="background: var(--movie)"></i>Movies</span><span><i style="background: var(--episode)"></i>Episodes</span></span></h2>
+  {{range $y.Months}}
+  <div class="bar">
+    <span class="y mono">{{.Name}}</span>
+    <span class="track" title="{{.Movies}} movies, {{.Episodes}} episodes">{{if .Movies}}<span class="fill movie" style="width: {{pct (i64 .Movies) (i64 $y.MaxMonth)}}%"></span>{{end}}{{if .Episodes}}<span class="fill episode" style="width: {{pct (i64 .Episodes) (i64 $y.MaxMonth)}}%"></span>{{end}}</span>
+    <span class="n mono">{{.Plays}}</span>
+  </div>
+  {{end}}
+</section>
+
+{{with $y.Heat}}<section class="panel">
+  <h2>Every day of {{$y.Year}}</h2>
+  <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} plays on {{.ActiveDays}} days">
+    {{range .Months}}<text x="{{.X}}" y="10">{{.Name}}</text>{{end}}
+    <text x="0" y="37">Mon</text><text x="0" y="61">Wed</text><text x="0" y="85">Fri</text>
+    {{range .Days}}<rect x="{{.X}}" y="{{.Y}}" width="10" height="10" class="{{if .Future}}future{{else if .Level}}h{{.Level}}{{end}}">{{if not .Future}}<title>{{.Date}}: {{if .N}}{{.N}} play{{if ne .N 1}}s{{end}}{{else}}nothing{{end}}</title>{{end}}</rect>{{end}}
+  </svg></div>
+  <div class="heatfoot">
+    <span>{{if $y.BusyN}}Busiest day <b>{{datestr $y.BusyDay}}</b> with <b>{{$y.BusyN}}</b> plays{{end}}{{if $y.BingeN}} · biggest binge <b>{{$y.BingeN}}</b> episodes of <a href="{{showurl $y.BingeShow -1}}">{{$y.BingeShow}}</a> on {{datestr $y.BingeDay}}{{end}}</span>
+    <span class="heatkey" aria-hidden="true">Less <i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
+  </div>
+</section>{{end}}
+
+<div class="grid2">
+  <section class="panel">
+    <h2>Top movies</h2>
+    {{if $y.TopMovies}}<ol class="poster-grid small">{{range $y.TopMovies}}<li class="poster-card"><a href="/title/{{.MediaID}}" title="{{.Title}}">
+      <span class="thumb movie" aria-hidden="true">{{initial .Title}}{{with poster "movie" (printf "%s%s" .Title (yearsuffix .Year))}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}{{if gt .Count 1}}<span class="badge">{{.Count}}×</span>{{end}}</span>
+      <span class="pc-title">{{.Title}}</span></a><span class="pc-sub">{{if .Year}}{{.Year}}{{end}}</span></li>{{end}}</ol>
+    {{else}}<div class="empty compact"><b>No movies this year</b></div>{{end}}
+  </section>
+  <section class="panel">
+    <h2>Top shows</h2>
+    {{if $y.TopShows}}<ol class="poster-grid small">{{range $y.TopShows}}<li class="poster-card"><a href="{{showurl .Title -1}}" title="{{.Title}}">
+      <span class="thumb show" aria-hidden="true">{{initial .Title}}{{with poster "show" .Title}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}<span class="badge">{{.Count}} ep</span></span>
+      <span class="pc-title">{{.Title}}</span></a></li>{{end}}</ol>
+    {{else}}<div class="empty compact"><b>No episodes this year</b></div>{{end}}
+  </section>
+</div>
+
+<div class="grid2">
+  <section class="panel">
+    <h2>Firsts and lasts</h2>
+    <p><span class="muted small">First of the year</span><br><b>{{playname $y.First}}</b> <span class="muted small">{{ts $y.First.At}}</span></p>
+    <p><span class="muted small">Latest</span><br><b>{{playname $y.Last}}</b> <span class="muted small">{{ts $y.Last.At}}</span></p>
+  </section>
+  <section class="panel">
+    <h2>Movies by decade</h2>
+    {{if $y.Decades}}
+    {{range $y.Decades}}<div class="bar"><span class="y mono">{{.Name}}</span><span class="track"><span class="fill movie" style="width: {{pct .Count $y.DecadeMax}}%"></span></span><span class="n mono">{{.Count}}</span></div>{{end}}
+    {{else}}<div class="empty compact"><b>No movies this year</b></div>{{end}}
+  </section>
+</div>
+{{end}}
+{{end}}

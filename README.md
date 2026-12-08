@@ -423,6 +423,51 @@ Adult content is supported, and kept private:
   **include adult**.
 - Whisparr instances are always treated as adult.
 
+## Watching: ratings, watchlist, calendar, year in review
+
+The top bar has **Watchlist**, **Calendar** and a **search box** on every page.
+None of these write anything to Plex.
+
+- **Rate a title.** Each movie and episode page has ten stars. Tap one to
+  rate it 1 to 10 (tap *clear* to remove it). The rating is kept in
+  BackTrackarr and sent to every connected service that takes ratings: Trakt
+  (movies and episodes), Simkl (movies), MDBList (movies and episodes),
+  AniList and MyAnimeList (anime movies). It is never sent to Plex. Titles
+  from a private library keep their rating here only. Clearing a rating only
+  clears it here.
+- **Watchlist and lists** (`/watchlist`). Press **☆ Want to watch** on a
+  movie, show, episode (adds its show) or recommendation, or type a title at
+  the top of the page. **+ List** puts a title on a named list, like
+  "Halloween". Watchlist and list records from a Trakt, Simkl or MDBList
+  import appear here by themselves; one you remove stays removed. Titles you
+  have watched get a ✓, and the filters show what's left.
+- **Calendar** (`/calendar`). Upcoming episodes from Sonarr and movie
+  releases (in cinemas, digital, physical) from Radarr, by month or week.
+  ★ marks shows you watch and titles on your watchlist; **Only mine** hides
+  the rest. **Add to my calendar** makes a private link
+  (`/ical/<secret>.ics`) for Google, Apple or Outlook calendars. It is shown
+  once, only its hash is stored, and making a new link turns the old one
+  off. Adult instances are never included.
+- **Year in review** (`/year/2026`, or **Year in review** on Home): hours
+  watched, month by month, every day of the year, top movies and shows,
+  biggest binge, busiest day and movies by decade, for everyone or one person.
+- **Search.** Press `/` anywhere, type, and pick a suggestion, or press
+  Enter for every movie, show, episode, book and game that matches.
+- **Check in** ("I'm watching this now") on a movie or episode page. It
+  shows on Now playing and on Trakt or Simkl, and is recorded as a play when
+  its running time has passed. **✓ Finished** records it now; **Cancel**
+  drops it with no play.
+- **Install as an app.** BackTrackarr has a web app manifest and a service
+  worker, so phones and desktop browsers offer *Add to Home Screen* or
+  *Install* (over HTTPS, or on localhost). The service worker only keeps the
+  public files under `/static/`. Pages and API answers always come from the
+  server and are never cached, and when the server can't be reached you see
+  an offline page.
+- **Keyboard shortcuts.** Press `?` for the list: `/` search, `g h` Home,
+  `g i` History, `g w` Watchlist, `g c` Calendar, `g f` For you, `g y` Year in
+  review, and on a title page `w` (want to watch), `c` (check in) and `1`…`0`
+  (rate 1 to 10).
+
 ## API
 
 All API routes need you to be signed in: a browser session, an API token
@@ -435,6 +480,12 @@ Exceptions: the webhook and scrobble endpoints below use the webhook token in th
 - `GET /api/history?user=&kind=movie|episode&q=&limit=&before=<cursor>`
   returns `{items, next}`
 - `GET /api/export` streams every play as NDJSON
+- `GET /api/search?q=` returns `{items}`: movies, shows, episodes, books and
+  games whose title matches, each with a `url`
+- `POST /title/{id}/rate` with `rating=1..10` (`0` clears) and optional
+  `user`; send `Accept: application/json` for a JSON answer
+- `GET /ical/{secret}.ics` is the calendar feed. Like the webhooks, it needs
+  no sign-in: the secret link is its key.
 - `POST /webhook/plex/{token}` takes a Plex multipart webhook, or a raw JSON
   payload for testing. It needs no basic auth; the token protects it.
 - `POST /webhook/jellyfin/{token}` and `POST /webhook/emby/{token}` take

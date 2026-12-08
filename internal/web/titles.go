@@ -123,6 +123,7 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Now": time.Now().Format("2006-01-02T15:04")}
 	data["Ratings"], _ = s.st.ShowRatings(ctx, show)
 	data["Info"] = s.eng.ShowInfo(ctx, show, 0)
+	data["WatchID"] = s.watchingFor(ctx, "show", show, 0)
 
 	if sv := r.URL.Query().Get("s"); sv != "" {
 		season, _ := strconv.Atoi(sv)
@@ -201,10 +202,14 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 	case model.Episode:
 		info = s.eng.EpisodeInfo(ctx, m)
 	}
-	s.render(w, "title", M{"Title": m.Display(), "Nav": "history", "Media": m, "Plays": plays, "Ratings": ratings, "Info": info,
+	data := M{"Title": m.Display(), "Nav": "history", "Media": m, "Plays": plays, "Ratings": ratings, "Info": info,
 		"User": user, "Users": users, "DefaultUser": s.defaultUser(users), "Flash": takeFlash(w, r),
 		"CanMark": m.Kind == model.Movie || m.Kind == model.Episode, "Back": "/title/" + strconv.FormatInt(id, 10),
-		"Now": time.Now().Format("2006-01-02T15:04")})
+		"Now": time.Now().Format("2006-01-02T15:04")}
+	if m.Kind == model.Movie || m.Kind == model.Episode {
+		s.titleWatching(ctx, data, m, user)
+	}
+	s.render(w, "title", data)
 }
 
 // findTitle opens the page for a title known only by name, such as one in a

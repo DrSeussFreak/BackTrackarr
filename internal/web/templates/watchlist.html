@@ -1,0 +1,71 @@
+{{define "content"}}
+<div class="head">
+  <h1>{{if .Missing}}List not found{{else}}{{.Title}}{{end}}</h1>
+  {{if not .Missing}}{{if gt (len .Users) 1}}<form method="get" class="inline">
+    <select name="user" onchange="this.form.submit()" aria-label="Whose watched ticks">
+      {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>Ticks for {{person .Name}}</option>{{end}}
+    </select>{{with .Filter}}<input type="hidden" name="show" value="{{.}}">{{end}}
+  </form>{{end}}{{end}}
+</div>
+
+<nav class="pills" aria-label="Watchlist and lists">
+  <a href="/watchlist" {{if eq .ListID 0}}class="on" aria-current="page"{{end}}>Watchlist</a>
+  {{$id := .ListID}}{{range .Lists}}<a href="/lists/{{.ID}}" {{if eq .ID $id}}class="on" aria-current="page"{{end}}>{{.Name}} <small>{{.Count}}</small></a>{{end}}
+  <details class="pop">
+    <summary class="ghost">+ New list</summary>
+    <div class="pop-body">
+      <p>A list is a named set of titles, like “Halloween” or “Watch with Sam”.</p>
+      <form method="post" action="/lists"><label class="small">Name <input name="name" required maxlength="100" placeholder="e.g. Halloween"></label><button>Make the list</button></form>
+    </div>
+  </details>
+</nav>
+
+{{if .Missing}}
+<section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🔍</span><b>That list is gone</b><p>It may have been deleted.</p><div class="row"><a class="btn ghost" href="/watchlist">Back to the watchlist</a></div></div></section>
+{{else}}
+<section class="panel">
+  <form method="post" action="/watchlist/add" class="row addtitle">
+    <input type="hidden" name="list" value="{{.ListID}}">
+    <input type="hidden" name="back" value="{{.Self}}">
+    <label class="grow"><span class="sr">Title</span><input name="title" required placeholder="Add a movie or show by name" autocomplete="off"></label>
+    <select name="kind" aria-label="Movie or show"><option value="movie">Movie</option><option value="show">Show</option></select>
+    <input name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="Year" aria-label="Year (optional)" class="year">
+    <button>Add</button>
+  </form>
+  <p class="small muted">Tip: every movie, show and recommendation has a <b>☆ Want to watch</b> button too. Titles from a Trakt, Simkl or MDBList import show up here on their own.</p>
+</section>
+
+<nav class="pills small" aria-label="Show">
+  {{$f := .Filter}}{{$self := .Self}}{{$c := .Counts}}
+  <a href="{{$self}}" {{if or (eq $f "") (eq $f "all")}}class="on"{{end}}>All <small>{{index $c "all"}}</small></a>
+  <a href="{{$self}}?show=unwatched" {{if eq $f "unwatched"}}class="on"{{end}}>Not watched yet <small>{{index $c "unwatched"}}</small></a>
+  <a href="{{$self}}?show=watched" {{if eq $f "watched"}}class="on"{{end}}>Watched <small>{{index $c "watched"}}</small></a>
+  <a href="{{$self}}?show=movie" {{if eq $f "movie"}}class="on"{{end}}>Movies <small>{{index $c "movie"}}</small></a>
+  <a href="{{$self}}?show=show" {{if eq $f "show"}}class="on"{{end}}>Shows <small>{{index $c "show"}}</small></a>
+</nav>
+
+{{if .Items}}
+<ul class="poster-grid watchgrid">
+  {{range .Items}}
+  <li class="poster-card{{if .Plays}} seen{{end}}">
+    <a href="{{if eq .Kind "show"}}{{showurl .Title -1}}{{else if .MediaID}}/title/{{.MediaID}}{{else}}{{findurl "movie" .Title}}{{end}}" title="{{.Title}}{{if .Year}} ({{.Year}}){{end}}">
+      <span class="thumb {{.Kind}}" aria-hidden="true">{{initial .Title}}{{with poster .Kind (printf "%s%s" .Title (yearsuffix .Year))}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}{{if .Plays}}<span class="badge ok">✓ Watched</span>{{end}}</span>
+      <span class="pc-title">{{.Title}}</span>
+    </a>
+    <span class="pc-sub">{{if eq .Kind "show"}}Show{{else}}Movie{{end}}{{if .Year}} · {{.Year}}{{end}}{{if ne .Source "web"}} · from {{.Source}}{{end}}</span>
+    <form method="post" action="/watchlist/{{.ID}}/remove" class="pc-act"><input type="hidden" name="back" value="{{$self}}"><input type="hidden" name="title" value="{{.Title}}"><button class="link small" title="Take {{.Title}} off this list">Remove</button></form>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🍿</span>
+  {{if or (eq .Filter "") (eq .Filter "all")}}<b>Nothing here yet</b><p>Type a title above, or press <b>☆ Want to watch</b> on any movie, show or recommendation.</p><div class="row"><a class="btn ghost" href="/recs">Get recommendations</a> <a class="btn ghost" href="/history">Browse history</a></div>
+  {{else}}<b>Nothing matches</b><p>Try another filter.</p><div class="row"><a class="btn ghost" href="{{.Self}}">Show all</a></div>{{end}}
+</div></section>
+{{end}}
+
+{{if .ListID}}
+<p class="small"><form method="post" action="/lists/{{.ListID}}/delete" class="inline" onsubmit="return confirm('Delete the list “{{.List.Name}}” and the titles on it? Your watchlist isn\'t changed.')"><button class="link small">Delete this list</button></form></p>
+{{end}}
+{{end}}
+{{end}}

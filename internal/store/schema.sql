@@ -483,4 +483,47 @@ CREATE TABLE IF NOT EXISTS removed_plays (
   watched_at INTEGER NOT NULL,
   removed_at INTEGER NOT NULL,
   PRIMARY KEY (media_id, user, watched_at)
-)
+);
+
+-- ---------- watching: watchlist, lists, check-ins ----------
+-- Titles someone wants to watch. list_id 0 is the watchlist; any other value
+-- is one of watch_lists. Removed rows keep removed_at, so a later import
+-- doesn't put back what someone took off. ext_hash names the imported record
+-- (import_extras) a row came from.
+CREATE TABLE IF NOT EXISTS watch_lists (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT    NOT NULL,
+  source      TEXT    NOT NULL DEFAULT 'web',
+  created_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS watch_lists_name ON watch_lists(name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS watch_items (
+  id          INTEGER PRIMARY KEY,
+  list_id     INTEGER NOT NULL DEFAULT 0,
+  kind        TEXT    NOT NULL CHECK (kind IN ('movie','show')),
+  title       TEXT    NOT NULL,
+  norm        TEXT    NOT NULL,
+  year        INTEGER NOT NULL DEFAULT 0,
+  imdb        TEXT,
+  tmdb        INTEGER,
+  tvdb        INTEGER,
+  source      TEXT    NOT NULL DEFAULT 'web',
+  ext_hash    TEXT,
+  added_at    INTEGER NOT NULL,
+  removed_at  INTEGER,
+  UNIQUE (list_id, kind, norm, year)
+);
+CREATE INDEX IF NOT EXISTS watch_items_list ON watch_items(list_id, removed_at, added_at);
+CREATE UNIQUE INDEX IF NOT EXISTS watch_items_ext ON watch_items(ext_hash) WHERE ext_hash IS NOT NULL;
+
+-- "I'm watching this now": open until finished, cancelled, or its running
+-- time has passed, when it is recorded as a play.
+CREATE TABLE IF NOT EXISTS checkins (
+  id          INTEGER PRIMARY KEY,
+  media_id    INTEGER NOT NULL,
+  user        TEXT    NOT NULL DEFAULT '',
+  started_at  INTEGER NOT NULL,
+  ends_at     INTEGER NOT NULL,
+  state       TEXT    NOT NULL DEFAULT 'watching' CHECK (state IN ('watching','done','cancelled'))
+);
+CREATE INDEX IF NOT EXISTS checkins_open ON checkins(state, ends_at)

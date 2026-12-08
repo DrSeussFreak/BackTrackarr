@@ -7,6 +7,7 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/static/logo-512.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#222220" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="{{asset "app.css"}}">
@@ -20,6 +21,8 @@
   <nav class="watchnav" aria-label="Watching">
     <a href="/" {{if eq $n "dash"}}class="on" aria-current="page"{{end}}>Home</a>
     <a href="/history" {{if eq $n "history"}}class="on" aria-current="page"{{end}}>History</a>
+    <a href="/watchlist" {{if eq $n "watchlist"}}class="on" aria-current="page"{{end}}>Watchlist</a>
+    <a href="/calendar" {{if eq $n "calendar"}}class="on" aria-current="page"{{end}}>Calendar</a>
     <a href="/recs" {{if eq $n "recs"}}class="on" aria-current="page"{{end}}>For you</a>
     <a href="/streaming" {{if eq $n "streaming"}}class="on" aria-current="page"{{end}}>Streaming</a>
     <a href="/library" {{if eq $n "library"}}class="on" aria-current="page"{{end}}>Library</a>
@@ -28,6 +31,10 @@
     <a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>
   </nav>
   {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security")}}
+  <form class="navsearch suggest" action="/search" method="get" role="search">
+    <input type="search" name="q" id="navsearch" placeholder="Search" aria-label="Search titles (shortcut: /)" autocomplete="off" aria-autocomplete="list" aria-controls="navsearch-list" aria-expanded="false">
+    <ul class="suggest-list" id="navsearch-list" role="listbox" hidden></ul>
+  </form>
   <details class="adminmenu{{if $admin}} on{{end}}">
     <summary title="Settings, imports and upkeep"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="label">Admin</span> <span class="caret" aria-hidden="true">▾</span></summary>
     <div class="menu">
@@ -60,6 +67,8 @@
 <script src="{{asset "dropzone.js"}}" defer></script>
 <script src="{{asset "refresh.js"}}" defer></script>
 <script src="{{asset "floatsave.js"}}" defer></script>
+{{if not .Bare}}<script src="{{asset "shortcuts.js"}}" defer></script>{{end}}
+<script>if (window.isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function () {});</script>
 </body>
 </html>{{end}}
 

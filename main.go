@@ -171,6 +171,7 @@ func run() (bool, error) {
 		later(func() { eng.RunBackups(ctx) })
 	}
 	later(func() { eng.RunHealth(ctx) })
+	later(func() { eng.RunCheckIns(ctx) }) // records check-ins whose running time has passed
 	later(func() { eng.RunCLZWatcher(ctx) })
 	later(func() { eng.RunStreamWatcher(ctx) })
 	later(func() { eng.RunShelfWatcher(ctx) })

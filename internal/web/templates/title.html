@@ -40,6 +40,30 @@
       </details>
       {{end}}
       {{end}}
+      {{if .WatchTitle}}
+      {{if .WatchID}}<form method="post" action="/watchlist/{{.WatchID}}/remove" class="inline"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><button class="ghost on" title="On your watchlist. Press to take it off." data-key="w">★ On watchlist</button></form>
+      {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}">{{if eq .WatchKind "movie"}}{{with .Media.IDs.IMDB}}<input type="hidden" name="imdb" value="{{.}}">{{end}}{{with .Media.IDs.TMDB}}<input type="hidden" name="tmdb" value="{{.}}">{{end}}{{else}}{{with .Media.ShowIDs.TVDB}}<input type="hidden" name="tvdb" value="{{.}}">{{end}}{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Add {{if eq .WatchKind "show"}}the show{{else}}it{{end}} to your watchlist" data-key="w">☆ Want to watch{{if eq .WatchKind "show"}} the show{{end}}</button></form>{{end}}
+      <details class="pop">
+        <summary class="ghost" title="Put it on one of your lists">+ List <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body">
+          <p>Put {{if eq .WatchKind "show"}}{{.WatchTitle}}{{else}}this movie{{end}} on a list.</p>
+          <form method="post" action="/watchlist/add">
+            <input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}"><input type="hidden" name="back" value="{{.Back}}">
+            {{if .Lists}}<label class="small">List <select name="list">{{range .Lists}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+            <label class="small">…or a new list <input name="newlist" placeholder="e.g. Halloween" maxlength="100"></label>
+            {{else}}<label class="small">New list <input name="newlist" required placeholder="e.g. Halloween" maxlength="100"></label>{{end}}
+            <button>Add</button>
+          </form>
+        </div>
+      </details>
+      {{end}}
+      {{if .CanMark}}{{with .Checkin}}
+      <span class="checkin-on">▶ Watching now <span class="muted small">until {{clock .EndsAt}}</span></span>
+      <form method="post" action="/checkin/{{.ID}}/finish" class="inline"><input type="hidden" name="back" value="{{$.Back}}"><button title="Record it as watched now">✓ Finished</button></form>
+      <form method="post" action="/checkin/{{.ID}}/cancel" class="inline"><input type="hidden" name="back" value="{{$.Back}}"><button class="ghost" title="Stop the check-in without adding a play">Cancel check-in</button></form>
+      {{else}}
+      <form method="post" action="/checkin" class="inline"><input type="hidden" name="id" value="{{.Media.ID}}"><input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Shows on Now playing and on Trakt or Simkl, and becomes a play when it ends" data-key="c">▶ I'm watching this now</button></form>
+      {{end}}{{end}}
       <form method="get" class="inline">
         <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
           <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
@@ -52,8 +76,17 @@
 
 <section class="cards">
   <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>
+  {{if .Stars}}<div class="card rate">
+    <div class="k">{{if gt (len .Users) 1}}{{person .RateFor}}'s rating{{else}}Your rating{{end}}</div>
+    <form method="post" action="/title/{{.Media.ID}}/rate" class="stars" data-rate>
+      <input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}">
+      {{$r := .MyRating}}{{range .Stars}}<button name="rating" value="{{.}}" class="star{{if upto . $r}} on{{end}}" aria-label="Rate {{.}} of 10" title="{{.}} of 10">★</button>{{end}}
+    </form>
+    <div class="small muted rate-msg" aria-live="polite">{{if $r}}<b>{{score $r}}</b> of 10{{else}}Tap a star to rate{{end}}{{if .RateTo}} · goes to {{range $i, $t := .RateTo}}{{if $i}}, {{end}}{{$t}}{{end}}{{end}}{{if $r}} · <button class="link small" name="rating" value="0" form="clear-rating">clear</button>{{end}}</div>
+    <form method="post" action="/title/{{.Media.ID}}/rate" id="clear-rating" hidden><input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}"></form>
+  </div>{{end}}
   {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}</span></div></div>{{end}}
-  {{if not .Ratings}}<div class="card"><div class="k">Rating</div><div class="v none">No rating yet</div></div>{{end}}
+  {{if and (not .Ratings) (not .Stars)}}<div class="card"><div class="k">Rating</div><div class="v none">No rating yet</div></div>{{end}}
 </section>
 
 {{template "titledetails" .Info}}
