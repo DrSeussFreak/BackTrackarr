@@ -57,6 +57,13 @@
   </li>
   {{end}}
 </ul>
+{{with .Pager}}{{if gt .Pages 1}}
+<nav class="row pager" aria-label="Pages">
+  {{if gt .Page 1}}<a class="btn ghost" href="{{$self}}?{{if and $f (ne $f "all")}}show={{$f}}&amp;{{end}}page={{.Prev}}">← Newer</a>{{end}}
+  <span class="muted small">Page {{.Page}} of {{.Pages}} · {{.Total}} titles</span>
+  {{if lt .Page .Pages}}<a class="btn ghost" href="{{$self}}?{{if and $f (ne $f "all")}}show={{$f}}&amp;{{end}}page={{.Next}}">Older →</a>{{end}}
+</nav>
+{{end}}{{end}}
 {{else}}
 <section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🍿</span>
   {{if or (eq .Filter "") (eq .Filter "all")}}<b>Nothing here yet</b><p>Type a title above, or press <b>☆ Want to watch</b> on any movie, show or recommendation.</p><div class="row"><a class="btn ghost" href="/recs">Get recommendations</a> <a class="btn ghost" href="/history">Browse history</a></div>

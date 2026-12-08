@@ -106,6 +106,9 @@ func run() (bool, error) {
 		log.Info("moved settings from the environment into the app; they can be removed from the stack", "values", moved)
 	}
 	st.CompressBackups = cfg.BackupCompress
+	if n := st.CleanLeftovers(); n > 0 {
+		log.Info("removed files left by an interrupted backup", "count", n)
+	}
 	if cfg.AuthReset {
 		if err := st.ResetMFA(context.Background(), cfg.AdminUser); err != nil {
 			st.Close()

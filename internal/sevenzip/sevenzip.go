@@ -1,8 +1,8 @@
 // Package sevenzip writes and reads 7z archives protected with AES-256, the
 // format 7-Zip, Keka, PeaZip and p7zip open. It covers what a backup needs:
-// each file is its own stream, compressed with LZMA2 (7-Zip's own method; older
-// archives used Deflate, which is still read), then (optionally) encrypted
-// with 7-Zip's AES-256 method. The reader opens archives this
+// each file is its own stream, compressed with LZMA2 (7-Zip's own method) on
+// servers with memory to spare or Deflate otherwise, then (optionally)
+// encrypted with 7-Zip's AES-256 method. Both are read. The reader opens archives this
 // package wrote, so a backup can be checked and restored without other tools.
 package sevenzip
 
@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/memlimit"
 	"github.com/ulikunitz/xz/lzma"
 )
 
@@ -99,6 +100,10 @@ type entry struct {
 // Writer builds an archive. Files are written as they are added, so memory
 // use stays small whatever their size.
 type Writer struct {
+	// Deflate forces Deflate over LZMA2. LZMA2 is used only when the process
+	// has a roomy memory limit (see memlimit), since it needs a few hundred MB.
+	Deflate bool
+
 	f       *os.File
 	key     []byte
 	salt    []byte
@@ -203,8 +208,15 @@ func (w *Writer) Add(name string, mod time.Time, r io.Reader, encrypt bool) erro
 		sink = enc
 	}
 	mid := &countWriter{w: sink}
-	e.lzma2, e.dictProp = true, lzma2DictProp
-	fw, err := lzma.Writer2Config{DictCap: lzma2Dict, Matcher: lzma.HashTable4}.NewWriter2(mid)
+	var fw io.WriteCloser
+	var err error
+	if w.Deflate || memlimit.Small() {
+		// LZMA2 needs a few hundred MB of memory; Deflate needs about one.
+		fw, err = flate.NewWriter(mid, flate.BestCompression)
+	} else {
+		e.lzma2, e.dictProp = true, lzma2DictProp
+		fw, err = lzma.Writer2Config{DictCap: lzma2Dict, Matcher: lzma.HashTable4}.NewWriter2(mid)
+	}
 	if err != nil {
 		return w.fail(err)
 	}

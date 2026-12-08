@@ -152,6 +152,8 @@ func (s *Server) checkinCancel(w http.ResponseWriter, r *http.Request) {
 // ---------- watchlist and lists ----------
 
 // watchFilter narrows a list: all, unwatched, watched, movie or show.
+const watchPageSize = 100
+
 func watchFilter(items []store.WatchItem, f string) []store.WatchItem {
 	if f == "" || f == "all" {
 		return items
@@ -210,14 +212,20 @@ func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID 
 	}
 	f := r.URL.Query().Get("show")
 	items := watchFilter(all, f)
+	// Imported watchlists can hold thousands of titles: show them a page at a time.
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	pages := max(1, (len(items)+watchPageSize-1)/watchPageSize)
+	page = min(max(page, 1), pages)
+	shown := items[(page-1)*watchPageSize : min(page*watchPageSize, len(items))]
 	counts := M{"all": len(all), "unwatched": len(watchFilter(all, "unwatched")), "watched": len(watchFilter(all, "watched")),
 		"movie": len(watchFilter(all, "movie")), "show": len(watchFilter(all, "show"))}
 	self := "/watchlist"
 	if listID > 0 {
 		self = "/lists/" + strconv.FormatInt(listID, 10)
 	}
-	s.render(w, "watchlist", M{"Title": title, "Nav": "watchlist", "ListID": listID, "List": cur, "Lists": lists, "Items": items,
-		"Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r)})
+	pager := M{"Page": page, "Pages": pages, "Prev": page - 1, "Next": page + 1, "Total": len(items)}
+	s.render(w, "watchlist", M{"Title": title, "Nav": "watchlist", "ListID": listID, "List": cur, "Lists": lists, "Items": shown,
+		"Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager})
 }
 
 func (s *Server) watchlistAdd(w http.ResponseWriter, r *http.Request) {

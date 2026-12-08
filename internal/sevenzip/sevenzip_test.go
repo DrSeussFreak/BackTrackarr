@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/memlimit"
 )
 
 func TestRoundTrip(t *testing.T) {
@@ -130,5 +132,37 @@ func TestSystemToolReadsIt(t *testing.T) {
 	out, err := exec.Command(tar, "-xOf", path, "csv/history.csv").Output()
 	if err != nil || string(out) != body {
 		t.Fatalf("extract: %v (%d bytes)", err, len(out))
+	}
+}
+
+// With little memory (or Deflate asked for) files are stored with Deflate,
+// and archives of both kinds open.
+func TestDeflateAndLZMA2BothOpen(t *testing.T) {
+	text := []byte(strings.Repeat("watched,2026-12-08,Normal People\n", 20000))
+	for _, deflate := range []bool{true, false} {
+		path := filepath.Join(t.TempDir(), "a.7z")
+		w, err := Create(path, "PW")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Deflate = deflate
+		if err := w.Add("h.csv", time.Now(), bytes.NewReader(text), true); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wantLZMA2 := !deflate && !memlimit.Small(); r.Files[0].e.lzma2 != wantLZMA2 {
+			t.Fatalf("deflate=%v but lzma2=%v", deflate, r.Files[0].e.lzma2)
+		}
+		var out bytes.Buffer
+		if err := r.Extract("h.csv", "PW", &out); err != nil || !bytes.Equal(out.Bytes(), text) {
+			t.Fatalf("deflate=%v: %v", deflate, err)
+		}
+		r.Close()
 	}
 }

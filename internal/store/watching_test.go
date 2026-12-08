@@ -250,3 +250,55 @@ func TestSearchAndPlaysBetween(t *testing.T) {
 		t.Errorf("year range %d-%d", lo, hi)
 	}
 }
+
+// The bulk fill gives the same answers as checking each title on its own.
+func TestFillWatchedAllMatchesOneByOne(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	media := []model.Media{
+		{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{IMDB: "tt0113277"}},
+		{Kind: model.Movie, Title: "Heat", Year: 1986},
+		{Kind: model.Movie, Title: "Dune", Year: 2021, IDs: model.IDs{TMDB: 438631}},
+		{Kind: model.Movie, Title: "Nameless", Year: 0},
+		{Kind: model.Episode, ShowTitle: "Andor", Season: 1, Episode: 1, Title: "Kassa", ShowIDs: model.IDs{TVDB: 393189}},
+		{Kind: model.Episode, ShowTitle: "Andor (2022)", Season: 1, Episode: 2, Title: "That Would Be Me", ShowIDs: model.IDs{TVDB: 393189}},
+		{Kind: model.Episode, ShowTitle: "Severance", Season: 1, Episode: 1, Title: "Good News"},
+	}
+	for i := range media {
+		if err := st.UpsertMedia(ctx, &media[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Unix(1700000000, 0)
+	for i, m := range media {
+		for j := 0; j <= i%3; j++ {
+			st.RecordPlay(ctx, m.ID, []string{"sam", "kim"}[j%2], at.Add(time.Duration(i*10+j)*time.Minute), "plex", "", false)
+		}
+	}
+	for _, it := range []WatchItem{
+		{Kind: "movie", Title: "Heat", Year: 1995}, {Kind: "movie", Title: "Heat", Year: 1986}, {Kind: "movie", Title: "Heat"},
+		{Kind: "movie", Title: "Something", IMDB: "tt0113277"}, {Kind: "movie", Title: "Dune", TMDB: 438631},
+		{Kind: "movie", Title: "Nameless", Year: 2001}, {Kind: "movie", Title: "Arrival", Year: 2016},
+		{Kind: "show", Title: "Andor"}, {Kind: "show", Title: "Andor (2022)", TVDB: 393189}, {Kind: "show", Title: "Severance"}, {Kind: "show", Title: "Nope"},
+	} {
+		st.AddWatchItem(ctx, it)
+	}
+	for _, user := range []string{"", "sam", "kim"} {
+		bulk, err := st.WatchItems(ctx, 0, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range bulk {
+			one := b
+			one.MediaID, one.Plays = 0, 0
+			st.fillWatched(ctx, &one, user)
+			if one.Plays != b.Plays || (one.MediaID == 0) != (b.MediaID == 0) {
+				t.Errorf("user %q, %s %q: one by one %d plays (media %d), bulk %d plays (media %d)", user, b.Kind, b.Title, one.Plays, one.MediaID, b.Plays, b.MediaID)
+			}
+		}
+	}
+}

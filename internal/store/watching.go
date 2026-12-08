@@ -124,10 +124,138 @@ func (s *Store) WatchItems(ctx context.Context, listID int64, user string) ([]Wa
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		s.fillWatched(ctx, &out[i], user)
+	if err := s.fillWatchedAll(ctx, out, user); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+// fillWatchedAll does fillWatched for a whole list with three queries in all,
+// rather than two per title: imported watchlists hold thousands of titles.
+func (s *Store) fillWatchedAll(ctx context.Context, items []WatchItem, user string) error {
+	if len(items) == 0 {
+		return nil
+	}
+	user = s.canonical(ctx, user)
+	type movie struct {
+		id   int64
+		year int
+	}
+	byIMDB, byTMDB, byTitle := map[string]int64{}, map[int]int64{}, map[string][]movie{}
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, COALESCE(imdb,''), COALESCE(tmdb,0), title, COALESCE(year,0) FROM media WHERE kind='movie'`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var m movie
+		var imdb, title string
+		var tmdb int
+		if err := rows.Scan(&m.id, &imdb, &tmdb, &title, &m.year); err != nil {
+			rows.Close()
+			return err
+		}
+		if imdb != "" {
+			if _, ok := byIMDB[imdb]; !ok {
+				byIMDB[imdb] = m.id
+			}
+		}
+		if tmdb != 0 {
+			if _, ok := byTMDB[tmdb]; !ok {
+				byTMDB[tmdb] = m.id
+			}
+		}
+		byTitle[title] = append(byTitle[title], m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	plays := map[int64]int{}
+	rows, err = s.DB.QueryContext(ctx, `SELECT p.media_id, COUNT(*) FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE m.kind='movie' AND (?1='' OR p.user=?1) GROUP BY p.media_id`, user)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			rows.Close()
+			return err
+		}
+		plays[id] = n
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	type showGroup struct {
+		title string
+		tvdb  int
+		plays int
+	}
+	var groups []showGroup
+	byShow, byTVDB := map[string][]int{}, map[int][]int{}
+	rows, err = s.DB.QueryContext(ctx, `SELECT COALESCE(m.show_title,''), COALESCE(m.show_tvdb,0), COUNT(*) FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE m.kind='episode' AND (?1='' OR p.user=?1) GROUP BY 1, 2`, user)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var g showGroup
+		if err := rows.Scan(&g.title, &g.tvdb, &g.plays); err != nil {
+			rows.Close()
+			return err
+		}
+		i := len(groups)
+		groups = append(groups, g)
+		byShow[g.title] = append(byShow[g.title], i)
+		if g.tvdb != 0 {
+			byTVDB[g.tvdb] = append(byTVDB[g.tvdb], i)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range items {
+		w := &items[i]
+		if w.Kind == "movie" {
+			id := int64(0)
+			switch {
+			case w.IMDB != "" && byIMDB[w.IMDB] != 0:
+				id = byIMDB[w.IMDB]
+			case w.TMDB != 0 && byTMDB[w.TMDB] != 0:
+				id = byTMDB[w.TMDB]
+			default:
+				for _, m := range byTitle[w.Title] {
+					if w.Year == 0 || m.year == 0 || m.year == w.Year {
+						id = m.id
+						break
+					}
+				}
+			}
+			w.MediaID, w.Plays = id, plays[id]
+			if id == 0 {
+				w.Plays = 0
+			}
+			continue
+		}
+		// Each group of episode plays counts once, matched by name or TVDB id.
+		seen := map[int]bool{}
+		for _, g := range byShow[w.Title] {
+			seen[g] = true
+			w.Plays += groups[g].plays
+		}
+		if w.TVDB != 0 {
+			for _, g := range byTVDB[w.TVDB] {
+				if !seen[g] {
+					w.Plays += groups[g].plays
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // fillWatched finds the movie recorded here and counts the plays.

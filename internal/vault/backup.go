@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/memlimit"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -25,6 +26,7 @@ import (
 // Older backups hold the page-encrypted database as it is. Newer ones hold an
 // ordinary database compressed with zstd ("comp" in the header), which is far
 // smaller: encrypted pages can't be compressed, so compression comes first.
+// See ZstdOptions for how hard it compresses.
 
 const (
 	backupMagic = "BTBK1\n"
@@ -76,6 +78,19 @@ func SealFile(src, dst string, v *Vault, data []byte) error {
 	return sealBackup(in, dst, v, data, "")
 }
 
+// ZstdOptions are the backup compression settings. On a roomy server: zstd's
+// strongest level with a 64 MiB window (about 140 MB of memory). With a small
+// memory limit: a strong level with a 4 MiB window (about 15 MB), so a backup
+// never pushes the app past a container's limit.
+func ZstdOptions() []zstd.EOption {
+	if memlimit.Small() {
+		return []zstd.EOption{zstd.WithEncoderLevel(zstd.SpeedBetterCompression), zstd.WithWindowSize(4 << 20),
+			zstd.WithEncoderConcurrency(1), zstd.WithLowerEncoderMem(true)}
+	}
+	return []zstd.EOption{zstd.WithEncoderLevel(zstd.SpeedBestCompression), zstd.WithWindowSize(64 << 20),
+		zstd.WithEncoderConcurrency(1)}
+}
+
 // SealCompressed compresses src, an ordinary (not page-encrypted) database,
 // with zstd at its strongest setting, then writes it to dst as an encrypted
 // backup. OpenFile reports such a backup as plain.
@@ -87,8 +102,7 @@ func SealCompressed(src, dst string, v *Vault, data []byte) error {
 	defer in.Close()
 	pr, pw := io.Pipe()
 	go func() {
-		zw, err := zstd.NewWriter(pw, zstd.WithEncoderLevel(zstd.SpeedBestCompression),
-			zstd.WithWindowSize(64<<20), zstd.WithEncoderConcurrency(1))
+		zw, err := zstd.NewWriter(pw, ZstdOptions()...)
 		if err == nil {
 			if _, err = io.Copy(zw, bufio.NewReaderSize(in, 256<<10)); err == nil {
 				err = zw.Close()
@@ -262,7 +276,7 @@ func OpenFile(src, dst string, data []byte) (plain bool, err error) {
 		pr, pw = io.Pipe()
 		sink = pw
 		go func() {
-			zr, err := zstd.NewReader(pr, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(1<<30))
+			zr, err := zstd.NewReader(pr, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(1<<30))
 			if err == nil {
 				_, err = io.Copy(w, zr)
 				zr.Close()

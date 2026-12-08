@@ -60,7 +60,7 @@ func trimRebuildable(ctx context.Context, path string) error {
 	return err
 }
 
-// zstdFile compresses src into dst with zstd's strongest setting. It is
+// zstdFile compresses src into dst with zstd (see vault.ZstdOptions). It is
 // written to a temporary name first, so a crash never leaves half a backup.
 func zstdFile(src, dst string) error {
 	in, err := os.Open(src)
@@ -78,8 +78,7 @@ func zstdFile(src, dst string) error {
 		os.Remove(tmp)
 		return err
 	}
-	zw, err := zstd.NewWriter(out, zstd.WithEncoderLevel(zstd.SpeedBestCompression),
-		zstd.WithWindowSize(64<<20), zstd.WithEncoderConcurrency(1))
+	zw, err := zstd.NewWriter(out, vault.ZstdOptions()...)
 	if err != nil {
 		return fail(err)
 	}
@@ -107,7 +106,7 @@ func unzstdFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	zr, err := zstd.NewReader(bufio.NewReaderSize(in, 256<<10), zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(1<<30))
+	zr, err := zstd.NewReader(bufio.NewReaderSize(in, 256<<10), zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(1<<30))
 	if err != nil {
 		return err
 	}
@@ -285,4 +284,40 @@ func (s *Store) RecompressBackup(ctx context.Context, path string) (Recompressed
 func mustDSN(path string, key []byte, extra string) string {
 	dsn, _ := sqliteDSN(path, key, extra)
 	return dsn
+}
+
+// CleanLeftovers removes what a backup interrupted by a crash or an
+// out-of-memory kill can leave behind: half-written backups in the backups
+// folder, and private work folders holding a plain copy of the database,
+// which are wiped before they are removed. Call it once at start, before any
+// backup runs.
+func (s *Store) CleanLeftovers() int {
+	n := 0
+	dir := filepath.Join(s.dir, "backups")
+	for _, g := range []string{".recompress-*", "*.partial", ".work-*"} {
+		m, _ := filepath.Glob(filepath.Join(dir, g))
+		for _, p := range m {
+			wipeTree(p)
+			n++
+		}
+	}
+	m, _ := filepath.Glob(filepath.Join(os.TempDir(), "backtrackarr-*"))
+	for _, p := range m {
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			wipeTree(p)
+			n++
+		}
+	}
+	return n
+}
+
+// wipeTree overwrites every file under p, then removes it all.
+func wipeTree(p string) {
+	_ = filepath.WalkDir(p, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			wipeFile(path)
+		}
+		return nil
+	})
+	os.RemoveAll(p)
 }
