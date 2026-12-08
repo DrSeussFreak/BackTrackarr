@@ -29,10 +29,11 @@ func TestWaitingFilesOnThePreview(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.render(w, "autodelete", M{"Previewed": true, "On": true, "Waiting": []core.DeleteCandidate{{
 		Instance: "radarr", Kind: "movie", Title: "Jimmy's Heist", Item: "Jimmy's Heist", Key: "arr|radarr|movie|70",
-		Users: []string{"Alex"}, LastWatch: due - 3600, DueAt: due}}})
+		Users: []string{"Alex"}, LastWatch: due - 3600, DueAt: due}}, "NoLibrary": []string{"Severance", "The White Lotus"}})
 	page := w.Body.String()
 	for _, want := range []string{"Watched, still waiting", `class="now-tick wait-tick" name="key" value="arr|radarr|movie|70" form="delete-now" aria-label`,
-		`<span class="tag">movie</span>`, ">Delete now</button>", `id="delete-now"`, "Delete the ticked files now", "Nothing is ready to delete."} {
+		`<span class="tag">movie</span>`, ">Delete now</button>", `id="delete-now"`, "Delete the ticked files now", "Nothing is ready to delete.",
+		"2 titles have no Plex play yet, so their libraries aren't known.", "Severance, The White Lotus"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}

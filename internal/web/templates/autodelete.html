@@ -74,6 +74,12 @@
   <h3>Held back by a check</h3>
   <table>{{range .Skipped}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
   {{end}}
+  {{with .NoLibrary}}
+  <details class="small">
+    <summary>{{len .}} {{if eq (len .) 1}}title has{{else}}titles have{{end}} no Plex play yet, so {{if eq (len .) 1}}its library isn't{{else}}their libraries aren't{{end}} known. They're checked once watched in Plex.</summary>
+    <p class="muted">{{range $i, $t := .}}{{if $i}}, {{end}}{{$t}}{{end}}</p>
+  </details>
+  {{end}}
   {{if .Kept}}
   <h3>Kept</h3>
   <table>{{range .Kept}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Source}}</td>

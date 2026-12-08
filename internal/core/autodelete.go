@@ -103,10 +103,13 @@ type DeletePreview struct {
 	Ready []DeleteCandidate
 	// Waiting is files everyone has watched that are still inside their
 	// title's wait. Only Delete now touches them; the scheduled run doesn't.
-	Waiting  []DeleteCandidate
-	Skipped  []DeleteSkip
-	Problems []string
-	Kept     []store.PendingDelete
+	Waiting []DeleteCandidate
+	Skipped []DeleteSkip
+	// NoLibrary is titles with a rule that a library filter can't place yet:
+	// no play of theirs is linked to Plex. They are checked once one is.
+	NoLibrary []string
+	Problems  []string
+	Kept      []store.PendingDelete
 }
 
 // DeleteScope limits auto-delete to chosen servers and libraries. Mode is
@@ -297,11 +300,12 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 				return nil, err
 			}
 			if !scopeAllows(scope.LibraryMode, scope.Libraries, libs) {
-				why := "Its Plex library isn't known yet, and a library filter is on (Master switch and scope, at the top)"
-				if len(libs) > 0 {
-					why = "Its Plex library (" + strings.Join(libs, ", ") + ") isn't in the libraries auto-delete covers (Master switch and scope, at the top)"
+				if len(libs) == 0 {
+					prev.NoLibrary = append(prev.NoLibrary, r.Title)
+					continue
 				}
-				prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", why})
+				prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", "Its Plex library (" + strings.Join(libs, ", ") +
+					") isn't in the libraries auto-delete covers (Master switch and scope, at the top)"})
 				continue
 			}
 		}
@@ -387,6 +391,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			prev.Kept = append(prev.Kept, p)
 		}
 	}
+	sort.Strings(prev.NoLibrary)
 	sort.Slice(prev.Kept, func(i, j int) bool {
 		return prev.Kept[i].Title+prev.Kept[i].Item < prev.Kept[j].Title+prev.Kept[j].Item
 	})

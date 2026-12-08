@@ -404,6 +404,13 @@ func TestAutoDeleteLibraryFilter(t *testing.T) {
 	if len(prev.Skipped) != 1 || prev.Skipped[0].Title != "Heat" || !strings.Contains(prev.Skipped[0].Why, "(Movies) isn't in the libraries") {
 		t.Fatalf("skipped: %+v", prev.Skipped)
 	}
+	// No play linked to Plex: listed once, by name, not as a held-back file.
+	if _, err := st.DB.Exec(`DELETE FROM plex_items`); err != nil {
+		t.Fatal(err)
+	}
+	if prev, _ := e.PreviewDeletes(ctx); len(prev.Skipped) != 0 || len(prev.NoLibrary) != 1 || prev.NoLibrary[0] != "Heat" {
+		t.Fatalf("unknown library: skipped %+v, no library %v", prev.Skipped, prev.NoLibrary)
+	}
 	e.SetAutoDeleteScope(ctx, DeleteScope{ServerMode: "include", Servers: []string{"sonarr"}})
 	if prev, _ := e.PreviewDeletes(ctx); len(prev.Skipped) != 1 || !strings.Contains(prev.Skipped[0].Why, "radarr isn't in the servers") {
 		t.Fatalf("server skipped: %+v", prev.Skipped)
