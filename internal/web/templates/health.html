@@ -53,6 +53,7 @@
   <div class="row">
     <form method="post" action="/backup"><button>Back up now</button></form>
     {{if .Backups}}<form method="post" action="/health/backups/check"><button class="ghost">Test all backups</button></form>{{end}}
+    {{if .OldBackups}}<form method="post" action="/health/backups/compress"><button class="ghost">Compress {{.OldBackups}} older backup{{if gt .OldBackups 1}}s{{end}}</button></form>{{end}}
     <span class="muted small">Every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}. <a href="/settings">Change</a></span>
   </div>
   <p class="muted small">Each new backup is opened and checked before it is kept: it decrypts, the database passes SQLite's own check, and its row counts match. One that fails is thrown away and never replaces a good one.</p>

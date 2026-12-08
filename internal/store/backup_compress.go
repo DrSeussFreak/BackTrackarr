@@ -4,10 +4,15 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/vault"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -116,4 +121,168 @@ func unzstdFile(src, dst string) error {
 		err = cerr
 	}
 	return err
+}
+
+// Recompressed is what RecompressBackup did to one file.
+type Recompressed struct {
+	Name          string
+	Before, After int64
+}
+
+// OldUncompressedBackups lists backups made before compression: .btbak files
+// holding the page-encrypted database, and plain .db or .db.gz copies.
+func (s *Store) OldUncompressedBackups() []string {
+	var out []string
+	for _, p := range s.backupPaths() {
+		switch {
+		case strings.HasSuffix(p, ".btbak"):
+			if s.enc == nil {
+				continue
+			}
+			if isPlain, err := vault.BackupIsPlain(p); err == nil && !isPlain {
+				out = append(out, p)
+			}
+		case strings.HasSuffix(p, ".db.gz"), strings.HasSuffix(p, ".db") && s.CompressBackups:
+			if s.enc == nil {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// RecompressBackup rewrites one older backup in the compressed form, with
+// the rebuildable caches left out. The new file is checked, its rows must
+// match, and only then does it replace the old one, keeping its date. A
+// .btbak keeps its name; a plain .db or .db.gz becomes .db.zst.
+func (s *Store) RecompressBackup(ctx context.Context, path string) (Recompressed, error) {
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	r := Recompressed{Name: filepath.Base(path)}
+	info, err := os.Stat(path)
+	if err != nil {
+		return r, err // rotated out since it was listed
+	}
+	r.Before = info.Size()
+	work, err := workDir(filepath.Dir(path))
+	if err != nil {
+		return r, err
+	}
+	defer os.RemoveAll(work)
+	plain := filepath.Join(work, archiveDB)
+	defer wipeFile(plain)
+
+	encrypted := strings.HasSuffix(path, ".btbak")
+	switch {
+	case encrypted:
+		if s.enc == nil {
+			return r, errors.New("encryption is off, so this backup can't be opened")
+		}
+		sealed := filepath.Join(work, "sealed.db")
+		defer removeDBFiles(sealed)
+		isPlain, err := vault.OpenFile(path, sealed, s.enc.Key)
+		if err != nil {
+			return r, err
+		}
+		if isPlain {
+			return r, errors.New("this backup is already compressed")
+		}
+		src, err := sql.Open("sqlite3", mustDSN(sealed, s.enc.Key, "mode=ro"))
+		if err != nil {
+			return r, err
+		}
+		target, err := sqliteDSN(plain, nil, "vfs=os")
+		if err == nil {
+			_, err = src.ExecContext(ctx, `VACUUM INTO ?`, target)
+		}
+		src.Close()
+		removeDBFiles(sealed)
+		if err != nil {
+			return r, errors.New("couldn't make a working copy; check free disk space")
+		}
+	case strings.HasSuffix(path, ".db.gz"):
+		if err := gunzipFile(path, plain); err != nil {
+			return r, errors.New("the file is incomplete or damaged")
+		}
+	case strings.HasSuffix(path, ".db"):
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return r, err
+		}
+		if err := os.WriteFile(plain, b, 0o600); err != nil {
+			return r, err
+		}
+	default:
+		return r, errors.New("this kind of backup isn't recompressed")
+	}
+	before, err := countAfterCheck(ctx, plain, nil)
+	if err != nil {
+		return r, err
+	}
+	if err := trimRebuildable(ctx, plain); err != nil {
+		return r, err
+	}
+	want, err := countAfterCheck(ctx, plain, nil)
+	if err != nil {
+		return r, err
+	}
+	if before == 0 {
+		return r, errors.New("this backup holds no rows, so it was left as it is")
+	}
+
+	dst := path
+	if !encrypted {
+		dst = strings.TrimSuffix(strings.TrimSuffix(path, ".gz"), ".db") + ".db.zst"
+	}
+	next := filepath.Join(filepath.Dir(path), ".recompress-"+filepath.Base(dst))
+	os.Remove(next)
+	defer os.Remove(next)
+	if encrypted {
+		err = vault.SealCompressed(plain, next, s.enc.Vault, s.enc.Key)
+	} else {
+		err = zstdFile(plain, next)
+	}
+	if err != nil {
+		return r, err
+	}
+
+	// Open the new file as a restore would; its rows must match.
+	check := filepath.Join(work, "check.db")
+	defer wipeFile(check)
+	if encrypted {
+		if _, err := vault.OpenFile(next, check, s.enc.Key); err != nil {
+			return r, err
+		}
+	} else if err := unzstdFile(next, check); err != nil {
+		return r, err
+	}
+	got, err := countAfterCheck(ctx, check, nil)
+	if err != nil {
+		return r, err
+	}
+	if got != want {
+		return r, fmt.Errorf("the new copy has %d rows, not %d, so the old backup was kept", got, want)
+	}
+	if _, err := os.Stat(path); err != nil {
+		return r, err // rotated out while this ran: don't bring it back
+	}
+	if err := os.Rename(next, dst); err != nil {
+		return r, err
+	}
+	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
+	if dst != path {
+		os.Remove(path)
+	}
+	if fi, err := os.Stat(dst); err == nil {
+		r.After = fi.Size()
+	}
+	r.Name = filepath.Base(dst)
+	s.recordCheck(ctx, dst, BackupCheck{At: time.Now().Unix(), OK: true, Rows: got})
+	s.forgetOldChecks(ctx)
+	return r, nil
+}
+
+func mustDSN(path string, key []byte, extra string) string {
+	dsn, _ := sqliteDSN(path, key, extra)
+	return dsn
 }

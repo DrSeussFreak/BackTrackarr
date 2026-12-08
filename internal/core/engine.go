@@ -650,6 +650,7 @@ func (e *Engine) ImportTrakt(ctx context.Context, user string, report func(strin
 
 // RunBackups writes a database snapshot shortly after start, then daily.
 func (e *Engine) RunBackups(ctx context.Context) {
+	e.scheduleRecompress(ctx)
 	t := time.NewTimer(e.nextBackup(ctx, time.Now()))
 	defer t.Stop()
 	for {

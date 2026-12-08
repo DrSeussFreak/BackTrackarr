@@ -56,6 +56,9 @@ type Store struct {
 	// CompressBackups compresses unencrypted snapshots with zstd (BACKUP_COMPRESS,
 	// on by default). Encrypted and standard backups are always compressed.
 	CompressBackups bool
+	// backupMu keeps a new backup (and its rotation) from running while an
+	// older backup is being recompressed.
+	backupMu sync.Mutex
 
 	// Same idea for book and game stats.
 	shelfGen   atomic.Int64
@@ -1037,6 +1040,8 @@ func (s *Store) EnsureSecret(ctx context.Context, key string) (string, error) {
 // Backup writes a consistent, compacted copy of the database to
 // <data>/backups and keeps only the newest `keep` copies.
 func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
 	dir := filepath.Join(s.dir, "backups")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

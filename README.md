@@ -105,7 +105,10 @@ a full copy, so every backup is compressed before it is encrypted (zstd for
 `.btbak` and plain backups, LZMA2 for standard `.7z` ones, typically 3–8×
 smaller), and saved lookups that BackTrackarr can fetch again (TMDB, OMDb,
 Comic Vine and Google Books details, AI model lists) are left out of the
-copy. `BACKUP_KEEP` controls how many are kept. Memory use
+copy. Backups made before compression are shrunk once, a few minutes after
+the update starts (or with **Compress older backups** on Health): each is
+rewritten, checked, and only then replaces the original, keeping its date.
+`BACKUP_KEEP` controls how many are kept. Memory use
 doesn't grow with the file: SQLite reads pages from disk and BackTrackarr
 caps its page cache at 8 MB.
 

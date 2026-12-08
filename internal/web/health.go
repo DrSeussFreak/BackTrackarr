@@ -14,6 +14,7 @@ func (s *Server) routesHealth(admin *http.ServeMux) {
 	admin.HandleFunc("POST /health/check", s.healthCheckNow)
 	admin.HandleFunc("POST /health/backups/check", s.healthVerifyBackups)
 	admin.HandleFunc("POST /health/standard", s.healthStandard)
+	admin.HandleFunc("POST /health/backups/compress", s.healthCompressBackups)
 }
 
 func size(n int64) string {
@@ -45,7 +46,7 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 	data := M{"Title": "Health", "Nav": "health", "Flash": takeFlash(w, r), "Report": rep, "Backups": rows,
 		"Size": size(stats.Size), "WAL": size(stats.WAL), "Free": size(stats.DiskFree), "Wasted": size(stats.Wasted()), "HasWaste": stats.Wasted() > 16<<20,
 		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
-		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning()}
+		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups())}
 	if rep != nil && rep.GrowthDay > 0 {
 		sign := "+"
 		g := rep.Growth
@@ -63,6 +64,14 @@ func (s *Server) healthCheckNow(w http.ResponseWriter, r *http.Request) {
 		return s.eng.HealthCheck(ctx, true, report)
 	})
 	back(w, r, "/health")
+}
+
+func (s *Server) healthCompressBackups(w http.ResponseWriter, r *http.Request) {
+	if !s.eng.StartRecompress() {
+		s.flash(w, r, "/health", "Nothing to compress, or it's already running.")
+		return
+	}
+	s.flash(w, r, "/health", "Compressing older backups. Each one is checked before it replaces the original.")
 }
 
 func (s *Server) healthVerifyBackups(w http.ResponseWriter, r *http.Request) {
