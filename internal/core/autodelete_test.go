@@ -388,4 +388,17 @@ func TestAutoDeleteLibraryFilter(t *testing.T) {
 			t.Errorf("%s: %d ready, want %d", name, got, c.want)
 		}
 	}
+	// Ruled out by the scope: the preview says why instead of leaving it out.
+	e.SetAutoDeleteScope(ctx, DeleteScope{LibraryMode: "include", Libraries: []string{"TV Shows"}})
+	prev, err := e.PreviewDeletes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prev.Skipped) != 1 || prev.Skipped[0].Title != "Heat" || !strings.Contains(prev.Skipped[0].Why, "(Movies) isn't in the libraries") {
+		t.Fatalf("skipped: %+v", prev.Skipped)
+	}
+	e.SetAutoDeleteScope(ctx, DeleteScope{ServerMode: "include", Servers: []string{"sonarr"}})
+	if prev, _ := e.PreviewDeletes(ctx); len(prev.Skipped) != 1 || !strings.Contains(prev.Skipped[0].Why, "radarr isn't in the servers") {
+		t.Fatalf("server skipped: %+v", prev.Skipped)
+	}
 }

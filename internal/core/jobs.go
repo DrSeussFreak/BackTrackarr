@@ -151,7 +151,9 @@ func (j *Jobs) Start(ctx context.Context, name string, fn func(ctx context.Conte
 	x := &job{JobStatus: JobStatus{ID: newJobID(), Name: name, State: JobRunning, Running: true, Message: "starting", Updated: time.Now()}, cancel: cancel}
 	j.m[x.ID] = x
 	j.mu.Unlock()
+	j.wg.Add(1) // so Wait, at shutdown, lets it finish too
 	go func() {
+		defer j.wg.Done()
 		defer cancel(nil)
 		err := j.callJob(name, func() error {
 			return fn(runCtx, func(msg string) { j.report(x, msg) })
@@ -171,7 +173,11 @@ func (j *Jobs) Start(ctx context.Context, name string, fn func(ctx context.Conte
 			x.State = JobDone
 		}
 		if j.OnFinish != nil {
-			go j.OnFinish(x.Name, x.State, x.Err)
+			j.wg.Add(1)
+			go func(name, state, msg string) {
+				defer j.wg.Done()
+				j.OnFinish(name, state, msg)
+			}(x.Name, x.State, x.Err)
 		}
 	}()
 	return true

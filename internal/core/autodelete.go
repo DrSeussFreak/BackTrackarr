@@ -285,7 +285,10 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 	}
 	var out, waitingNow []DeleteCandidate
 	for _, r := range rules {
+		// A title with a rule that the scope rules out is listed with the
+		// reason, so it doesn't look like auto-delete forgot it.
 		if !scopeAllows(scope.ServerMode, scope.Servers, []string{r.Instance}) {
+			prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", r.Instance + " isn't in the servers auto-delete covers (Master switch and scope, at the top)"})
 			continue
 		}
 		if scope.LibraryMode == "include" || scope.LibraryMode == "exclude" {
@@ -294,6 +297,11 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 				return nil, err
 			}
 			if !scopeAllows(scope.LibraryMode, scope.Libraries, libs) {
+				why := "Its Plex library isn't known yet, and a library filter is on (Master switch and scope, at the top)"
+				if len(libs) > 0 {
+					why = "Its Plex library (" + strings.Join(libs, ", ") + ") isn't in the libraries auto-delete covers (Master switch and scope, at the top)"
+				}
+				prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", why})
 				continue
 			}
 		}

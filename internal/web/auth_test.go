@@ -86,6 +86,9 @@ func newTestServer(t *testing.T, password string) (http.Handler, *store.Store) {
 	}
 	log := slog.New(slog.NewTextHandler(out, nil))
 	eng := core.New(context.Background(), cfg, st, nil, nil, log)
+	// A test can start a job (Delete now, an import) that is still writing
+	// when the test ends; let it finish before the store and folder go.
+	t.Cleanup(func() { eng.Jobs.Wait(10 * time.Second) })
 	return New(cfg, st, eng, log).Handler(), st
 }
 
