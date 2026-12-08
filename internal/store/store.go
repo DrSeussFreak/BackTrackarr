@@ -129,15 +129,12 @@ func OpenWith(dir string, enc *Encryption) (*Store, error) {
 }
 
 // maxConns is the size of the connection pool. WAL lets readers run beside
-// the one writer, so more connections mean pages don't queue behind jobs.
-// Each connection is its own SQLite instance with its own memory, so a small
-// container (128 MB is common) gets fewer of them.
-func maxConns() int {
-	if memlimit.Small() {
-		return 4
-	}
-	return 8
-}
+// the one writer, so more connections mean pages don't queue behind jobs:
+// with 4, the startup jobs' first passes held them all and pages waited a
+// minute or more after a restart. Each connection is its own SQLite instance
+// with its own memory, so a small container keeps 8 by giving each a small
+// cache (see dbPragmas).
+func maxConns() int { return 8 }
 
 // busyTimeoutMS is how long a single write waits for another writer.
 var busyTimeoutMS = 30000
@@ -153,7 +150,9 @@ func dbPragmas() string {
 	mem := "&_pragma=cache_size(-65536)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)" +
 		"&_pragma=soft_heap_limit(100663296)"
 	if memlimit.Small() {
-		mem = "&_pragma=cache_size(-4000)&_pragma=temp_store(FILE)&_pragma=soft_heap_limit(8388608)"
+		// 8 connections at 2 MB peak at about the same memory as 4 at 4 MB
+		// (56 MB in a test of 12 heavy sorts at once).
+		mem = "&_pragma=cache_size(-2000)&_pragma=temp_store(FILE)&_pragma=soft_heap_limit(8388608)"
 	}
 	return "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)" + mem +
 		"&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(2000)"

@@ -110,9 +110,8 @@ the update starts (or with **Compress older backups** on Health): each is
 rewritten, checked, and only then replaces the original, keeping its date.
 `BACKUP_KEEP` controls how many are kept. Memory use
 doesn't grow with the file: SQLite reads pages from disk. In a small
-container (the image's default) each database connection keeps a 4 MB page
-cache and there are at most 4; with `GOMEMLIMIT` at 512MiB or more it uses
-bigger caches and 8 connections for speed.
+container (the image's default) each of its 8 database connections keeps a
+2 MB page cache; with `GOMEMLIMIT` at 512MiB or more the caches are bigger.
 
 ## Streaming services (Netflix, Disney+, Hulu, Prime Video…)
 
