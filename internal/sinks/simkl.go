@@ -11,7 +11,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-const simklAPI = "https://api.simkl.com"
+var simklAPI = "https://api.simkl.com" // a var so tests can use a local server
 
 // Simkl implements live scrobbling, history sync and ratings against the
 // Simkl API (https://api.simkl.org). Create an app at https://simkl.com/settings/developer/.

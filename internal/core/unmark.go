@@ -4,22 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // UnmarkPlan is what Mark as unwatched would remove, shown before it runs.
-// It only ever changes BackTrackarr's own history: never Plex, and nothing
-// is sent to other services.
+// It changes BackTrackarr's own history and takes the same plays off the
+// connected services that keep watch history. Plex is never changed.
 type UnmarkPlan struct {
-	Title string
-	User  string
-	Plays int // plays that will be removed
-	Items int // movies or episodes they belong to
-	First string
-	Last  string
-	ids   []int64
+	Title    string
+	User     string
+	Plays    int // plays that will be removed
+	Items    int // movies or episodes they belong to
+	First    string
+	Last     string
+	Services []string // services the plays will also be removed from
+	NotSent  string   // why they won't be removed anywhere else, when Services is empty
+	ids      []int64
 }
 
 // PlanUnmark works out which of one person's plays Mark as unwatched would
@@ -76,12 +79,13 @@ func (e *Engine) PlanUnmark(ctx context.Context, req MarkRequest) (*UnmarkPlan, 
 		plan.Last = label
 	}
 	plan.Plays, plan.Items = len(rows), len(items)
+	plan.Services, plan.NotSent = e.removalNote(ctx, e.playEvents(ctx, rows))
 	return plan, nil
 }
 
-// Unmark removes the plays PlanUnmark found from the person's history. They
-// are remembered, so a later import or scan doesn't add them back; marking
-// the title watched again still works.
+// Unmark removes the plays PlanUnmark found from the person's history, and
+// from the services in plan.Services. They are remembered, so a later import
+// or scan doesn't add them back; marking the title watched again still works.
 func (e *Engine) Unmark(ctx context.Context, req MarkRequest) (string, error) {
 	plan, err := e.PlanUnmark(ctx, req)
 	if err != nil {
@@ -90,7 +94,7 @@ func (e *Engine) Unmark(ctx context.Context, req MarkRequest) (string, error) {
 	if plan.Plays == 0 {
 		return "Nothing to remove: " + plan.Title + " isn't in " + plan.User + "'s history.", nil
 	}
-	n, err := e.st.DeletePlays(ctx, plan.ids)
+	n, services, err := e.RemovePlays(ctx, plan.ids)
 	if err != nil {
 		return "", err
 	}
@@ -98,5 +102,9 @@ func (e *Engine) Unmark(ctx context.Context, req MarkRequest) (string, error) {
 	if n != 1 {
 		what = fmt.Sprintf("%d plays", n)
 	}
-	return fmt.Sprintf("Marked %s as unwatched: removed %s from %s's history.", plan.Title, what, plan.User), nil
+	msg := fmt.Sprintf("Marked %s as unwatched: removed %s from %s's history.", plan.Title, what, plan.User)
+	if len(services) > 0 {
+		msg += " Also removing it from " + strings.Join(services, ", ") + "."
+	}
+	return msg, nil
 }

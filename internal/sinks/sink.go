@@ -37,6 +37,19 @@ type MediaFilter interface {
 	CanSend(m model.Media) bool
 }
 
+// HistoryRemover is a sink that can take plays back off the service's
+// watch history, for plays removed here (Mark as unwatched, Remove).
+type HistoryRemover interface {
+	RemoveHistory(ctx context.Context, evs []model.Event) error
+}
+
+// WholeItemRemover is a HistoryRemover that can only remove a movie or
+// episode as a whole, not one dated play of it. Such a removal is only sent
+// once the person has no play of that item left here.
+type WholeItemRemover interface {
+	RemovesWholeItem() bool
+}
+
 // Troubled is a sink whose saved settings can't work.
 type Troubled interface {
 	Problem() string

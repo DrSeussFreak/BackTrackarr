@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
 
 // ManualSource marks plays someone recorded by hand ("Mark as watched").
@@ -36,6 +38,34 @@ func (s *Store) SelectPlays(ctx context.Context, sel PlaySel) ([]PlayRow, error)
 		return nil, err
 	}
 	return scanPlays(rows)
+}
+
+// PlaysByID reads plays with their media, in the order of ids. Ids that
+// aren't there are left out.
+func (s *Store) PlaysByID(ctx context.Context, ids []int64) ([]PlayRow, error) {
+	out := make([]PlayRow, 0, len(ids))
+	for _, id := range ids {
+		rows, err := s.DB.QueryContext(ctx, `SELECT `+playCols+` FROM plays p JOIN media m ON m.id=p.media_id WHERE p.id=?`, id)
+		if err != nil {
+			return nil, err
+		}
+		got, err := scanPlays(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got...)
+	}
+	return out, nil
+}
+
+// HasPlayOf reports whether the person still has a play of this movie or
+// episode (an episode can be recorded under more than one entry).
+func (s *Store) HasPlayOf(ctx context.Context, user string, m model.Media) bool {
+	var x int
+	err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE p.user=?1 AND (p.media_id=?2 OR (?3='episode' AND m.kind='episode' AND ?4<>'' AND m.show_title=?4 AND m.season=?5 AND m.episode=?6)) LIMIT 1`,
+		user, m.ID, m.Kind, m.ShowTitle, m.Season, m.Episode).Scan(&x)
+	return err == nil
 }
 
 // DeletePlay removes one play from history, and remembers it so an import

@@ -11,7 +11,7 @@
     <tr><td>Plays removed</td><td><b>{{.Plan.Plays}}</b></td></tr>
     <tr><td>{{if eq .Req.Kind "movie"}}Movie{{else}}Episodes{{end}}</td><td>{{.Plan.Items}}{{if gt .Plan.Items 1}} <span class="muted small">({{.Plan.First}} to {{.Plan.Last}})</span>{{end}}</td></tr>
     <tr><td>Plex</td><td>Not changed</td></tr>
-    <tr><td>Other services</td><td>Not changed <span class="muted small">(Trakt and others keep their copy)</span></td></tr>
+    <tr><td>Removed from other services</td><td>{{if .Plan.Services}}{{range $i, $s := .Plan.Services}}{{if $i}}, {{end}}{{$s}}{{end}}{{else}}None. <span class="muted small">{{.Plan.NotSent}}</span>{{end}}</td></tr>
   </table>
   <p class="small muted">Imports and scans won't add these plays back. Marking it watched again still works.</p>
   <form method="post" action="/unmark">

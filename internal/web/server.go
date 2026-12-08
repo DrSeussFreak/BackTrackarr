@@ -425,15 +425,20 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deletePlay(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err := s.st.DeletePlay(r.Context(), id); err != nil {
+	_, services, err := s.eng.RemovePlays(r.Context(), []int64{id})
+	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	msg := "Removed the play from history. Imports won't add it back."
+	if len(services) > 0 {
+		msg += " Also removing it from " + strings.Join(services, ", ") + "."
 	}
 	to := "/history"
 	if ref, err := url.Parse(r.Header.Get("Referer")); err == nil && ref.Path != "" {
 		to = safeBack(ref.RequestURI())
 	}
-	s.flash(w, r, to, "Removed the play from history. Imports won't add it back.")
+	s.flash(w, r, to, msg)
 }
 
 type sinkRow struct {

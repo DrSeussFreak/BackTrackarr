@@ -15,7 +15,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-const traktAPI = "https://api.trakt.tv"
+var traktAPI = "https://api.trakt.tv" // a var so tests can use a local server
 
 // Trakt implements live scrobbling, history sync, ratings and history import
 // against the Trakt v2 API. Create an app at https://trakt.tv/oauth/applications
@@ -222,6 +222,7 @@ func (t *Trakt) rate(ctx context.Context, h map[string]string, ev model.Event) e
 }
 
 type traktHistoryItem struct {
+	ID        int64     `json:"id"` // this one play's history id
 	WatchedAt time.Time `json:"watched_at"`
 	Type      string    `json:"type"`
 	Movie     *struct {

@@ -279,8 +279,22 @@ row of History and of a title's page has **Remove** for a single play. Mark
 as unwatched shows how many plays will go before anything changes, and works
 on one person's history at a time.
 
-- Only BackTrackarr's own history changes. Plex isn't changed, and Trakt and
-  other services keep their copy.
+- The plays are also removed from the connected services that keep watch
+  history, wherever they would have been sent: Trakt, Simkl and generic JSON
+  webhooks. The Mark as unwatched page lists them before anything changes.
+  Plays from a private library, or from people whose plays aren't sent, were
+  never sent, so nothing is removed elsewhere. Plex is never changed.
+  - Trakt: only the removed plays go. BackTrackarr finds each one in your
+    Trakt history by title and time (within 3 hours), so other plays of the
+    same title stay.
+  - Simkl keeps whether a title was watched, not separate plays, so a title
+    is unmarked there only once that person has no play of it left in
+    BackTrackarr. Removing one of several plays leaves Simkl as it is.
+  - JSON webhooks get `{"event":"removed","items":[...]}`.
+  - Floppy and Plex webhook relays have no way to remove a play, so they keep
+    theirs.
+  - Removals wait in the same delivery queue as plays sent, with the same
+    retries, shown on the Sync page.
 - A removed play stays removed: imports and scans don't add it back. Marking
   the title watched again still records a new play.
 

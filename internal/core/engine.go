@@ -354,7 +354,7 @@ func (e *Engine) processOne(ctx context.Context, s sinks.Sink) bool {
 	}
 	age := time.Since(time.Unix(row.CreatedAt, 0))
 	limit := 60 * time.Second
-	if row.Action == "history" {
+	if row.Action == "history" || row.Action == removeAction {
 		limit = 5 * time.Minute // a batch is up to 100 separate requests
 	}
 	cctx, cancel := context.WithTimeout(ctx, limit)
@@ -362,7 +362,30 @@ func (e *Engine) processOne(ctx context.Context, s sinks.Sink) bool {
 	filter, _ := s.(sinks.MediaFilter)
 
 	var sendErr error
-	if row.Action == "history" {
+	if row.Action == removeAction {
+		var evs []model.Event
+		if err := json.Unmarshal(row.Payload, &evs); err != nil {
+			_ = e.st.FinishOutbox(ctx, row.ID, "failed", err.Error())
+			return true
+		}
+		remover, ok := s.(sinks.HistoryRemover)
+		if !ok {
+			_ = e.st.FinishOutbox(ctx, row.ID, "dropped", "this service can't remove plays")
+			return true
+		}
+		keep := evs[:0]
+		for _, ev := range evs {
+			e.refreshIDs(ctx, &ev)
+			if filter == nil || filter.CanSend(ev.Media) {
+				keep = append(keep, ev)
+			}
+		}
+		if len(keep) == 0 {
+			_ = e.st.FinishOutbox(ctx, row.ID, "dropped", sinks.NoIDReason)
+			return true
+		}
+		sendErr = remover.RemoveHistory(cctx, keep)
+	} else if row.Action == "history" {
 		var evs []model.Event
 		if err := json.Unmarshal(row.Payload, &evs); err != nil {
 			_ = e.st.FinishOutbox(ctx, row.ID, "failed", err.Error())
