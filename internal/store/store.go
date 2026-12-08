@@ -79,8 +79,12 @@ type Store struct {
 	watchSynced bool
 	// Who has plays and how many, and how many plays came from each source:
 	// asked on many pages, and each reads every play (gencache.go).
-	usersC   genCache[[]NameCount]
-	sourcesC genCache[[]NameCount]
+	usersC genCache[[]NameCount]
+
+	// followedC is FollowedTitles per person, for the calendar.
+	followedMu sync.Mutex
+	followedC  map[string]*genCache[map[string]bool]
+	sourcesC   genCache[[]NameCount]
 	// What each person has played, for filtering recommendations (famMu).
 	seenSets map[string]cachedSeen
 	seenBusy map[string]bool // a watched set being rebuilt behind a page (famMu)
@@ -149,7 +153,7 @@ func dbPragmas() string {
 	mem := "&_pragma=cache_size(-65536)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)" +
 		"&_pragma=soft_heap_limit(100663296)"
 	if memlimit.Small() {
-		mem = "&_pragma=cache_size(-2000)&_pragma=temp_store(FILE)&_pragma=soft_heap_limit(8388608)"
+		mem = "&_pragma=cache_size(-4000)&_pragma=temp_store(FILE)&_pragma=soft_heap_limit(8388608)"
 	}
 	return "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)" + mem +
 		"&_pragma=journal_size_limit(67108864)&_pragma=wal_autocheckpoint(2000)"

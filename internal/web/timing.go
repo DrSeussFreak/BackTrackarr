@@ -45,7 +45,8 @@ func (s *Server) Warm(ctx context.Context) {
 	_, _ = s.st.SourceCounts(ctx)
 	if u := s.defaultUser(users); u != "" && ctx.Err() == nil {
 		_, _ = s.st.SeenSetNow(ctx, u)
-		_, _ = s.eng.UpNext(ctx, u) // the dashboard's Continue watching
+		_, _ = s.eng.UpNext(ctx, u)        // the dashboard's Continue watching
+		_, _ = s.st.FollowedTitles(ctx, u) // the calendar's "yours" marks
 	}
 	_, _ = s.st.ImportExtraCounts(ctx)
 	for _, kind := range []string{"", "game"} { // Books and Games totals

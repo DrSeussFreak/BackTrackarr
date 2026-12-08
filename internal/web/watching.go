@@ -447,22 +447,9 @@ func (s *Server) calendarPage(w http.ResponseWriter, r *http.Request) {
 // mineSet is shows someone has watched and titles on the watchlist, in
 // lower case, so the calendar can pick out what they follow.
 func (s *Server) mineSet(ctx context.Context, user string) map[string]bool {
-	out := map[string]bool{}
-	rows, err := s.st.DB.QueryContext(ctx, `SELECT DISTINCT m.show_title FROM plays p JOIN media m ON m.id=p.media_id
-		WHERE m.kind='episode' AND m.show_title IS NOT NULL AND (?1='' OR p.user=?1)`, user)
-	if err == nil {
-		for rows.Next() {
-			var t string
-			if rows.Scan(&t) == nil {
-				out[strings.ToLower(t)] = true
-			}
-		}
-		rows.Close()
-	}
-	if items, err := s.st.WatchItems(ctx, 0, ""); err == nil {
-		for _, it := range items {
-			out[strings.ToLower(it.Title)] = true
-		}
+	out, err := s.st.FollowedTitles(ctx, user)
+	if err != nil {
+		return map[string]bool{}
 	}
 	return out
 }
