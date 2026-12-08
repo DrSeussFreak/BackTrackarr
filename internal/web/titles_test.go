@@ -57,8 +57,28 @@ func TestTitlePagesAndMarkWatched(t *testing.T) {
 	if strings.Count(season, "Mark watched</a>") != 2 || !strings.Contains(season, "Part 1</a>") {
 		t.Errorf("season page should offer the two unwatched episodes:\n%s", season)
 	}
+	// Mark as unwatched: offered for the watched episode, previewed, then done.
+	seasonSam := c.get("/show?t=" + url.QueryEscape("Dark & Light") + "&s=1&user=sam").Body.String()
+	if strings.Count(seasonSam, "Mark unwatched</a>") != 1 || !strings.Contains(seasonSam, "Mark as unwatched…") {
+		t.Errorf("season page should offer Mark as unwatched for sam's episode:\n%s", seasonSam)
+	}
+	prev := c.get("/unmark?kind=season&show=" + url.QueryEscape("Dark & Light") + "&season=1&episode=1&user=sam&back=/history").Body.String()
+	if !strings.Contains(prev, "Plays removed</td><td><b>1</b>") || !strings.Contains(prev, "Not changed") {
+		t.Errorf("unmark preview:\n%s", prev)
+	}
+	if s, _ := st.Stats(ctx, "sam"); s.Episodes != 1 {
+		t.Fatal("the preview must not change anything")
+	}
+	if w := c.form("/unmark", url.Values{"kind": {"season"}, "show": {"Dark & Light"}, "season": {"1"}, "episode": {"1"}, "user": {"sam"}, "back": {"/history"}}); w.Code != 303 {
+		t.Fatalf("unmark: %d", w.Code)
+	}
+	if s, _ := st.Stats(ctx, "sam"); s.Episodes != 0 {
+		t.Fatal("Mark as unwatched should remove sam's play")
+	}
+	st.RecordPlay(ctx, first.ID, "sam", time.Unix(1700000000, 0), "manual", "TV", false)
 	ep := c.get(fmt.Sprintf("/title/%d", first.ID)).Body.String()
-	if !strings.Contains(ep, "1×") || !strings.Contains(ep, "plex-webhook") || !strings.Contains(ep, "8.0") {
+	// (Removed above, then marked again by hand, so it now reads "manual".)
+	if !strings.Contains(ep, "1×") || !strings.Contains(ep, "manual") || !strings.Contains(ep, "8.0") || !strings.Contains(ep, "Mark as unwatched…") {
 		t.Errorf("episode page:\n%s", ep)
 	}
 	if w := c.get("/show?t=Nope"); w.Code != 404 {

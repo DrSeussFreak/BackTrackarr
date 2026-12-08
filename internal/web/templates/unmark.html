@@ -1,0 +1,29 @@
+{{define "content"}}
+<div class="head"><h1>Mark as unwatched</h1></div>
+<section class="panel">
+  <h2>{{.Plan.Title}}</h2>
+  {{if not .Plan.Plays}}
+  <p><b>Nothing to remove.</b> {{person .Plan.User}} has no plays of this in their history.</p>
+  <a class="btn ghost" href="{{.Back}}">Back</a>
+  {{else}}
+  <p>From <b>{{person .Plan.User}}</b>'s history:</p>
+  <table class="kv">
+    <tr><td>Plays removed</td><td><b>{{.Plan.Plays}}</b></td></tr>
+    <tr><td>{{if eq .Req.Kind "movie"}}Movie{{else}}Episodes{{end}}</td><td>{{.Plan.Items}}{{if gt .Plan.Items 1}} <span class="muted small">({{.Plan.First}} to {{.Plan.Last}})</span>{{end}}</td></tr>
+    <tr><td>Plex</td><td>Not changed</td></tr>
+    <tr><td>Other services</td><td>Not changed <span class="muted small">(Trakt and others keep their copy)</span></td></tr>
+  </table>
+  <p class="small muted">Imports and scans won't add these plays back. Marking it watched again still works.</p>
+  <form method="post" action="/unmark">
+    <input type="hidden" name="kind" value="{{.Req.Kind}}">
+    <input type="hidden" name="id" value="{{.Req.MediaID}}">
+    <input type="hidden" name="show" value="{{.Req.Show}}">
+    <input type="hidden" name="season" value="{{.Req.Season}}">
+    <input type="hidden" name="episode" value="{{.Req.Episode}}">
+    <input type="hidden" name="user" value="{{.Plan.User}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    <div class="row"><button class="danger">Yes, remove {{if eq .Plan.Plays 1}}this play{{else}}these {{.Plan.Plays}} plays{{end}}</button> <a class="btn ghost" href="{{.Back}}">Cancel</a></div>
+  </form>
+  {{end}}
+</section>
+{{end}}

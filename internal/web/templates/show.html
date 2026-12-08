@@ -37,7 +37,7 @@
       <td class="mono small nowrap">{{.Released}}</td>
       <td>{{if .Plays}}<span class="ok">✓</span> {{.Plays}}×{{else}}<span class="muted">No</span>{{end}}</td>
       <td class="mono small nowrap">{{if .Last}}{{ts .Last}}{{end}}</td>
-      <td>{{if not .Plays}}{{if .Aired}}<a class="small" href="/mark?kind=season&show={{$.Show}}&season={{.Season}}&episode={{.Number}}&user={{$.User}}&back={{$.Back}}">Mark watched</a>{{else}}<span class="muted small">Not out yet</span>{{end}}{{end}}</td>
+      <td>{{if .Plays}}{{if $.User}}<a class="small" href="/unmark?kind=season&show={{$.Show}}&season={{.Season}}&episode={{.Number}}&user={{$.User}}&back={{$.Back}}">Mark unwatched</a>{{end}}{{else}}{{if .Aired}}<a class="small" href="/mark?kind=season&show={{$.Show}}&season={{.Season}}&episode={{.Number}}&user={{$.User}}&back={{$.Back}}">Mark watched</a>{{else}}<span class="muted small">Not out yet</span>{{end}}{{end}}</td>
     </tr>
     {{end}}
     </tbody>
@@ -74,6 +74,20 @@
     <button>Mark as watched…</button>
   </form>
 </section>
+{{if .Plays}}
+<section class="panel">
+  <h2>Mark as unwatched</h2>
+  <p class="small">Removes every play of {{if .IsSeason}}this season{{else}}the whole show{{end}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
+  <form method="get" action="/unmark" class="row markform">
+    <input type="hidden" name="kind" value="{{if .IsSeason}}season{{else}}show{{end}}">
+    <input type="hidden" name="show" value="{{.Show}}">
+    {{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}
+    <input type="hidden" name="back" value="{{.Back}}">
+    {{template "unmarkuser" .}}
+    <button class="ghost">Mark as unwatched…</button>
+  </form>
+</section>
+{{end}}
 {{template "jobs" .Jobs}}
 {{end}}
 {{end}}

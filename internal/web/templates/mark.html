@@ -31,7 +31,7 @@
     {{if .Plan.Plex}}<p><label class="check"><input type="checkbox" name="plex" value="1" checked> Also mark {{if eq .Plan.Plex 1}}it{{else}}these {{.Plan.Plex}}{{end}} watched in Plex</label></p>{{end}}
     <div class="row"><button>Yes, mark as watched</button> <a class="btn ghost" href="{{.Back}}">Cancel</a></div>
   </form>
-  <p class="small muted">Nothing is ever un-watched. To undo a play recorded here, delete it from the title's page.</p>
+  <p class="small muted">Changed your mind later? Use Mark as unwatched on the title's page.</p>
   {{end}}
 </section>
 {{end}}

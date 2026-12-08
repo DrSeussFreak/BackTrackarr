@@ -262,7 +262,7 @@ now, the day it came out (each episode at its own air date), or a date you
 pick. A preview shows exactly what will happen before anything changes.
 
 - Plays already recorded are left alone, and episodes that aren't out yet are
-  skipped. Nothing is ever un-watched.
+  skipped.
 - The plays go to your connected services like any other play. Plays from a
   private library stay here.
 - **Plex is changed only where it disagrees:** an item Plex still shows as
@@ -272,6 +272,17 @@ pick. A preview shows exactly what will happen before anything changes.
   `PLEX_ALLOW_WRITES`.
 - The episode list comes from your Plex library, or from TMDB (with a TMDB
   key) for a show Plex doesn't have.
+
+**Mark as unwatched, and removing plays.** The same pages have **Mark as
+unwatched**, for a movie, one episode, a season or a whole show, and every
+row of History and of a title's page has **Remove** for a single play. Mark
+as unwatched shows how many plays will go before anything changes, and works
+on one person's history at a time.
+
+- Only BackTrackarr's own history changes. Plex isn't changed, and Trakt and
+  other services keep their copy.
+- A removed play stays removed: imports and scans don't add it back. Marking
+  the title watched again still records a new play.
 
 ## Music
 

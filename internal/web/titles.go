@@ -28,6 +28,33 @@ func (s *Server) routesTitles(admin *http.ServeMux) {
 	admin.HandleFunc("GET /item/{id}", s.shelfItemPage)
 	admin.HandleFunc("GET /mark", s.markPreview)
 	admin.HandleFunc("POST /mark", s.markRun)
+	admin.HandleFunc("GET /unmark", s.unmarkPreview)
+	admin.HandleFunc("POST /unmark", s.unmarkRun)
+}
+
+// unmarkPreview shows which plays Mark as unwatched would remove. Nothing
+// changes until the person confirms.
+func (s *Server) unmarkPreview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	req := markRequest(q.Get)
+	back := safeBack(q.Get("back"))
+	plan, err := s.eng.PlanUnmark(r.Context(), req)
+	if err != nil {
+		s.flash(w, r, back, "Nothing was removed: "+err.Error()+".")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.render(w, "unmark", M{"Title": "Mark as unwatched", "Nav": "history", "Plan": plan, "Req": req, "Back": back})
+}
+
+func (s *Server) unmarkRun(w http.ResponseWriter, r *http.Request) {
+	req := markRequest(r.FormValue)
+	back := safeBack(r.FormValue("back"))
+	msg, err := s.eng.Unmark(r.Context(), req)
+	if err != nil {
+		msg = "Mark as unwatched didn't finish: " + err.Error() + "."
+	}
+	s.flash(w, r, back, msg)
 }
 
 func showURL(show string, season int) string {

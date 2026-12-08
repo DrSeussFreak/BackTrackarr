@@ -23,6 +23,29 @@ func (s *Server) routesAppAPI(admin *http.ServeMux) {
 	admin.HandleFunc("GET /api/show", s.apiShow)
 	admin.HandleFunc("GET /api/mark/plan", s.apiMarkPlan)
 	admin.HandleFunc("POST /api/mark", s.apiMark)
+	admin.HandleFunc("GET /api/unmark/plan", s.apiUnmarkPlan)
+	admin.HandleFunc("POST /api/unmark", s.apiUnmark)
+}
+
+// apiUnmarkPlan says which plays Mark as unwatched would remove.
+func (s *Server) apiUnmarkPlan(w http.ResponseWriter, r *http.Request) {
+	plan, err := s.eng.PlanUnmark(r.Context(), markRequest(r.URL.Query().Get))
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, "Nothing would be removed: "+err.Error()+".")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, M{"title": plan.Title, "user": plan.User, "plays": plan.Plays, "items": plan.Items, "first": plan.First, "last": plan.Last})
+}
+
+// apiUnmark removes those plays from one person's history (never from Plex).
+func (s *Server) apiUnmark(w http.ResponseWriter, r *http.Request) {
+	msg, err := s.eng.Unmark(r.Context(), markRequest(r.FormValue))
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, "Mark as unwatched didn't finish: "+err.Error()+".")
+		return
+	}
+	writeJSON(w, M{"ok": true, "message": msg})
 }
 
 type apiPerson struct {

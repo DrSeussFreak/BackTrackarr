@@ -172,7 +172,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["badges"] = s.splitBadges
 	fm["watchlink"] = s.watchLink
 	fm["asset"] = assetURL
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "ratingsfill", "item", "notifications"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -429,11 +429,11 @@ func (s *Server) deletePlay(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	to := r.Header.Get("Referer")
-	if to == "" {
-		to = "/history"
+	to := "/history"
+	if ref, err := url.Parse(r.Header.Get("Referer")); err == nil && ref.Path != "" {
+		to = safeBack(ref.RequestURI())
 	}
-	back(w, r, to)
+	s.flash(w, r, to, "Removed the play from history. Imports won't add it back.")
 }
 
 type sinkRow struct {

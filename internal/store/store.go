@@ -357,6 +357,9 @@ func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at t
 		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.Local)
 		from, to = start.Unix(), start.AddDate(0, 0, 1).Unix()-1
 	}
+	if source != ManualSource && s.wasRemoved(ctx, mediaID, user, from, to) {
+		return false, nil // removed from history on purpose: an import doesn't bring it back
+	}
 	var x int
 	err := s.q(ctx).QueryRowContext(ctx, `SELECT 1 FROM plays WHERE media_id=? AND user=? AND watched_at BETWEEN ? AND ? LIMIT 1`,
 		mediaID, user, from, to).Scan(&x)
@@ -387,12 +390,6 @@ func (s *Store) isDailyShow(ctx context.Context, mediaID int64) bool {
 		return false
 	}
 	return kind == "episode" && season.Int64 >= 1900 && episode.Int64 == 0
-}
-
-func (s *Store) DeletePlay(ctx context.Context, id int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM plays WHERE id=?`, id)
-	s.gen.Add(1)
-	return err
 }
 
 type PlayRow struct {

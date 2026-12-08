@@ -108,13 +108,17 @@
       <td><span class="tag {{.Media.Kind}}">{{.Media.Kind}}</span>{{if .Private}}<span class="tag private" title="Private library: never sent to other services">private</span>{{end}} {{titlelinks .Media}}</td>
       <td>{{if .User}}<a href="/?user={{.User}}" title="{{person .User}}: history and totals">{{person .User}}</a>{{else}}<span class="muted">nobody</span>{{end}}</td>
       <td class="muted">{{.Source}}{{if .Player}} · {{.Player}}{{end}}</td>
-      <td><form method="post" action="/plays/{{.ID}}/delete" onsubmit="return confirm('Delete this play from local history?')"><button class="link" title="Delete">✕</button></form></td>
+      <td><form method="post" action="/plays/{{.ID}}/delete" onsubmit="return confirm('Remove this play from history? Imports won\'t add it back. Plex isn\'t changed.')"><button class="link small" title="Remove this play from history">Remove</button></form></td>
     </tr>
   {{else}}
     <tr><td colspan="5" class="muted">Nothing here yet.</td></tr>
   {{end}}
   </tbody>
 </table>
+{{end}}
+
+{{define "unmarkuser"}}
+<label class="small">For <select name="user">{{$d := .DefaultUser}}{{if .User}}{{$d = .User}}{{end}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{person .Name}}</option>{{else}}<option value="{{$d}}">{{person $d}}</option>{{end}}</select></label>
 {{end}}
 
 {{define "markfields"}}

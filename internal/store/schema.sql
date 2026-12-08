@@ -470,4 +470,14 @@ CREATE TABLE IF NOT EXISTS jobs (
   updated    INTEGER NOT NULL,
   done       INTEGER NOT NULL DEFAULT 0,
   total      INTEGER NOT NULL DEFAULT 0
-) WITHOUT ROWID
+) WITHOUT ROWID;
+
+-- Plays someone removed from their history. Imports and scans don't add a
+-- play back when it matches one of these; marking it watched again does.
+CREATE TABLE IF NOT EXISTS removed_plays (
+  media_id   INTEGER NOT NULL,
+  user       TEXT    NOT NULL DEFAULT '',
+  watched_at INTEGER NOT NULL,
+  removed_at INTEGER NOT NULL,
+  PRIMARY KEY (media_id, user, watched_at)
+)

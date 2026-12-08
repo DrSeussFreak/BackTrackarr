@@ -104,6 +104,7 @@ button, .btn { font: inherit; font-size: 14px; background: var(--accent); color:
 button:hover, .btn:hover { filter: brightness(1.08); text-decoration: none; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.ghost, .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 button.link { background: none; border: 0; color: var(--muted); padding: 0 4px; }
 button.link:hover { color: var(--bad); }
 input, select { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }

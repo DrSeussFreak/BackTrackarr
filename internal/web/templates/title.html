@@ -38,6 +38,19 @@
     <button>Mark as watched…</button>
   </form>
 </section>
+{{if .Plays}}
+<section class="panel">
+  <h2>Mark as unwatched</h2>
+  <p class="small">Removes every play of this {{.Media.Kind}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
+  <form method="get" action="/unmark" class="row markform">
+    <input type="hidden" name="kind" value="{{.Media.Kind}}">
+    <input type="hidden" name="id" value="{{.Media.ID}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    {{template "unmarkuser" .}}
+    <button class="ghost">Mark as unwatched…</button>
+  </form>
+</section>
+{{end}}
 {{end}}
 {{end}}
 {{end}}
