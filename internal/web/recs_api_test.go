@@ -118,3 +118,25 @@ func TestWebsiteButtonsAnswerJSON(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
+
+// Thousands of ignored titles (an imported watchlist) don't all land on the
+// page: the latest 200 show, and a search finds the rest.
+func TestManyIgnoredTitles(t *testing.T) {
+	h, st := newTestServer(t, "")
+	ctx := context.Background()
+	for i := 0; i < 250; i++ {
+		if err := st.IgnoreRec(ctx, "", "movie", "Film "+strconv.Itoa(i), 2000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := newClient(t, h, "10.0.4.12")
+	body := c.get("/recs").Body.String()
+	if !strings.Contains(body, "250 titles ignored") || !strings.Contains(body, "Showing the 200 most recent") || strings.Count(body, "/recs/unignore") != 200 {
+		t.Fatalf("page: %d restore buttons", strings.Count(body, "/recs/unignore"))
+	}
+	body = c.get("/recs?ignored=film+7").Body.String()
+	// Film 7 and Film 70-79: 11 matches.
+	if !strings.Contains(body, "11 matches") || strings.Count(body, "/recs/unignore") != 11 {
+		t.Fatalf("search: %d restore buttons", strings.Count(body, "/recs/unignore"))
+	}
+}

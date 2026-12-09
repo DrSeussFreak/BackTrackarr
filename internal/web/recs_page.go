@@ -44,6 +44,9 @@ type recSourceGroup struct {
 	Sources []core.RecSource
 }
 
+// ignoredShown is how many set-aside titles the page lists at once.
+const ignoredShown = 200
+
 // recsUser is whose recommendations the page shows.
 func (s *Server) recsUser(r *http.Request, users []store.NameCount) string {
 	if r.URL.Query().Has("user") {
@@ -115,9 +118,17 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Set aside is for ignored titles only; watched ones are in the history.
+	// The list can run to thousands (an imported watchlist), so the page
+	// shows the latest ones, or those matching a search.
 	ignored := aside[:0:0]
+	ignoredTotal := 0
+	find := strings.ToLower(strings.TrimSpace(q.Get("ignored")))
 	for _, a := range aside {
-		if !a.Watched {
+		if a.Watched {
+			continue
+		}
+		ignoredTotal++
+		if len(ignored) < ignoredShown && (find == "" || strings.Contains(strings.ToLower(a.Title), find)) {
 			ignored = append(ignored, a)
 		}
 	}
@@ -220,7 +231,7 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	data := M{"Title": "Recommendations", "Nav": "recs", "Users": users, "User": user,
 		"Providers": s.eng.AIProviders(), "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "Cfg": s.cfg,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r),
-		"SourceGroups": groups, "SourcesChecked": checked, "SourcesTotal": len(sources), "Ignored": ignored,
+		"SourceGroups": groups, "SourcesChecked": checked, "SourcesTotal": len(sources), "Ignored": ignored, "IgnoredTotal": ignoredTotal, "IgnoredFind": find, "IgnoredShown": ignoredShown,
 		"Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "LastRun": last, "RefreshHours": int(every.Hours()),
 		"Recs": rows, "Total": total, "Matching": len(shown), "From": from + 1, "To": from + len(rows), "View": view, "Pages": pages,
 		"MovieTo": inst["movie"], "ShowTo": inst["show"], "Runs": runs, "Problem": problem,

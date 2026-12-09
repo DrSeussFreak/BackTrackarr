@@ -19,7 +19,7 @@ var pageFields = map[string][]string{
 	"comics":    {"Title", "Comics", "Stats", "Q", "Next", "HasMore", "Jobs", "Refresh"},
 	"shelf":     {"Title", "IsGames", "Type", "Stats", "Items", "Recent", "Statuses", "Q", "NextURL", "HasMore", "Jobs", "Refresh"},
 	"recs": {"Title", "Users", "User", "Providers", "HasSeerr", "HasClaude", "HasGemini", "Jobs", "Refresh", "SourceGroups",
-		"SourcesChecked", "SourcesTotal", "Ignored", "Pickers", "LastRun", "RefreshHours", "Recs", "Total", "Matching",
+		"SourcesChecked", "SourcesTotal", "Ignored", "IgnoredTotal", "IgnoredFind", "IgnoredShown", "Pickers", "LastRun", "RefreshHours", "Recs", "Total", "Matching",
 		"From", "To", "View", "Pages", "MovieTo", "ShowTo", "Problem"},
 	"show": {"Title", "Missing", "Show", "User", "Users", "DefaultUser", "Dropped", "Ratings", "Info", "Episodes", "Seasons",
 		"Season", "IsSeason", "Plays", "Watched", "Total", "Last", "WatchID", "Lists", "Checkin", "MyRating", "RateFor", "RateTo",

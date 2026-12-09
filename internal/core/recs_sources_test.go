@@ -958,3 +958,45 @@ func TestFixRecWatchedDates(t *testing.T) {
 		t.Fatalf("Thief's hand-added play should be on 1981: %+v", rows)
 	}
 }
+
+// The Trakt watchlist and lists move, once, to everyone's ignored
+// recommendations; anything added here stays on the watchlist.
+func TestMoveTraktWatchlistToIgnored(t *testing.T) {
+	eng, st := recEngine(t, &aiFake{})
+	ctx := context.Background()
+	m := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995}
+	if err := st.UpsertMedia(ctx, &m); err != nil {
+		t.Fatal(err)
+	}
+	st.RecordPlay(ctx, m.ID, "sam", time.Now().Add(-time.Hour), "test", "", false)
+	list, err := st.CreateWatchList(ctx, "Trakt favourites", "trakt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(it store.WatchItem) {
+		if _, _, err := st.AddWatchItem(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(store.WatchItem{Kind: "movie", Title: "Thief", Year: 1981, Source: "trakt"})
+	add(store.WatchItem{Kind: "show", Title: "Red Dwarf", Year: 1988, Source: "trakt", ListID: list})
+	add(store.WatchItem{Kind: "movie", Title: "Ronin", Year: 1998, Source: "web"})
+
+	if n := eng.MoveTraktWatchlistToIgnored(ctx); n != 2 {
+		t.Fatalf("moved %d, want 2", n)
+	}
+	if n := eng.MoveTraktWatchlistToIgnored(ctx); n != 0 {
+		t.Fatalf("second run moved %d", n)
+	}
+	left, _ := st.WatchItems(ctx, 0, "")
+	if len(left) != 1 || left[0].Title != "Ronin" {
+		t.Fatalf("watchlist left: %+v", left)
+	}
+	if _, ok := st.WatchListByID(ctx, list); ok {
+		t.Error("the emptied Trakt list should be gone")
+	}
+	ign, _ := st.IgnoredSet(ctx, "sam")
+	if len(ign) != 2 {
+		t.Fatalf("sam's ignored: %v", ign)
+	}
+}

@@ -186,10 +186,19 @@
 </section>
 {{end}}
 
-{{if .Ignored}}
+{{if .IgnoredTotal}}
 <section class="panel" id="ignored">
-  <details>
-    <summary><b>Set aside</b> <span class="muted small">{{len .Ignored}} {{if eq (len .Ignored) 1}}title{{else}}titles{{end}} ignored, which won't be recommended{{if .User}} to {{person .User}}{{end}}</span></summary>
+  <details{{if .IgnoredFind}} open{{end}}>
+    <summary><b>Set aside</b> <span class="muted small">{{.IgnoredTotal}} {{if eq .IgnoredTotal 1}}title{{else}}titles{{end}} ignored, which won't be recommended{{if .User}} to {{person .User}}{{end}}</span></summary>
+    {{if gt .IgnoredTotal .IgnoredShown}}
+    <form method="get" action="/recs#ignored" class="row">
+      <input type="hidden" name="user" value="{{.User}}">
+      <input type="search" name="ignored" value="{{.IgnoredFind}}" placeholder="Find an ignored title" aria-label="Find an ignored title">
+      <button class="ghost">Find</button>
+    </form>
+    <p class="muted small">{{if .IgnoredFind}}{{len .Ignored}} {{if eq (len .Ignored) 1}}match{{else}}matches{{end}}{{if eq (len .Ignored) .IgnoredShown}} (the first {{.IgnoredShown}}){{end}}.{{else}}Showing the {{.IgnoredShown}} most recent. Search to find others.{{end}}</p>
+    {{end}}
+    {{if not .Ignored}}<p class="muted">No ignored title matches “{{.IgnoredFind}}”.</p>{{end}}
     <table>
       <tbody>
       {{range .Ignored}}
