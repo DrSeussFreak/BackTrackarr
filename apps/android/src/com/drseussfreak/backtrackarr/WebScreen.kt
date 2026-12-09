@@ -82,9 +82,14 @@ class WebScreen(app: MainActivity, private val start: String, private val login:
                 mainFrameFailed = false
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                fitPage(view)
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 if (mainFrameFailed) return
                 errorView.visibility = View.GONE
+                fitPage(view)
                 CookieManager.getInstance().flush()
                 val t = view.title
                 if (!login && !t.isNullOrEmpty() && !t.startsWith("http")) {
@@ -137,9 +142,30 @@ class WebScreen(app: MainActivity, private val start: String, private val login:
         }
     }
 
-    /** Links to a title or a show open the app's own page for it. */
+    /**
+     * The app shows its own header and tabs, so the site's header is hidden
+     * here (not on the sign-in page). The page is otherwise the site's own.
+     */
+    private fun fitPage(view: WebView) {
+        if (login) return
+        view.evaluateJavascript("""(function(){if(document.getElementById('bt-app-css'))return;var s=document.createElement('style');s.id='bt-app-css';s.textContent='header.top{display:none!important}main{padding-top:16px}';(document.head||document.documentElement).appendChild(s);})()""", null)
+    }
+
+    /**
+     * Links to a title or a show open the app's own page for it, a link to
+     * one of the main tabs opens that tab, and search opens the app's search.
+     */
     private fun openNative(target: Uri): Boolean {
         val path = target.path ?: return false
+        if (target.query.isNullOrEmpty()) {
+            val t = app.tabs.indexOfFirst { it.path == path || it.path == path.trimEnd('/') && path.length > 1 }
+            if (t >= 0 && app.selectTabIfOther(t)) return true
+        }
+        if (path.trimEnd('/') == url().let { Uri.parse(it).path?.trimEnd('/') }) return false // this page's own filters and paging
+        app.nativeFor(target.toString())?.let {
+            app.push(it)
+            return true
+        }
         val m = Regex("^/title/(\\d+)/?$").find(path)
         if (m != null) {
             app.push(TitleScreen(app, m.groupValues[1].toLong()))

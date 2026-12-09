@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,10 +16,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -86,17 +89,36 @@ data class Person(val name: String, val display: String, val plays: Long)
  * Sign-in happens on the site's own login page in a WebView, so the app never
  * handles a password; the API calls then carry that session's cookie.
  */
+/** One of the site's main tabs: its label and the page it starts on. */
+class Tab(val label: String, val path: String, val make: (MainActivity) -> Screen)
+
 class MainActivity : Activity() {
     lateinit var ui: Ui
     private lateinit var content: FrameLayout
     private lateinit var backButton: ImageView
+    private lateinit var brand: ImageView
     private lateinit var titleView: TextView
-    private lateinit var refreshButton: ImageView
+    private lateinit var searchButton: ImageView
     private lateinit var personButton: TextView
-    private lateinit var nav: LinearLayout
-    private val navItems = ArrayList<Pair<ImageView, TextView>>()
+    private lateinit var adminButton: ImageView
+    private lateinit var strip: HorizontalScrollView
+    private lateinit var stripLine: View
+    private val tabViews = ArrayList<TextView>()
 
-    private val stacks = Array(5) { ArrayList<Screen>() }
+    /** The site's nav, in its order (internal/web/templates/layout.html). */
+    val tabs = listOf(
+        Tab("Home", "/") { DashboardScreen(it) },
+        Tab("History", "/history") { HistoryScreen(it) },
+        Tab("Watchlist", "/watchlist") { WatchlistScreen(it) },
+        Tab("Calendar", "/calendar") { CalendarScreen(it) },
+        Tab("For you", "/recs") { RecsScreen(it) },
+        Tab("Streaming", "/streaming") { StreamingScreen(it) },
+        Tab("Library", "/library") { LibraryScreen(it) },
+        Tab("Books", "/books") { ShelfScreen(it, false) },
+        Tab("Games", "/games") { ShelfScreen(it, true) },
+        Tab("Comics", "/comics") { ComicsScreen(it) })
+
+    private val stacks = Array(tabs.size) { ArrayList<Screen>() }
     private var tab = 0
     private var modal: Screen? = null
     private var current: Screen? = null
@@ -105,10 +127,12 @@ class MainActivity : Activity() {
     var people: List<Person> = emptyList()
     var filePicked: ValueCallback<Array<Uri>>? = null
     private var openShow: String? = null
+    private var openTo: String? = null // a screen a widget asked for
     private var signIns = 0 // sign-ins in a row that the API still refused
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        C.use(this)
         ui = Ui(this)
 
         val root = FrameLayout(this)
@@ -120,16 +144,20 @@ class MainActivity : Activity() {
                 WindowInsets.CONSUMED
             }
         } else {
+            @Suppress("DEPRECATION")
             root.fitsSystemWindows = true
         }
         val column = ui.vbox()
-        column.addView(buildTopBar(), LinearLayout.LayoutParams(MATCH, ui.dp(60)))
+        column.addView(buildTopBar(), LinearLayout.LayoutParams(MATCH, ui.dp(56)))
+        strip = buildStrip()
+        column.addView(strip, LinearLayout.LayoutParams(MATCH, ui.dp(46)))
+        stripLine = View(this).apply { setBackgroundColor(C.LINE) }
+        column.addView(stripLine, LinearLayout.LayoutParams(MATCH, 1))
         content = FrameLayout(this).apply { setBackgroundColor(C.BG) }
         column.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        nav = buildNav()
-        column.addView(nav, LinearLayout.LayoutParams(MATCH, ui.dp(68)))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
+        styleSystemBars() // needs the window's views, so after setContentView
 
         CookieManager.getInstance().setAcceptCookie(true)
         takeIntent(intent)
@@ -141,82 +169,103 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------- the frame: top bar and bottom navigation ----------
+    /** Light or dark status and navigation bar icons, to match the page. */
+    @Suppress("DEPRECATION")
+    private fun styleSystemBars() {
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = C.BAR
+            window.navigationBarColor = C.BAR
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (C.dark) 0 else light, light)
+        } else if (!C.dark) {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+
+    /** The phone switched between light and dark: start again in the new colours. */
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        val was = C.dark
+        C.use(this)
+        if (was != C.dark) recreate()
+    }
+
+    // ---------- the frame: the site's header and its tabs ----------
+
+    private fun roundIcon(res: Int, label: String, go: () -> Unit): ImageView = ui.icon(res, C.MUTED).apply {
+        setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
+        background = ui.pressable(null, 22)
+        contentDescription = label
+        setOnClickListener { go() }
+    }
 
     private fun buildTopBar(): View {
         val bar = ui.hbox().apply {
             setBackgroundColor(C.BAR)
-            setPadding(ui.dp(4), 0, ui.dp(8), 0)
+            setPadding(ui.dp(4), 0, ui.dp(6), 0)
         }
-        backButton = ui.icon(R.drawable.ic_back, C.INK).apply {
-            setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-            background = ui.pressable(null, 24)
-            contentDescription = "Back"
-            setOnClickListener { goBack() }
+        backButton = roundIcon(R.drawable.ic_back, "Back") { goBack() }.apply { setColorFilter(C.INK) }
+        bar.addView(backButton, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
+        brand = ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher_logo)
+            contentDescription = null
+            setOnClickListener { selectTab(0) }
         }
-        bar.addView(backButton, LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
-        titleView = ui.text("BackTrackarr", 20f, C.INK, true).apply {
+        bar.addView(brand, LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { marginStart = ui.dp(10) })
+        titleView = ui.text("BackTrackarr", 18f, C.INK, true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(ui.dp(10), 0, ui.dp(6), 0)
+            letterSpacing = -0.01f
+            setPadding(ui.dp(8), 0, ui.dp(4), 0)
         }
         bar.addView(titleView, LinearLayout.LayoutParams(0, WRAP, 1f))
-        refreshButton = ui.icon(R.drawable.ic_refresh, C.MUTED).apply {
-            setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
-            background = ui.pressable(null, 24)
-            contentDescription = "Refresh"
-            setOnClickListener { current?.refresh() }
-        }
-        bar.addView(refreshButton, LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)))
-        personButton = ui.text("", 15f, C.INK, true).apply {
+        searchButton = roundIcon(R.drawable.ic_search, "Search titles") { openSearch() }
+        bar.addView(searchButton, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
+        personButton = ui.text("", 14f, C.INK, true).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = ui.dp(150)
-            minHeight = ui.dp(44)
-            setPadding(ui.dp(14), 0, ui.dp(14), 0)
-            background = ui.pressable(ui.rounded(C.PANEL2, 22), 22)
+            maxWidth = ui.dp(120)
+            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            background = ui.pressable(ui.rounded(C.BG, 99, C.LINE), 99)
             contentDescription = "Choose whose plays to show"
             setOnClickListener { pickPerson() }
         }
-        bar.addView(personButton, LinearLayout.LayoutParams(WRAP, ui.dp(44)).apply { marginStart = ui.dp(4) })
+        bar.addView(personButton, LinearLayout.LayoutParams(WRAP, ui.dp(36)).apply { marginStart = ui.dp(2) })
+        adminButton = roundIcon(R.drawable.ic_settings, "Admin: settings, imports and upkeep") { openAdmin() }
+        bar.addView(adminButton, LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)).apply { marginStart = ui.dp(2) })
         return bar
     }
 
-    private fun buildNav(): LinearLayout {
-        val bar = ui.hbox().apply { setBackgroundColor(C.BAR) }
-        val items = listOf(
-            R.drawable.ic_home to "Home", R.drawable.ic_history to "History", R.drawable.ic_play to "Playing",
-            R.drawable.ic_star to "For you", R.drawable.ic_menu to "More")
-        items.forEachIndexed { i, (icon, label) ->
-            val item = ui.vbox().apply {
+    /** The site's tab row, scrolling sideways as it does on a phone. */
+    private fun buildStrip(): HorizontalScrollView {
+        val row = ui.hbox().apply {
+            setBackgroundColor(C.BAR)
+            setPadding(ui.dp(10), 0, ui.dp(10), ui.dp(6))
+        }
+        tabs.forEachIndexed { i, t ->
+            val v = ui.text(t.label, 14f, C.MUTED, true).apply {
                 gravity = Gravity.CENTER
-                background = ui.pressable(null, 20)
+                setPadding(ui.dp(13), 0, ui.dp(13), 0)
                 isClickable = true
-                contentDescription = label
+                contentDescription = t.label
                 setOnClickListener { selectTab(i) }
             }
-            val image = ui.icon(icon, C.MUTED, 26)
-            val text = ui.text(label, 12f, C.MUTED, true).apply { gravity = Gravity.CENTER }
-            item.addView(image)
-            item.addView(text)
-            navItems.add(image to text)
-            bar.addView(item, LinearLayout.LayoutParams(0, MATCH, 1f))
+            tabViews.add(v)
+            row.addView(v, LinearLayout.LayoutParams(WRAP, ui.dp(36)).apply { marginEnd = ui.dp(2) })
         }
-        return bar
-    }
-
-    private fun rootScreen(i: Int): Screen = when (i) {
-        0 -> DashboardScreen(this)
-        1 -> HistoryScreen(this)
-        2 -> NowPlayingScreen(this)
-        3 -> RecsScreen(this)
-        else -> MoreScreen(this)
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(C.BAR)
+            addView(row, FrameLayout.LayoutParams(WRAP, MATCH))
+        }
     }
 
     private fun stack(): ArrayList<Screen> {
         val s = stacks[tab]
-        if (s.isEmpty()) s.add(rootScreen(tab))
+        if (s.isEmpty()) s.add(tabs[tab].make(this))
         return s
     }
 
@@ -237,18 +286,24 @@ class MainActivity : Activity() {
 
     fun updateBars() {
         val s = current ?: return
-        titleView.text = s.title
-        backButton.visibility = if (modal == null && (stacks[tab].size > 1 || tab != 0)) View.VISIBLE else View.GONE
-        titleView.setPadding(ui.dp(if (backButton.visibility == View.VISIBLE) 2 else 12), 0, ui.dp(6), 0)
-        refreshButton.visibility = if (s.refreshable) View.VISIBLE else View.GONE
-        personButton.visibility = if (modal == null && me != null && people.isNotEmpty()) View.VISIBLE else View.GONE
+        val inStack = modal == null && stacks[tab].size > 1
+        titleView.text = if (inStack || modal != null) s.title else "BackTrackarr"
+        backButton.visibility = if (inStack) View.VISIBLE else View.GONE
+        brand.visibility = if (inStack) View.GONE else View.VISIBLE
+        val ready = modal == null && me != null
+        searchButton.visibility = if (ready) View.VISIBLE else View.GONE
+        adminButton.visibility = if (ready) View.VISIBLE else View.GONE
+        adminButton.setColorFilter(if (current is AdminScreen) C.INK else C.MUTED)
+        personButton.visibility = if (ready && people.size > 1) View.VISIBLE else View.GONE
         personButton.text = if (person == "all") "Everyone ▾" else display(person) + " ▾"
-        nav.visibility = if (modal == null) View.VISIBLE else View.GONE
-        navItems.forEachIndexed { i, (image, label) ->
-            val color = if (i == tab) C.ACCENT else C.MUTED
-            image.drawable.setTint(color)
-            label.setTextColor(color)
+        strip.visibility = if (modal == null) View.VISIBLE else View.GONE
+        stripLine.visibility = strip.visibility
+        tabViews.forEachIndexed { i, v ->
+            val on = i == tab
+            v.setTextColor(if (on) C.INK else C.MUTED)
+            v.background = if (on) ui.rounded(C.BG, 99, C.LINE) else ui.pressable(null, 99)
         }
+        tabViews.getOrNull(tab)?.let { v -> strip.post { strip.smoothScrollTo(maxOf(0, v.left - ui.dp(40)), 0) } }
     }
 
     fun push(s: Screen) {
@@ -265,17 +320,35 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun selectTab(i: Int) {
-        if (modal != null) return
-        if (i == tab) { // tapping the open tab goes back to its start
+    /** Opens a tab. Tapping the open tab goes back to its start and reloads it. */
+    fun selectTab(i: Int) {
+        if (modal != null || me == null) return
+        if (i == tab) {
             val s = stack()
             while (s.size > 1) s.removeAt(s.size - 1).destroy()
             render()
-            ((s[0].view() as? ViewGroup)?.getChildAt(0) as? ScrollView)?.smoothScrollTo(0, 0)
+            s[0].refresh()
             return
         }
         tab = i
         render()
+    }
+
+    /** Follows a link to another main tab; false when it is this tab, so the page loads in place. */
+    fun selectTabIfOther(i: Int): Boolean {
+        if (i == tab || modal != null) return false
+        selectTab(i)
+        return true
+    }
+
+    private fun openSearch() {
+        if (current is SearchScreen) return
+        push(SearchScreen(this))
+    }
+
+    private fun openAdmin() {
+        if (current is AdminScreen) return
+        push(AdminScreen(this))
     }
 
     private fun goBack(): Boolean {
@@ -299,6 +372,11 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             super.onBackPressed()
         }
+    }
+
+    /** Re-reads the pages already opened in one tab (the watchlist after adding to it, say). */
+    fun refreshTab(i: Int) {
+        stacks.getOrNull(i)?.forEach { it.refresh() }
     }
 
     /** Re-reads every page that has been opened (after Mark as watched, say). */
@@ -327,11 +405,13 @@ class MainActivity : Activity() {
         content.removeAllViews()
         content.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
         titleView.text = "BackTrackarr"
-        titleView.setPadding(ui.dp(12), 0, ui.dp(6), 0)
         backButton.visibility = View.GONE
-        refreshButton.visibility = View.GONE
+        brand.visibility = View.VISIBLE
+        searchButton.visibility = View.GONE
+        adminButton.visibility = View.GONE
         personButton.visibility = View.GONE
-        nav.visibility = View.GONE
+        strip.visibility = View.GONE
+        stripLine.visibility = View.GONE
     }
 
     /** Asks the server who can be shown, then opens the app (or the sign-in page). */
@@ -357,6 +437,10 @@ class MainActivity : Activity() {
                 openShow = null
                 tab = 0
                 push(ShowScreen(this, it))
+            }
+            openTo?.let {
+                openTo = null
+                goTo(it)
             }
         }, { e ->
             if (e is ApiError && e.code == Api.AUTH && signIns >= 2) {
@@ -500,12 +584,18 @@ class MainActivity : Activity() {
 
     /** Opens a site path in the app, and anything else in the browser. */
     fun openLink(raw: String) {
-        if (raw.startsWith("/")) {
-            push(WebScreen(this, raw))
+        val uri = Uri.parse(raw)
+        if (!raw.startsWith("/") && !sameServer(uri)) {
+            openOutside(uri)
             return
         }
-        val uri = Uri.parse(raw)
-        if (sameServer(uri)) push(WebScreen(this, raw)) else openOutside(uri)
+        // A main tab's own page opens that tab; other pages with an app view open it.
+        val path = uri.path?.trimEnd('/')?.ifEmpty { "/" } ?: "/"
+        if (uri.query.isNullOrEmpty()) {
+            val t = tabs.indexOfFirst { it.path == path }
+            if (t >= 0 && selectTabIfOther(t)) return
+        }
+        push(nativeFor(raw) ?: WebScreen(this, raw))
     }
 
     fun openOutside(target: Uri) {
@@ -558,18 +648,41 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(request, permissions, results)
-        if (request == ASK_NOTIFY) stacks[4].firstOrNull()?.refresh()
+        if (request == ASK_NOTIFY) stacks.forEach { st -> st.filterIsInstance<AdminScreen>().forEach { it.refresh() } }
     }
 
     override fun onResume() {
         super.onResume()
-        if (current is MoreScreen) current?.refresh() // the notification setting may have changed
+        if (current is AdminScreen) current?.refresh() // the notification setting may have changed
     }
 
     // ---------- intents, files, lifecycle ----------
 
     private fun takeIntent(i: Intent?) {
         if (i?.action == OPEN_SHOW) openShow = i.getStringExtra("show")
+        if (i?.action == OPEN) openTo = i.getStringExtra("to")
+    }
+
+    /** Opens the screen a widget was tapped for, at the start of its tab. */
+    private fun goTo(to: String) {
+        if (modal != null) return
+        val i = when (to) {
+            "history" -> 1
+            "watchlist" -> 2
+            "calendar" -> 3
+            "recs" -> 4
+            else -> 0
+        }
+        tab = i
+        val s = stack()
+        while (s.size > 1) s.removeAt(s.size - 1).destroy()
+        render()
+        when (to) {
+            "nowplaying" -> push(NowPlayingScreen(this))
+            "search" -> push(SearchScreen(this))
+            "checkin" -> push(SearchScreen(this, checkIn = true))
+            "watchlist", "calendar" -> s[0].refresh()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -585,6 +698,11 @@ class MainActivity : Activity() {
             openShow = null
             selectTab(0)
             push(ShowScreen(this, show))
+        }
+        val to = openTo
+        if (to != null && me != null && modal == null) {
+            openTo = null
+            goTo(to)
         }
     }
 
@@ -626,7 +744,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         CookieManager.getInstance().flush()
-        UpNextWidget.refreshAll(this) // the widget shows what the app just saw
+        BaseWidget.refreshAll(this) // widgets show what the app just saw (fresh answers are reused)
         super.onPause()
     }
 
@@ -640,6 +758,7 @@ class MainActivity : Activity() {
     companion object {
         const val CHANGE_SERVER = "com.drseussfreak.backtrackarr.CHANGE_SERVER"
         const val OPEN_SHOW = "com.drseussfreak.backtrackarr.OPEN_SHOW"
+        const val OPEN = "com.drseussfreak.backtrackarr.OPEN"
         private const val PICK_FILES = 1
         private const val ASK_NOTIFY = 2
 

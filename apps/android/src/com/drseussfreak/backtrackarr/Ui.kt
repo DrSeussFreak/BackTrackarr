@@ -2,15 +2,21 @@ package com.drseussfreak.backtrackarr
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Outline
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -25,28 +31,99 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** The site's dark colours. */
+/**
+ * The site's colours (internal/web/static/app.css), light or dark to match
+ * the phone, as the site follows the browser.
+ */
 object C {
-    const val BG = 0xFF111110.toInt()
-    const val BAR = 0xFF0A0A09.toInt()
-    const val PANEL = 0xFF1D1D1B.toInt()
-    const val PANEL2 = 0xFF262624.toInt()
-    const val INK = 0xFFECEBE6.toInt()
-    const val MUTED = 0xFF9A9A93.toInt()
-    const val LINE = 0xFF2E2E2B.toInt()
-    const val ACCENT = 0xFFFB923C.toInt()
-    const val ACCENT_INK = 0xFF1C1C1A.toInt()
-    const val OK = 0xFF4ADE80.toInt()
-    const val WARN = 0xFFFBBF24.toInt()
-    const val BAD = 0xFFF87171.toInt()
-    const val MOVIE = 0xFFA78BFA.toInt()
-    const val EPISODE = 0xFF38BDF8.toInt()
+    var dark = true
+
+    /** Picks light or dark from the phone's setting. */
+    fun use(c: Context) {
+        dark = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun pick(light: Long, night: Long): Int = (if (dark) night else light).toInt()
+
+    val BG: Int get() = pick(0xFFF6F6F4, 0xFF161615)
+    val PANEL: Int get() = pick(0xFFFFFFFF, 0xFF222220)
+    val PANEL2: Int get() = pick(0xFFFBFBFA, 0xFF2A2A27)
+    val BAR: Int get() = PANEL
+    val INK: Int get() = pick(0xFF1C1C1A, 0xFFEFEEE9)
+    val MUTED: Int get() = pick(0xFF62625D, 0xFFA8A8A0)
+    val LINE: Int get() = pick(0xFFE4E3DF, 0xFF36362F)
+    val ACCENT: Int get() = pick(0xFFC2410C, 0xFFFB923C)
+    val ACCENT_INK: Int get() = pick(0xFFFFFFFF, 0xFF1C1C1A)
+    val OK: Int get() = pick(0xFF15803D, 0xFF4ADE80)
+    val WARN: Int get() = pick(0xFFB45309, 0xFFFBBF24)
+    val BAD: Int get() = pick(0xFFB91C1C, 0xFFF87171)
+    val MOVIE: Int get() = pick(0xFF7C3AED, 0xFFA78BFA)
+    val EPISODE: Int get() = pick(0xFF0369A1, 0xFF38BDF8)
+    val TRACK: Int get() = pick(0xFFBE185D, 0xFFF472B6)
+    val KIND_INK: Int get() = pick(0xFFFFFFFF, 0xFF141413)
+
+    // The same in both: the stars and the dark title banner.
+    const val STAR = 0xFFF59E0B.toInt()
+    const val HERO = 0xFF1B1B1A.toInt()
+    const val HERO_INK = 0xFFF4F3EF.toInt()
+    const val HERO_MUTED = 0xB8F4F3EF.toInt()
+    const val HERO_LINK = 0xFFFED7AA.toInt()
+
+    /** A movie's, episode's or track's colour. */
+    fun kind(k: String): Int = when (k) {
+        "movie" -> MOVIE
+        "episode", "show", "season" -> EPISODE
+        "track" -> TRACK
+        else -> MUTED
+    }
 }
 
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
-/** Builds the app's views in code: big touch targets, one look everywhere. */
+/** Lays its children out in rows, wrapping like the site's button rows. */
+class Flow(c: Context, private val gapPx: Int) : ViewGroup(c) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val max = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var line = 0
+        for (i in 0 until childCount) {
+            val v = getChildAt(i)
+            if (v.visibility == GONE) continue
+            measureChild(v, MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            if (x > 0 && x + v.measuredWidth > max) {
+                x = 0
+                y += line + gapPx
+                line = 0
+            }
+            x += v.measuredWidth + gapPx
+            line = maxOf(line, v.measuredHeight)
+        }
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec), y + line + paddingTop + paddingBottom)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val max = r - l - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var line = 0
+        for (i in 0 until childCount) {
+            val v = getChildAt(i)
+            if (v.visibility == GONE) continue
+            if (x > 0 && x + v.measuredWidth > max) {
+                x = 0
+                y += line + gapPx
+                line = 0
+            }
+            v.layout(paddingLeft + x, paddingTop + y, paddingLeft + x + v.measuredWidth, paddingTop + y + v.measuredHeight)
+            x += v.measuredWidth + gapPx
+            line = maxOf(line, v.measuredHeight)
+        }
+    }
+}
+
+/** Builds the app's views in code, in the site's look: cards, pills and big touch targets. */
 class Ui(val c: Context) {
     private val density = c.resources.displayMetrics.density
 
@@ -60,30 +137,69 @@ class Ui(val c: Context) {
 
     /** A background that shows a touch. */
     fun pressable(base: Drawable?, radius: Int = 14): Drawable =
-        RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), base, base ?: rounded(0xFFFFFFFF.toInt(), radius))
+        RippleDrawable(ColorStateList.valueOf(if (C.dark) 0x33FFFFFF else 0x22000000), base, base ?: rounded(0xFFFFFFFF.toInt(), radius))
 
-    fun text(s: CharSequence, size: Float = 16f, color: Int = C.INK, bold: Boolean = false): TextView = TextView(c).apply {
+    fun clip(v: View, radius: Int) {
+        v.clipToOutline = true
+        v.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(radius).toFloat())
+            }
+        }
+    }
+
+    fun text(s: CharSequence, size: Float = 15f, color: Int = C.INK, bold: Boolean = false): TextView = TextView(c).apply {
         text = s
         textSize = size
         setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setLineSpacing(dp(2).toFloat(), 1f)
     }
 
-    fun heading(s: String): TextView = text(s.uppercase(Locale.getDefault()), 13f, C.MUTED, true).apply {
-        letterSpacing = 0.06f
-        setPadding(dp(4), dp(22), dp(4), dp(8))
+    /** A page title, like the site's h1. */
+    fun title(s: String): TextView = text(s, 24f, C.INK, true).apply {
+        letterSpacing = -0.02f
+        setPadding(dp(2), dp(4), dp(2), dp(6))
     }
 
-    fun button(label: String, primary: Boolean = true, onClick: () -> Unit): TextView = text(label, 16f, if (primary) C.ACCENT_INK else C.ACCENT, true).apply {
-        gravity = Gravity.CENTER
-        minHeight = dp(54)
-        setPadding(dp(18), dp(10), dp(18), dp(10))
-        background = pressable(if (primary) rounded(C.ACCENT) else rounded(0, stroke = C.ACCENT))
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { onClick() }
+    /** A section heading, like the site's h2. */
+    fun heading(s: String): TextView = text(s, 17f, C.INK, true).apply {
+        letterSpacing = -0.01f
+        setPadding(dp(2), dp(22), dp(2), dp(10))
     }
+
+    /** The site's buttons: filled orange, or a "ghost" with a thin border. [on] marks a ghost that is switched on. */
+    fun button(label: String, primary: Boolean = true, on: Boolean = false, onClick: () -> Unit): TextView {
+        val fg = when {
+            primary -> C.ACCENT_INK
+            on -> C.ACCENT
+            else -> C.INK
+        }
+        return text(label, 15f, fg, true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(46)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            background = pressable(if (primary) rounded(C.ACCENT, 8) else rounded(C.PANEL, 8, if (on) C.ACCENT else C.LINE), 8)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /** A button for the dark title banner. */
+    fun heroButton(label: String, primary: Boolean = false, on: Boolean = false, onClick: () -> Unit): TextView =
+        text(label, 15f, if (primary) 0xFF1C1C1A.toInt() else if (on) C.HERO_LINK else 0xFFFFFFFF.toInt(), true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(44)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                if (primary) rounded(0xFFFB923C.toInt(), 8) else rounded(if (on) 0x29FB923C else 0x0FFFFFFF, 8, if (on) 0xFFFDBA74.toInt() else 0x59FFFFFF),
+                null)
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+    fun flow(gap: Int = 8): Flow = Flow(c, dp(gap))
 
     fun vbox(): LinearLayout = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
 
@@ -92,14 +208,23 @@ class Ui(val c: Context) {
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    /** The site's card and panel: white (or dark grey), a thin border, round corners. */
     fun card(): LinearLayout = vbox().apply {
-        background = rounded(C.PANEL, 16)
-        setPadding(dp(16), dp(10), dp(16), dp(10))
+        background = rounded(C.PANEL, 14, C.LINE)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        elevation = dp(1).toFloat()
+    }
+
+    /** A stat card: a small label over a big number. */
+    fun stat(value: String, label: String): LinearLayout = card().apply {
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        addView(text(label, 13f, C.MUTED))
+        addView(text(value, 24f, C.INK, true).apply { letterSpacing = -0.01f })
     }
 
     /** A page: scrolls, with room at the sides. */
     fun page(): Pair<ScrollView, LinearLayout> {
-        val inner = vbox().apply { setPadding(dp(14), dp(6), dp(14), dp(28)) }
+        val inner = vbox().apply { setPadding(dp(16), dp(12), dp(16), dp(32)) }
         val scroll = ScrollView(c).apply {
             isFillViewport = true
             addView(inner, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -115,29 +240,53 @@ class Ui(val c: Context) {
         parent.addView(child, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(top) })
     }
 
-    /** A row to tap: a title, up to two lines under it, and an optional note at the right. */
+    /** The site's poster stand-in: the first letter on the kind's colour, with the poster on top when there is one. */
+    fun thumb(name: String, kind: String, widthDp: Int = 34, poster: String = ""): FrameLayout {
+        val k = C.kind(kind)
+        val box = FrameLayout(c).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(blend(k, C.PANEL, .55f), blend(k, C.PANEL, .25f))).apply {
+                cornerRadius = dp(6).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(widthDp), dp(widthDp * 3 / 2))
+        }
+        clip(box, 6)
+        val letter = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•"
+        box.addView(text(letter, widthDp * 0.42f, 0xFFFFFFFF.toInt(), true).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0x59000000)
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+        if (poster.isNotEmpty()) {
+            val img = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            box.addView(img, FrameLayout.LayoutParams(MATCH, MATCH))
+            Images.load(c, poster, img, dp(widthDp * 2))
+        }
+        return box
+    }
+
+    /** A row to tap: an optional poster, a title, a line or two under it, and an optional note at the right. */
     fun row(title: CharSequence, sub: CharSequence? = null, note: CharSequence? = null, noteColor: Int = C.ACCENT,
-            onClick: (() -> Unit)? = null): LinearLayout {
+            lead: View? = null, onClick: (() -> Unit)? = null): LinearLayout {
         val row = hbox().apply {
-            minimumHeight = dp(64)
+            minimumHeight = dp(60)
             setPadding(dp(4), dp(10), dp(4), dp(10))
         }
+        if (lead != null) row.addView(lead, (lead.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(WRAP, WRAP)).apply { marginEnd = dp(12) })
         val texts = vbox()
-        texts.addView(text(title, 16f, C.INK, true).apply {
+        texts.addView(text(title, 15f, C.INK, true).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         })
-        if (!sub.isNullOrEmpty()) texts.addView(text(sub, 14f, C.MUTED).apply {
+        if (!sub.isNullOrEmpty()) texts.addView(text(sub, 13f, C.MUTED).apply {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
         })
         row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (!note.isNullOrEmpty()) row.addView(text(note, 14f, noteColor, true).apply {
+        if (!note.isNullOrEmpty()) row.addView(text(note, 13f, noteColor, true).apply {
             setPadding(dp(10), 0, 0, 0)
             gravity = Gravity.END
         })
         if (onClick != null) {
-            row.addView(text("›", 26f, C.MUTED).apply { setPadding(dp(10), 0, dp(2), dp(3)) })
+            row.addView(text("›", 24f, C.MUTED).apply { setPadding(dp(10), 0, dp(2), dp(3)) })
             row.background = pressable(ColorDrawable(0), 10)
             row.isClickable = true
             row.setOnClickListener { onClick() }
@@ -157,28 +306,34 @@ class Ui(val c: Context) {
 
     fun spinner(): View = FrameLayout(c).apply {
         addView(ProgressBar(c).apply { indeterminateTintList = ColorStateList.valueOf(C.ACCENT) },
-            FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
     }
 
-    fun tag(s: String, color: Int): TextView = text(s, 12f, color, true).apply {
-        background = rounded(0, 8, color)
-        setPadding(dp(8), dp(2), dp(8), dp(3))
+    /** The site's tag: a small upper-case pill. Filled for a kind of title, outlined otherwise. */
+    fun tag(s: String, color: Int, filled: Boolean = false): TextView = text(s.uppercase(Locale.getDefault()), 11f, if (filled) C.KIND_INK else color, true).apply {
+        letterSpacing = 0.04f
+        background = if (filled) rounded(color, 99) else rounded(0, 99, color)
+        setPadding(dp(8), dp(1), dp(8), dp(2))
     }
 
-    /** Choices in a row; the picked one is filled. */
+    fun kindTag(kind: String): TextView = tag(when (kind) {
+        "show", "season" -> "show"
+        else -> kind
+    }, C.kind(kind), true)
+
+    /** The site's pill row: the picked one is filled in ink. */
     fun chips(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit): View {
         val box = hbox().apply { setPadding(0, dp(4), 0, dp(4)) }
         for ((value, label) in options) {
             val on = value == selected
-            box.addView(text(label, 15f, if (on) C.ACCENT_INK else C.INK, true).apply {
+            box.addView(text(label, 14f, if (on) C.PANEL else C.INK, true).apply {
                 gravity = Gravity.CENTER
-                minHeight = dp(44)
-                minWidth = dp(72)
-                setPadding(dp(16), dp(6), dp(16), dp(6))
-                background = pressable(if (on) rounded(C.ACCENT, 22) else rounded(C.PANEL2, 22), 22)
+                minHeight = dp(40)
+                setPadding(dp(16), dp(4), dp(16), dp(4))
+                background = pressable(if (on) rounded(C.INK, 99) else rounded(C.PANEL, 99, C.LINE), 99)
                 isClickable = true
                 setOnClickListener { if (!on) onPick(value) }
-            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(6) })
         }
         return HorizontalScrollView(c).apply {
             isHorizontalScrollBarEnabled = false
@@ -193,23 +348,91 @@ class Ui(val c: Context) {
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
     }
 
-    /** A plain message, with buttons under it. */
+    /** The site's dark title banner: the poster blurred behind, the poster, and the words. Returns the banner and its body. */
+    fun hero(poster: String, eyebrow: String, name: String): Pair<FrameLayout, LinearLayout> {
+        val hero = FrameLayout(c).apply { background = rounded(C.HERO, 14) }
+        clip(hero, 14)
+        if (poster.isNotEmpty()) {
+            val bg = ImageView(c).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = 0.75f
+                if (Build.VERSION.SDK_INT >= 31) setRenderEffect(RenderEffect.createBlurEffect(dp(28).toFloat(), dp(28).toFloat(), Shader.TileMode.CLAMP))
+                else alpha = 0.3f
+            }
+            hero.addView(bg, FrameLayout.LayoutParams(MATCH, MATCH))
+            Images.load(c, poster, bg, dp(200))
+        }
+        hero.addView(View(c).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xB30C0C0B.toInt(), 0xD90C0C0B.toInt(), 0xF00C0C0B.toInt()))
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+        val body = vbox().apply { setPadding(dp(16), dp(18), dp(16), dp(16)) }
+        val top = hbox().apply { gravity = Gravity.BOTTOM }
+        if (poster.isNotEmpty()) {
+            val img = ImageView(c).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(0xFF2A2A27.toInt(), 10)
+                elevation = dp(6).toFloat()
+                contentDescription = "Poster"
+            }
+            clip(img, 10)
+            top.addView(img, LinearLayout.LayoutParams(dp(104), dp(156)).apply { marginEnd = dp(16) })
+            Images.load(c, poster, img, dp(208))
+        }
+        val words = vbox()
+        if (eyebrow.isNotEmpty()) words.addView(text(eyebrow, 13f, C.HERO_MUTED))
+        words.addView(text(name, 26f, 0xFFFFFFFF.toInt(), true).apply {
+            letterSpacing = -0.025f
+            setLineSpacing(0f, 1.05f)
+        })
+        top.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+        body.addView(top)
+        hero.addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
+        return hero to body
+    }
+
+    /** A small pill on the banner: plain, the score (amber), or a kind. */
+    fun heroChip(s: String, fill: Int = 0x1FFFFFFF, ink: Int = C.HERO_INK): TextView = text(s, 13f, ink, fill != 0x1FFFFFFF).apply {
+        background = rounded(fill, 99, if (fill == 0x1FFFFFFF) 0x29FFFFFF else 0)
+        setPadding(dp(10), dp(2), dp(10), dp(3))
+    }
+
+    /** A plain message, with buttons under it, like the site's empty states. */
     fun message(title: String, body: String?, vararg buttons: Pair<String, () -> Unit>): View {
         val box = vbox().apply {
             gravity = Gravity.CENTER
             setPadding(dp(28), dp(28), dp(28), dp(28))
         }
-        box.addView(text(title, 22f, C.INK, true).apply { gravity = Gravity.CENTER })
-        if (!body.isNullOrEmpty()) box.addView(text(body, 16f, C.MUTED).apply {
+        box.addView(text(title, 18f, C.INK, true).apply { gravity = Gravity.CENTER })
+        if (!body.isNullOrEmpty()) box.addView(text(body, 15f, C.MUTED).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10))
+            setPadding(0, dp(8), 0, dp(8))
         })
         buttons.forEachIndexed { i, (label, go) ->
-            box.addView(button(label, i == 0, go), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+            box.addView(button(label, i == 0, onClick = go), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
         }
         return ScrollView(c).apply {
             isFillViewport = true
             addView(box, FrameLayout.LayoutParams(MATCH, WRAP))
+        }
+    }
+
+    /** An empty card, like the site's "Nothing here yet". */
+    fun empty(title: String, body: String? = null): LinearLayout = card().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(16), dp(22), dp(16), dp(22))
+        addView(text(title, 15f, C.INK, true).apply { gravity = Gravity.CENTER })
+        if (!body.isNullOrEmpty()) addView(text(body, 14f, C.MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        })
+    }
+
+    companion object {
+        /** [a] mixed into [b]: [amount] of a. */
+        fun blend(a: Int, b: Int, amount: Float): Int {
+            fun ch(x: Int, s: Int) = (x shr s) and 0xFF
+            fun mix(s: Int) = (ch(a, s) * amount + ch(b, s) * (1 - amount)).toInt()
+            return (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
         }
     }
 }
@@ -245,6 +468,9 @@ object Fmt {
     fun time(unix: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(unix * 1000))
 
     fun whenText(unix: Long): String = if (unix <= 0) "" else day(unix) + " " + time(unix)
+
+    /** A rating as the site writes it: "8" or "7.5". */
+    fun score(r: Double): String = if (r == Math.floor(r)) r.toLong().toString() else String.format(Locale.US, "%.1f", r)
 
     /** The big line for a play: the show for an episode, else the title. */
     fun mediaMain(m: JSONObject): String {

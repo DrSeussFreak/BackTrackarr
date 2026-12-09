@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bt_bg">#FF161615</color>
+    <color name="bt_panel">#FF222220</color>
+    <color name="bt_ink">#FFEFEEE9</color>
+    <color name="bt_muted">#FFA8A8A0</color>
+    <color name="bt_line">#FF36362F</color>
+    <color name="bt_accent">#FFFB923C</color>
+</resources>

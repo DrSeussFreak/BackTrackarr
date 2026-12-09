@@ -4,10 +4,11 @@
     android:minHeight="110dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
-    android:minResizeWidth="180dp"
+    android:minResizeWidth="110dp"
     android:minResizeHeight="70dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
-    android:initialLayout="@layout/widget_upnext"
+    android:initialLayout="@layout/widget_list"
+    android:previewLayout="@layout/widget_list"
     android:description="@string/widget_description"
     android:widgetCategory="home_screen" />

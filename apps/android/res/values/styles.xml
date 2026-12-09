@@ -1,17 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark, like the site: near-black with its orange accent. -->
-    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:colorBackground">#FF111110</item>
-        <item name="android:colorPrimary">#FF0A0A09</item>
-        <item name="android:colorPrimaryDark">#FF0A0A09</item>
-        <item name="android:colorAccent">#FB923C</item>
-        <item name="android:statusBarColor">#FF0A0A09</item>
-        <item name="android:navigationBarColor">#FF0A0A09</item>
+    <!-- Light, like the site in a light browser; values-night/styles.xml is the dark one.
+         The WebView's pages follow the same choice (prefers-color-scheme). -->
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bt_bg</item>
+        <item name="android:colorBackground">@color/bt_bg</item>
+        <item name="android:colorPrimary">@color/bt_panel</item>
+        <item name="android:colorPrimaryDark">@color/bt_panel</item>
+        <item name="android:colorAccent">@color/bt_accent</item>
+        <item name="android:statusBarColor">@color/bt_panel</item>
+        <item name="android:navigationBarColor">@color/bt_panel</item>
         <item name="android:textColorHighlight">#66FB923C</item>
     </style>
     <string name="change_server">Change server</string>
     <string name="widget_title">Continue watching</string>
     <string name="widget_description">Next episodes, sequels and what is coming soon</string>
+    <string name="widget_nowplaying">Now playing</string>
+    <string name="widget_nowplaying_desc">Who is watching what, right now</string>
+    <string name="widget_comingsoon">Coming soon</string>
+    <string name="widget_comingsoon_desc">Episodes and movies due in the next two days</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_today_desc">What comes out today, from your calendar</string>
+    <string name="widget_stats">Watching stats</string>
+    <string name="widget_stats_desc">Plays this week, this year and in all</string>
+    <string name="widget_watchlist">Watchlist</string>
+    <string name="widget_watchlist_desc">The next few titles you want to watch</string>
+    <string name="widget_quick">BackTrackarr shortcuts</string>
+    <string name="widget_quick_desc">Search, check in, watchlist and calendar in one tap</string>
 </resources>

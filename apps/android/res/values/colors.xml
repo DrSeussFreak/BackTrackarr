@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The site's light colours (internal/web/static/app.css). values-night has the dark ones. -->
+<resources>
+    <color name="bt_bg">#FFF6F6F4</color>
+    <color name="bt_panel">#FFFFFFFF</color>
+    <color name="bt_ink">#FF1C1C1A</color>
+    <color name="bt_muted">#FF62625D</color>
+    <color name="bt_line">#FFE4E3DF</color>
+    <color name="bt_accent">#FFC2410C</color>
+</resources>

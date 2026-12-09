@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick actions: each opens the app at that screen. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="7dp"
+    android:background="@drawable/widget_bg">
+        <TextView
+            android:id="@+id/q_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_margin="3dp"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:minHeight="44dp"
+            android:maxLines="2"
+            android:text="⌕ Search"
+            android:textColor="@color/bt_ink"
+            android:textSize="13sp"
+            android:fontFamily="sans-serif-medium" />
+        <TextView
+            android:id="@+id/q_checkin"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_margin="3dp"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:minHeight="44dp"
+            android:maxLines="2"
+            android:text="▶ Check in"
+            android:textColor="@color/bt_ink"
+            android:textSize="13sp"
+            android:fontFamily="sans-serif-medium" />
+        <TextView
+            android:id="@+id/q_watchlist"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_margin="3dp"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:minHeight="44dp"
+            android:maxLines="2"
+            android:text="☆ Watchlist"
+            android:textColor="@color/bt_ink"
+            android:textSize="13sp"
+            android:fontFamily="sans-serif-medium" />
+        <TextView
+            android:id="@+id/q_calendar"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:layout_margin="3dp"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:minHeight="44dp"
+            android:maxLines="2"
+            android:text="📅 Calendar"
+            android:textColor="@color/bt_ink"
+            android:textSize="13sp"
+            android:fontFamily="sans-serif-medium" />
+</LinearLayout>

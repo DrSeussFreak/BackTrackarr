@@ -32,22 +32,38 @@ fun JSONObject.strings(key: String): List<String> {
     return (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
 }
 
-// ---------- Home: stats and Continue watching ----------
+// ---------- Home: what's playing, the totals, and Continue watching ----------
 
-class DashboardScreen(app: MainActivity) : DataScreen<Pair<JSONObject, JSONObject>>(app) {
-    override val title get() = "BackTrackarr"
+class HomeData(val stats: JSONObject, val next: JSONObject, val playing: List<JSONObject>)
 
-    override fun fetch(): Pair<JSONObject, JSONObject> {
+class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
+    override val title get() = "Home"
+
+    override fun fetch(): HomeData {
         val stats = Api.json(app, "/api/stats" + Api.query("user" to app.userAll()))
         val next = Api.json(app, "/api/upnext" + Api.query("user" to app.userOne()))
-        return stats to next
+        val playing = try { Api.json(app, "/api/now-playing").list("items") } catch (e: Exception) { emptyList() }
+        return HomeData(stats, next, playing)
     }
 
-    override fun render(d: Pair<JSONObject, JSONObject>): View {
-        val (stats, next) = d
+    override fun render(d: HomeData): View {
+        val stats = d.stats
+        val next = d.next
         val (scroll, page) = ui.page()
+        page.addView(ui.title(if (app.person == "all") "Everyone" else app.display(app.person)))
 
-        page.addView(ui.heading(if (app.person == "all") "Everyone" else app.display(app.person)))
+        if (d.playing.isNotEmpty()) {
+            page.addView(ui.heading("Now playing"))
+            page.addView(ui.list(d.playing.map { p ->
+                val m = p.optJSONObject("media") ?: JSONObject()
+                val paused = p.optString("state") == "pause"
+                val who = listOf(p.optString("user"), p.optString("player")).filter { it.isNotEmpty() }.joinToString(" · ")
+                val pct = String.format(java.util.Locale.US, "%.0f%%", p.optDouble("progress", 0.0))
+                ui.row(p.optString("display").ifEmpty { Fmt.mediaMain(m) }, "$who · $pct", if (paused) "Paused" else "Playing",
+                    if (paused) C.MUTED else C.OK, ui.thumb(Fmt.mediaMain(m), m.optString("kind"))) { app.push(NowPlayingScreen(app)) }
+            }))
+        }
+
         val tiles = listOf(
             Fmt.num(stats.optLong("plays")) to "Plays",
             Fmt.num(stats.optLong("this_year")) to "This year",
@@ -58,14 +74,11 @@ class DashboardScreen(app: MainActivity) : DataScreen<Pair<JSONObject, JSONObjec
         for (i in tiles.indices step 2) {
             val line = ui.hbox()
             for (j in i..minOf(i + 1, tiles.size - 1)) {
-                val tile = ui.card().apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
-                tile.addView(ui.text(tiles[j].first, 26f, C.INK, true))
-                tile.addView(ui.text(tiles[j].second, 14f, C.MUTED))
-                line.addView(tile, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (j == i) marginEnd = ui.dp(5) else marginStart = ui.dp(5)
+                line.addView(ui.stat(tiles[j].first, tiles[j].second), LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+                    if (j == i) marginEnd = ui.dp(6) else marginStart = ui.dp(6)
                 })
             }
-            ui.add(page, line, if (i == 0) 0 else 10)
+            ui.add(page, line, if (i == 0) 14 else 12)
         }
 
         val who = if (app.person == "all") " · " + app.display(app.userOne()) else ""
@@ -74,16 +87,14 @@ class DashboardScreen(app: MainActivity) : DataScreen<Pair<JSONObject, JSONObjec
         val movies = next.list("movies")
         val soon = next.list("coming_soon")
         if (episodes.isEmpty() && movies.isEmpty() && soon.isEmpty()) {
-            page.addView(ui.card().apply {
-                addView(ui.text("You're caught up, and nothing is due soon.", 16f, C.MUTED).apply { setPadding(0, ui.dp(8), 0, ui.dp(8)) })
-            })
+            page.addView(ui.empty("You're caught up", "Nothing new is due soon."))
         }
         if (episodes.isNotEmpty()) {
             page.addView(ui.list(episodes.map { e ->
                 val show = e.optString("show")
                 val more = e.optInt("more")
                 ui.row(show, Fmt.ep(e.optInt("season"), e.optInt("episode")) + e.optString("title").let { if (it.isEmpty()) "" else " · $it" },
-                    if (more > 0) "+$more more" else null) { app.push(ShowScreen(app, show)) }
+                    if (more > 0) "+$more more" else null, C.ACCENT, ui.thumb(show, "episode")) { app.push(ShowScreen(app, show)) }
             }))
         }
         if (movies.isNotEmpty()) {
@@ -92,36 +103,42 @@ class DashboardScreen(app: MainActivity) : DataScreen<Pair<JSONObject, JSONObjec
                 val year = m.optInt("year")
                 ui.row(m.optString("title") + if (year > 0) " ($year)" else "",
                     m.optString("after").let { if (it.isEmpty()) m.optString("series") else "After $it" },
-                    m.optString("kind"))
+                    m.optString("kind"), C.ACCENT, ui.thumb(m.optString("title"), "movie"))
             }))
         }
         if (soon.isNotEmpty()) {
             page.addView(ui.heading("Coming soon"))
-            if (next.optBoolean("coming_soon_pending")) page.addView(ui.text("Still asking Sonarr and Radarr…", 14f, C.MUTED))
+            if (next.optBoolean("coming_soon_pending")) page.addView(ui.text("Still asking Sonarr and Radarr…", 13f, C.MUTED))
             val now = System.currentTimeMillis() / 1000
             page.addView(ui.list(soon.map { s ->
                 val at = s.optLong("at")
                 val episode = s.optString("kind") == "episode"
                 val whenText = if (s.optBoolean("date_only")) Fmt.day(at) else Fmt.whenText(at)
                 val note = when {
-                    episode && at <= now && s.optBoolean("here") -> "Ready to watch"
+                    episode && at <= now && s.optBoolean("here") -> "✓ Ready"
                     episode && at <= now -> "Aired, not here yet"
                     else -> s.optString("what")
                 }
                 val sub = listOf(s.optString("detail"), whenText).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (episode) ui.row(s.optString("title"), sub, note, if (note == "Ready to watch") C.OK else C.ACCENT) { app.push(ShowScreen(app, s.optString("title"))) }
-                else ui.row(s.optString("title"), sub, note)
+                val lead = ui.thumb(s.optString("title"), if (episode) "episode" else "movie")
+                if (episode) ui.row(s.optString("title"), sub, note, if (note == "✓ Ready") C.OK else C.ACCENT, lead) { app.push(ShowScreen(app, s.optString("title"))) }
+                else ui.row(s.optString("title"), sub, note, C.ACCENT, lead)
             }))
+            ui.add(page, ui.button("Open the calendar", false) { app.selectTabIfOther(3) }, 10)
         } else if (next.optString("coming_soon_problem").isNotEmpty()) {
-            page.addView(ui.text(next.optString("coming_soon_problem"), 14f, C.MUTED).apply { setPadding(ui.dp(4), ui.dp(14), ui.dp(4), 0) })
+            page.addView(ui.text(next.optString("coming_soon_problem"), 13f, C.MUTED).apply { setPadding(ui.dp(4), ui.dp(14), ui.dp(4), 0) })
         }
+
+        ui.add(page, ui.button("Your year in review", false) {
+            app.openLink("/year" + Api.query("user" to app.userAll()))
+        }, 14)
 
         val top = stats.list("top_shows").take(5)
         if (top.isNotEmpty()) {
             page.addView(ui.heading("Most watched shows"))
             page.addView(ui.list(top.map { s ->
                 val name = s.optString("name")
-                ui.row(name, null, Fmt.plural(s.optInt("count"), "play")) { app.push(ShowScreen(app, name)) }
+                ui.row(name, null, Fmt.plural(s.optInt("count"), "play"), C.MUTED, ui.thumb(name, "episode")) { app.push(ShowScreen(app, name)) }
             }))
         }
         return scroll
@@ -146,17 +163,17 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
     private val typing = Runnable { loadFirst() }
 
     override fun build(): View {
-        val column = ui.vbox().apply { setPadding(ui.dp(14), ui.dp(8), ui.dp(14), 0) }
+        val column = ui.vbox().apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), 0) }
         val search = EditText(app).apply {
-            hint = "Search titles and shows"
+            hint = "Search your history"
             setHintTextColor(C.MUTED)
             setTextColor(C.INK)
             textSize = 17f
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = ui.rounded(C.PANEL2, 14)
-            setPadding(ui.dp(16), 0, ui.dp(16), 0)
-            minHeight = ui.dp(52)
+            background = ui.rounded(C.PANEL, 99, C.LINE)
+            setPadding(ui.dp(18), 0, ui.dp(18), 0)
+            minHeight = ui.dp(48)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -177,9 +194,10 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
                 } else false
             }
         }
-        column.addView(search, LinearLayout.LayoutParams(MATCH, ui.dp(52)))
+        column.addView(search, LinearLayout.LayoutParams(MATCH, ui.dp(48)))
         chips = FrameLayout(app)
         column.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ui.dp(6) })
+        column.addView(ui.text("Press and hold a play to remove it.", 12f, C.MUTED).apply { setPadding(ui.dp(4), ui.dp(4), 0, 0) })
         drawChips()
         val inner = ui.vbox().apply { setPadding(0, 0, 0, ui.dp(24)) }
         inner.addView(list)
@@ -275,7 +293,16 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
             val via = p.optString("player").ifEmpty { p.optString("source") }
             val sub = Fmt.mediaSub(m) + "\n" + listOf(Fmt.time(at), who, via).filter { it.isNotEmpty() }.joinToString(" · ")
             val id = m.optLong("id")
-            group?.addView(ui.row(Fmt.mediaMain(m), sub, null, C.ACCENT, if (id > 0) ({ app.push(TitleScreen(app, id)) }) else null))
+            val row = ui.row(Fmt.mediaMain(m), sub, null, C.ACCENT, ui.thumb(Fmt.mediaMain(m), m.optString("kind")),
+                if (id > 0) ({ app.push(TitleScreen(app, id)) }) else null)
+            val playId = p.optLong("id")
+            if (playId > 0) row.setOnLongClickListener {
+                app.choose(Fmt.mediaMain(m), listOfNotNull(
+                    if (id > 0) "Open" to { app.push(TitleScreen(app, id)) } else null,
+                    "Remove this play from history…" to { app.removePlay(playId) { row.visibility = View.GONE } }))
+                true
+            }
+            group?.addView(row)
             count++
         }
     }
@@ -320,7 +347,7 @@ class NowPlayingScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
             val card = ui.card().apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
             val paused = p.optString("state") == "pause"
             val head = ui.hbox()
-            head.addView(ui.tag(if (paused) "Paused" else "Playing", if (paused) C.MUTED else C.OK))
+            head.addView(ui.tag(if (paused) "Paused" else "Playing", if (paused) C.MUTED else C.OK, filled = !paused))
             card.addView(head)
             val m = p.optJSONObject("media") ?: JSONObject()
             val id = m.optLong("id")
@@ -391,14 +418,105 @@ class NowPlayingScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
 
 class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
     override val title get() = "For you"
-    private var kind = "movie"
+    /** Movies and shows together ("") unless a kind was picked last time. */
+    private var kind = Api.prefs(app).getString("recs_kind", "") ?: ""
+    private var selecting = false
+    private val picked = LinkedHashSet<Long>()
+    private var last: JSONObject? = null
+    private var countLabel: TextView? = null
 
-    override fun fetch(): JSONObject = Api.json(app, "/api/recs" + Api.query("user" to app.userOne(), "kind" to kind))
+    private fun redraw() {
+        val d = last ?: return
+        box.removeAllViews()
+        box.addView(render(d))
+    }
+
+    /** For you's bulk buttons: the same as the site's "Select all" bar. */
+    private fun bulk(d: JSONObject, what: String, button: View) {
+        if (picked.isEmpty()) {
+            app.toast("Tick at least one title first.")
+            return
+        }
+        val form = ArrayList<Pair<String, String?>>()
+        form.add("user" to app.userOne())
+        picked.forEach { form.add("id" to it.toString()) }
+        form.add("do" to what)
+        d.optJSONObject("add_to")?.let { o ->
+            o.optJSONArray("movie")?.optString(0)?.takeIf { it.isNotEmpty() }?.let { form.add("movie_instance" to it) }
+            o.optJSONArray("show")?.optString(0)?.takeIf { it.isNotEmpty() }?.let { form.add("show_instance" to it) }
+        }
+        val n = Fmt.plural(picked.size, "title")
+        val go = {
+            app.press(button, "/recs/bulk", form, "Done") {
+                picked.clear()
+                selecting = false
+                load(true)
+            }
+        }
+        when (what) {
+            "watched" -> app.confirm("Mark $n as already watched?", "They're added to your history on their release or air dates, and won't be recommended again.", "Already watched", go)
+            "ignore" -> app.confirm("Ignore $n?", "They won't be recommended again. You can restore them from Ignored titles.", "Ignore", go)
+            else -> go()
+        }
+    }
+
+    private var where = ""
+    private var sort = ""
+
+    /**
+     * The list, filtered and sorted as the site's Where and Sort by. "What I
+     * can watch now" needs the server's own list of services, so it asks the
+     * For you page (page JSON) which titles match; an older server can't say.
+     */
+    override fun fetch(): JSONObject {
+        val d = Api.json(app, "/api/recs" + Api.query("user" to app.userOne(), "kind" to kind))
+        var items = d.list("items")
+        when (where) {
+            "plex" -> items = items.filter { it.optBoolean("in_plex") }
+            "notplex" -> items = items.filter { !it.optBoolean("in_plex") }
+            "mine" -> {
+                val ids = HashSet<Long>()
+                var p = 1
+                while (p <= 40) {
+                    val j = Api.page(app, "/recs" + Api.query("user" to app.userOne(), "kind" to kind, "where" to "mine", "page" to p.toString())).json
+                        ?: throw ApiError(404, "Your BackTrackarr server needs updating for “What I can watch now”. Update it, or pick another filter.")
+                    j.list("Recs").forEach { ids.add(it.optLong("id")) }
+                    if (p >= j.optInt("Pages", 1)) break
+                    p++
+                }
+                items = items.filter { it.optLong("id") in ids }
+            }
+        }
+        fun rating(r: JSONObject) = r.optDouble("imdb_rating", 0.0).takeIf { it > 0 } ?: r.optDouble("tmdb_rating", 0.0)
+        items = when (sort) {
+            "rating" -> items.sortedByDescending { rating(it) }
+            "year" -> items.sortedByDescending { it.optInt("year") }
+            "title" -> items.sortedBy { it.optString("title").lowercase() }
+            else -> items
+        }
+        d.put("items", org.json.JSONArray(items))
+        return d
+    }
 
     override fun render(d: JSONObject): View {
+        last = d
         val (scroll, page) = ui.page()
-        page.addView(ui.chips(listOf("movie" to "Movies", "show" to "Shows", "" to "Both"), kind) {
+        page.addView(ui.button("✨ Get new recommendations", true) {
+            app.push(RecommendScreen(app, app.userOne()) { load(true) })
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = ui.dp(10) })
+        page.addView(ui.chips(listOf("" to "All", "show" to "TV", "movie" to "Movies"), kind) {
             kind = it
+            Api.prefs(app).edit().putString("recs_kind", it).apply()
+            picked.clear()
+            load(false)
+        })
+        page.addView(ui.chips(listOf("" to "Anywhere", "mine" to "What I can watch now", "plex" to "In Plex", "notplex" to "Not in Plex"), where) {
+            where = it
+            picked.clear()
+            load(false)
+        })
+        page.addView(ui.chips(listOf("" to "Newest added", "rating" to "Highest rated", "year" to "Newest release", "title" to "Title"), sort) {
+            sort = it
             load(false)
         })
         val who = app.display(d.optString("user").ifEmpty { app.userOne() })
@@ -406,16 +524,51 @@ class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
         val items = d.list("items")
         if (items.isEmpty()) {
             ui.add(page, ui.card().apply {
-                addView(ui.text("Nothing to suggest yet. The website can make a new list.", 16f, C.MUTED).apply { setPadding(0, ui.dp(8), 0, ui.dp(8)) })
+                addView(ui.text(if (where.isNotEmpty()) "Nothing matches this filter. Try Anywhere." else "Nothing to suggest yet. Press “Get new recommendations” to make a list.", 16f, C.MUTED).apply { setPadding(0, ui.dp(8), 0, ui.dp(8)) })
             }, 12)
+        } else {
+            // Select several, then act on them all at once.
+            val bar = ui.flow().apply { setPadding(0, ui.dp(10), 0, 0) }
+            if (!selecting) bar.addView(ui.button("Select several…", false) { selecting = true; redraw() })
+            else {
+                bar.addView(ui.text("${picked.size} ticked", 15f, C.INK, true).apply { minHeight = ui.dp(46); gravity = Gravity.CENTER_VERTICAL; countLabel = this })
+                bar.addView(ui.button(if (picked.size == items.size) "Untick all" else "Tick all", false) {
+                    if (picked.size == items.size) picked.clear() else items.forEach { picked.add(it.optLong("id")) }
+                    redraw()
+                })
+                val addTo = d.optJSONObject("add_to")
+                if ((addTo?.optJSONArray("movie")?.length() ?: 0) + (addTo?.optJSONArray("show")?.length() ?: 0) > 0) {
+                    val add = ui.button("Add ticked", false) {}
+                    add.setOnClickListener { bulk(d, "add", add) }
+                    bar.addView(add)
+                }
+                val seen = ui.button("Already watched", false) {}
+                seen.setOnClickListener { bulk(d, "watched", seen) }
+                bar.addView(seen)
+                val ign = ui.button("Ignore ticked", false) {}
+                ign.setOnClickListener { bulk(d, "ignore", ign) }
+                bar.addView(ign)
+                bar.addView(ui.button("Done", false) { selecting = false; picked.clear(); redraw() })
+            }
+            page.addView(bar)
         }
         for (r in items) {
             val card = ui.card().apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
             val year = r.optInt("year")
-            card.addView(ui.text(r.optString("title") + if (year > 0) " ($year)" else "", 18f, C.INK, true))
+            val head = ui.hbox().apply { gravity = Gravity.TOP }
+            if (selecting) {
+                val rid = r.optLong("id")
+                head.addView(ui.check("", rid in picked) { on ->
+                    if (on) picked.add(rid) else picked.remove(rid)
+                    countLabel?.text = "${picked.size} ticked"
+                })
+            }
+            head.addView(ui.thumb(r.optString("title"), r.optString("kind"), 44), LinearLayout.LayoutParams(ui.dp(44), ui.dp(66)).apply { marginEnd = ui.dp(12) })
+            head.addView(ui.text(r.optString("title") + if (year > 0) " ($year)" else "", 17f, C.INK, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+            card.addView(head)
             val tags = ui.hbox().apply { setPadding(0, ui.dp(6), 0, ui.dp(2)) }
             val isShow = r.optString("kind") == "show"
-            tags.addView(ui.tag(if (isShow) "Show" else "Movie", if (isShow) C.EPISODE else C.MOVIE))
+            tags.addView(ui.kindTag(if (isShow) "show" else "movie"))
             if (r.optBoolean("in_plex")) tags.addView(ui.tag("In Plex", C.OK), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(6) })
             if (r.optString("added_to").isNotEmpty()) tags.addView(ui.tag("Added to " + r.optString("added_to"), C.ACCENT), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(6) })
             card.addView(tags)
@@ -443,19 +596,211 @@ class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
             }
             val providers = r.strings("providers")
             if (providers.isNotEmpty()) card.addView(ui.text("Streams on " + providers.joinToString(", "), 14f, C.MUTED).apply { setPadding(0, ui.dp(6), 0, 0) })
+            val actions = ui.flow().apply { setPadding(0, ui.dp(10), 0, 0) }
+            if (r.optBoolean("on_watchlist")) {
+                actions.addView(ui.button("★ On watchlist", false, on = true) { app.refreshTab(2) })
+            } else {
+                val want = ui.button("☆ Want to watch", false) {}
+                want.setOnClickListener { addToWatchlist(r, want) }
+                actions.addView(want)
+            }
+            val id = r.optLong("id")
+            if (id > 0) {
+                // Add to Radarr/Sonarr: one button per instance the server offers (default first).
+                val addTo = d.optJSONObject("add_to")?.let { o -> o.optJSONArray(if (isShow) "show" else "movie") }
+                if (addTo != null && r.optString("added_to").isEmpty()) {
+                    for (i in 0 until addTo.length()) {
+                        val inst = addTo.optString(i)
+                        if (inst.isEmpty()) continue
+                        val b = ui.button("Add to $inst", false) {}
+                        b.setOnClickListener { recAction(b, "/recs/$id/arr", mapOf("instance" to inst), "Added to $inst", null) }
+                        actions.addView(b)
+                    }
+                }
+                if (d.optBoolean("seerr") && !r.optBoolean("in_plex")) {
+                    val b = ui.button("Request", false) {}
+                    b.setOnClickListener { recAction(b, "/recs/$id/seerr", emptyMap(), "Requested", null) }
+                    actions.addView(b)
+                }
+                val seen = ui.button("Already watched", false) {}
+                seen.setOnClickListener {
+                    android.app.AlertDialog.Builder(app)
+                        .setTitle("Already watched ${r.optString("title")}?")
+                        .setMessage(if (isShow) "Its episodes are added to your history on their air dates, and it won't be recommended again." else "It's added to your history on its release date, and won't be recommended again.")
+                        .setPositiveButton("Already watched") { _, _ -> recAction(seen, "/recs/$id/watched", emptyMap(), "Watched", card) }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+                actions.addView(seen)
+                val ignore = ui.button("Ignore", false) {}
+                ignore.setOnClickListener { recAction(ignore, "/recs/$id/ignore", emptyMap(), "Ignored", card) }
+                actions.addView(ignore)
+            }
+            if (!selecting) card.addView(actions)
+            // Tapping the title opens it on the website, with ratings and where to watch.
+            head.setOnClickListener { app.openLink("/search" + Api.query("q" to r.optString("title"))) }
             ui.add(page, card, 12)
         }
-        ui.add(page, ui.button("Open For you on the website", false) {
-            app.openLink("/recs" + Api.query("user" to app.userOne()))
-        }, 18)
+        ui.add(page, ui.list(listOf(
+            ui.row("Ignored titles", "Restore ones you ignored", null) { app.push(SetAsideScreen(app, app.userOne()) { load(true) }) },
+            ui.row("Request history", "Past requests, on the website", null) { app.push(WebScreen(app, "/recs" + Api.query("user" to app.userOne()))) })), 18)
         return scroll
     }
 }
 
-// ---------- More: the rest of the site, and the app's settings ----------
+/** Runs one of For you's buttons, as the site's does; [gone] leaves the list. */
+private fun RecsScreen.recAction(button: TextView, path: String, form: Map<String, String?>, done: String, gone: View?) {
+    button.isEnabled = false
+    Api.async({ Api.action(app, path, form) }, { msg ->
+        app.toast(msg.ifEmpty { done })
+        if (Api.failed(msg)) {
+            button.isEnabled = true
+            return@async
+        }
+        if (gone != null) gone.visibility = View.GONE else {
+            button.text = "✓ $done"
+            button.setTextColor(C.ACCENT)
+        }
+    }, { e ->
+        button.isEnabled = true
+        if (e is ApiError && e.code == Api.AUTH) app.signIn() else app.toast(e.message ?: "That didn't work. Try again.")
+    })
+}
 
-class MoreScreen(app: MainActivity) : Screen(app) {
-    override val title get() = "More"
+/** Puts a suggestion on the watchlist, as the site's button does. */
+private fun RecsScreen.addToWatchlist(r: JSONObject, button: TextView) {
+    button.isEnabled = false
+    val form = mapOf("kind" to r.optString("kind"), "title" to r.optString("title"),
+        "year" to r.optInt("year").takeIf { it > 0 }?.toString(), "imdb" to r.optString("imdb").ifEmpty { null },
+        "tmdb" to r.optInt("tmdb").takeIf { it > 0 }?.toString(), "tvdb" to r.optInt("tvdb").takeIf { it > 0 }?.toString(),
+        "back" to "/watchlist")
+    Api.async({ Api.action(app, "/watchlist/add", form) }, { msg ->
+        button.text = "★ On watchlist"
+        button.setTextColor(C.ACCENT)
+        button.background = ui.rounded(C.PANEL, 8, C.ACCENT)
+        app.toast(msg.ifEmpty { "Added to your watchlist" })
+        app.refreshTab(2)
+    }, { e ->
+        button.isEnabled = true
+        if (e is ApiError && e.code == Api.AUTH) app.signIn() else app.toast(e.message ?: "Couldn't add it. Try again.")
+    })
+}
+
+// ---------- Search: every title, show, book and game ----------
+
+class SearchScreen(app: MainActivity, private val initial: String = "", private val checkIn: Boolean = false) : Screen(app) {
+    override val title get() = if (checkIn) "Check in" else "Search"
+    override val refreshable get() = false
+    private var query = ""
+    private var gen = 0
+    private val results = ui.vbox()
+    private lateinit var input: EditText
+    private val typing = Runnable { search() }
+
+    override fun build(): View {
+        val column = ui.vbox().apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), 0) }
+        input = EditText(app).apply {
+            hint = "Search movies, shows, books and games"
+            setHintTextColor(C.MUTED)
+            setTextColor(C.INK)
+            textSize = 17f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            background = ui.rounded(C.PANEL, 99, C.ACCENT)
+            setPadding(ui.dp(18), 0, ui.dp(18), 0)
+            setText(initial)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    Api.main.removeCallbacks(typing)
+                    Api.main.postDelayed(typing, 300)
+                }
+            })
+            setOnEditorActionListener { v, action, event ->
+                if (action == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                    (app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                    Api.main.removeCallbacks(typing)
+                    search()
+                    true
+                } else false
+            }
+        }
+        column.addView(input, LinearLayout.LayoutParams(MATCH, ui.dp(48)))
+        val inner = ui.vbox().apply { setPadding(0, ui.dp(4), 0, ui.dp(24)) }
+        inner.addView(results)
+        column.addView(ScrollView(app).apply { addView(inner, FrameLayout.LayoutParams(MATCH, WRAP)) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        hint()
+        if (initial.isNotBlank()) search()
+        return column
+    }
+
+    override fun shown() {
+        if (initial.isBlank() && query.isEmpty()) input.post {
+            input.requestFocus()
+            (app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
+        }
+    }
+
+    override fun hidden() {
+        Api.main.removeCallbacks(typing)
+        (app.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+    }
+
+    private fun hint() {
+        results.removeAllViews()
+        results.addView(ui.text(if (checkIn) "What are you watching? Find it, open it, then tap ▶ I'm watching this now."
+            else "Type a title, a show or an author. Tap a result to open it.", 14f, C.MUTED).apply { setPadding(ui.dp(4), ui.dp(16), ui.dp(4), 0) })
+    }
+
+    private fun search() {
+        val q = input.text.toString().trim()
+        query = q
+        val my = ++gen
+        if (q.isEmpty()) {
+            hint()
+            return
+        }
+        results.removeAllViews()
+        results.addView(ui.spinner(), LinearLayout.LayoutParams(MATCH, ui.dp(80)))
+        Api.async({ Api.json(app, "/api/search" + Api.query("q" to q)) }, { d ->
+            if (my != gen) return@async
+            results.removeAllViews()
+            val items = d.list("items")
+            if (items.isEmpty()) {
+                ui.add(results, ui.empty("Nothing matches “$q”", "Check the spelling, or try part of the title."), 14)
+            } else {
+                ui.add(results, ui.list(items.map { h -> app.searchHit(h) }), 14)
+            }
+            ui.add(results, ui.button("All results for “$q”", false) { app.push(SearchResultsScreen(app, q)) }, 12)
+        }, { e -> if (my == gen) {
+            val box = FrameLayout(app)
+            results.removeAllViews()
+            results.addView(box)
+            app.showProblem(box, e) { search() }
+        } })
+    }
+}
+
+/** One search result as a row: opens its page here, or the site's page for books and games. */
+fun MainActivity.searchHit(h: JSONObject): View {
+    val kind = h.optString("kind")
+    val year = h.optInt("year")
+    val name = h.optString("title") + if (year > 0) " ($year)" else ""
+    val plays = h.optInt("plays")
+    val sub = listOf(h.optString("label"), h.optString("sub").takeIf { kind != "episode" } ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
+    val open: () -> Unit = when {
+        (kind == "movie" || kind == "episode") && h.optLong("id") > 0 -> ({ push(TitleScreen(this, h.optLong("id"))) })
+        kind == "show" -> ({ push(ShowScreen(this, h.optString("title"))) })
+        else -> ({ openLink(h.optString("url")) })
+    }
+    return ui.row(name, sub, if (plays > 0) "Watched" else null, C.OK, ui.thumb(h.optString("title"), kind), open)
+}
+
+// ---------- Admin: the site's gear menu, and the app's own settings ----------
+
+class AdminScreen(app: MainActivity) : Screen(app) {
+    override val title get() = "Admin"
     override val refreshable get() = false
     private val box = FrameLayout(app)
 
@@ -471,13 +816,18 @@ class MoreScreen(app: MainActivity) : Screen(app) {
     private fun draw() {
         box.removeAllViews()
         val (scroll, page) = ui.page()
-        page.addView(ui.heading("On the website"))
-        val pages = listOf(
-            "Library" to "/library", "Books" to "/books", "Comics" to "/comics", "Games" to "/games",
-            "Streaming" to "/streaming", "Import" to "/import", "Sync" to "/sync", "Connections" to "/connections",
-            "Auto-delete" to "/autodelete", "Jobs" to "/jobs", "Health" to "/health", "Notifications" to "/notifications",
-            "Settings" to "/settings", "Security" to "/security", "Setup" to "/setup", "Full website" to "/")
-        page.addView(ui.list(pages.map { (label, path) -> ui.row(label, null, null) { app.openLink(path) } }))
+        page.addView(ui.title("Admin"))
+        page.addView(ui.text("Settings, imports and upkeep. These open the website's own pages.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), 0) })
+        // The same groups as the site's Admin menu (layout.html).
+        val groups = listOf(
+            "Connect" to listOf(Triple("Setup", "connect Plex and more", "/setup"), Triple("Sync", "send plays out", "/sync"),
+                Triple("Import", "files and services", "/import"), Triple("Connections", "test each service", "/connections")),
+            "Upkeep" to listOf(Triple("Auto-delete", "", "/autodelete"), Triple("Jobs", "", "/jobs"), Triple("Health", "", "/health")),
+            "Preferences" to listOf(Triple("Settings", "", "/settings"), Triple("Notifications", "", "/notifications"), Triple("Security", "", "/security")))
+        for ((group, pages) in groups) {
+            page.addView(ui.heading(group))
+            page.addView(ui.list(pages.map { (label, sub, path) -> ui.row(label, sub.ifEmpty { null }, null) { app.openLink(path) } }))
+        }
 
         page.addView(ui.heading("This app"))
         val alerts = ui.vbox()
@@ -507,10 +857,13 @@ class MoreScreen(app: MainActivity) : Screen(app) {
         })
         ui.gap(page, 10)
         page.addView(ui.list(listOf(
+            ui.row("Now playing", "What is playing right now, and stop it", null) { app.push(NowPlayingScreen(app)) },
+            ui.row("Year in review", "Hours, top titles and more, by year", null) { app.openLink("/year" + Api.query("user" to app.userAll())) },
+            ui.row("Full website", "Every page, as in a browser", null) { app.openLink("/") },
             ui.row("Change server", app.server().ifEmpty { "Not set" }, null) { app.askForServer() },
             ui.row("Sign out", null, null) { app.signOut() })))
         val version = app.me?.optString("version") ?: ""
-        page.addView(ui.text("App 2.0.0" + if (version.isNotEmpty()) " · Server $version" else "", 13f, C.MUTED).apply {
+        page.addView(ui.text("App 2.1.0" + if (version.isNotEmpty()) " · Server $version" else "", 13f, C.MUTED).apply {
             gravity = Gravity.CENTER
             setPadding(0, ui.dp(20), 0, 0)
         })
