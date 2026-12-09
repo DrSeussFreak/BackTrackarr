@@ -38,6 +38,9 @@ abstract class BaseWidget : AppWidgetProvider() {
 
     open val layout: Int get() = R.layout.widget_list
 
+    /** The site section this widget shows, if hiding that section should quiet it. */
+    open val section: String? get() = null
+
     /** Fetches the data, off the main thread. */
     abstract fun fetch(c: Context): JSONObject
 
@@ -102,7 +105,11 @@ abstract class BaseWidget : AppWidgetProvider() {
                     val views = frame(c)
                     val rows = rows(manager, id)
                     val d = data
-                    if (d != null) {
+                    val off = section?.takeIf { it in hiddenSections(c) }
+                    if (off != null) {
+                        problem(views, "${title(c)} is hidden in BackTrackarr. Show it again from Admin → Sections, then tap ↻.")
+                        views.setTextViewText(R.id.widget_time, "")
+                    } else if (d != null) {
                         fill(c, views, d, rows)
                         views.setTextViewText(R.id.widget_time, (if (error != null) "Offline · " else "") + Fmt.time(when_ / 1000))
                     } else {
@@ -158,6 +165,9 @@ abstract class BaseWidget : AppWidgetProvider() {
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids))
             }
         }
+
+        /** Sections hidden on the website, as the app last heard. */
+        fun hiddenSections(c: Context): Set<String> = Api.prefs(c).getStringSet("hidden_sections", null) ?: emptySet()
 
         /** Whose plays: the person picked in the app, else the server's main person. */
         fun person(c: Context): String? = Api.prefs(c).getString("person", null)?.takeIf { it != "all" }
@@ -262,6 +272,7 @@ class NowPlayingWidget : BaseWidget() {
 class ComingSoonWidget : BaseWidget() {
     override fun title(c: Context) = "Coming soon"
     override val opens get() = "calendar"
+    override val section: String? get() = "calendar"
     override fun fetch(c: Context): JSONObject = Api.json(c, "/api/upnext" + Api.query("user" to person(c)))
 
     override fun body(c: Context, data: JSONObject, rows: Int): CharSequence {
@@ -285,6 +296,7 @@ class ComingSoonWidget : BaseWidget() {
 class TodayWidget : BaseWidget() {
     override fun title(c: Context) = "Today"
     override val opens get() = "calendar"
+    override val section: String? get() = "calendar"
     override fun fetch(c: Context): JSONObject = Api.json(c, "/api/upnext" + Api.query("user" to person(c)))
 
     override fun body(c: Context, data: JSONObject, rows: Int): CharSequence {
@@ -340,6 +352,7 @@ class StatsWidget : BaseWidget() {
 class WatchlistWidget : BaseWidget() {
     override fun title(c: Context) = "Watchlist"
     override val opens get() = "watchlist"
+    override val section: String? get() = "watchlist"
 
     override fun fetch(c: Context): JSONObject = try {
         Api.json(c, "/api/watchlist" + Api.query("filter" to "unwatched"))
@@ -376,6 +389,9 @@ class QuickWidget : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.q_checkin, BaseWidget.openApp(c, "checkin"))
         views.setOnClickPendingIntent(R.id.q_watchlist, BaseWidget.openApp(c, "watchlist"))
         views.setOnClickPendingIntent(R.id.q_calendar, BaseWidget.openApp(c, "calendar"))
+        val off = BaseWidget.hiddenSections(c) // hidden sections lose their buttons
+        views.setViewVisibility(R.id.q_watchlist, if ("watchlist" in off) android.view.View.GONE else android.view.View.VISIBLE)
+        views.setViewVisibility(R.id.q_calendar, if ("calendar" in off) android.view.View.GONE else android.view.View.VISIBLE)
         for (id in ids) manager.updateAppWidget(id, views)
     }
 }

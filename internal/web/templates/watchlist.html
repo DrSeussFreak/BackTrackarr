@@ -81,7 +81,7 @@
 {{end}}{{end}}
 {{else}}
 <section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🍿</span>
-  {{if or (eq .Filter "") (eq .Filter "all")}}<b>Nothing here yet</b><p>Type a title above, or press <b>☆ Want to watch</b> on any movie, show or recommendation.</p><div class="row"><a class="btn ghost" href="/recs">Get recommendations</a> <a class="btn ghost" href="/history">Browse history</a></div>
+  {{if or (eq .Filter "") (eq .Filter "all")}}<b>Nothing here yet</b><p>Type a title above, or press <b>☆ Want to watch</b> on any movie, show or recommendation.</p><div class="row">{{if not $.Hide.recs}}<a class="btn ghost" href="/recs">Get recommendations</a> {{end}}<a class="btn ghost" href="/history">Browse history</a></div>
   {{else}}<b>Nothing matches</b><p>Try another filter.</p><div class="row"><a class="btn ghost" href="{{.Self}}">Show all</a></div>{{end}}
 </div></section>
 {{end}}

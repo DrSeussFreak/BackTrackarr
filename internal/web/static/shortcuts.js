@@ -91,15 +91,21 @@
   // ---------- keyboard shortcuts ----------
   const go = { h: ["/", "Home"], i: ["/history", "History"], w: ["/watchlist", "Watchlist"], c: ["/calendar", "Calendar"],
     f: ["/recs", "For you"], y: ["/year", "Year in review"], s: ["/sync", "Sync"] };
+  // Sections hidden on Appearance lose their shortcuts too.
+  const hidden = (document.body.dataset.hide || "").split(" ").filter(Boolean);
+  const sectionOf = { w: "watchlist", c: "calendar", f: "recs" };
+  Object.keys(sectionOf).forEach((k) => { if (hidden.includes(sectionOf[k])) delete go[k]; });
   let dialog = null;
-  const help = () => {
+  const help = (focusSections) => {
     if (!dialog) {
       dialog = document.createElement("dialog");
       dialog.className = "keys";
       dialog.setAttribute("aria-label", "Keyboard shortcuts");
       const rows = [["/", "Search"], ["?", "Show this help"], ["Esc", "Close menus and this help"]];
       Object.keys(go).forEach((k) => rows.push(["g then " + k, "Go to " + go[k][1]]));
-      rows.push(["w", "Want to watch (on a title or show)"], ["c", "I'm watching this now (on a title)"], ["1 to 9", "Rate 1 to 9 on a title (0 rates 10)"],
+      if (!hidden.includes("watchlist")) rows.push(["w", "Want to watch (on a title or show)"]);
+      rows.push(["h", "Hide or show the section you're on"], ["e", "Choose which sections show"]);
+      rows.push(["c", "I'm watching this now (on a title)"], ["1 to 9", "Rate 1 to 9 on a title (0 rates 10)"],
         ["j / k", "Next / earlier (on the calendar)"]);
       const h = document.createElement("h2");
       h.textContent = "Keyboard shortcuts";
@@ -120,11 +126,28 @@
       close.className = "ghost";
       close.textContent = "Close";
       close.addEventListener("click", () => dialog.close());
-      dialog.append(h, t, close);
+      dialog.append(h, t);
+      // Sections: tick boxes that save at once, then reload so the menu matches.
+      const tpl = document.getElementById("bt-sections");
+      if (tpl) {
+        const form = tpl.content.firstElementChild.cloneNode(true);
+        const status = form.querySelector("[data-sections-status]");
+        form.addEventListener("change", () => {
+          if (status) status.textContent = "Saving…";
+          fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), credentials: "same-origin", headers: { Accept: "application/json" } })
+            .then((r) => { if (!r.ok) throw new Error(); if (status) status.textContent = "Saved."; location.reload(); })
+            .catch(() => { if (status) status.textContent = "Couldn't save. Try again, or use the Appearance page."; });
+        });
+        dialog.append(form);
+      }
+      dialog.append(close);
       dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
       document.body.append(dialog);
     }
-    if (dialog.open) dialog.close(); else dialog.showModal();
+    if (dialog.open && !focusSections) { dialog.close(); return; }
+    if (!dialog.open) dialog.showModal();
+    const box = focusSections && dialog.querySelector(".sections-editor input");
+    if (box) { box.scrollIntoView({ block: "nearest" }); box.focus(); }
   };
   const click = (sel) => { const el = document.querySelector(sel); if (el) { el.click(); return true; } return false; };
   let pendingG = 0;
@@ -142,6 +165,8 @@
     if (k === "/") { if (input) { e.preventDefault(); input.focus(); input.select(); } return; }
     if (k === "?") { e.preventDefault(); help(); return; }
     if (k === "w" && click("[data-key=w]")) { e.preventDefault(); return; }
+    if (k === "h" && click("[data-key=h]")) { e.preventDefault(); return; }
+    if (k === "e") { e.preventDefault(); help(true); return; }
     if (k === "c" && click("[data-key=c]")) { e.preventDefault(); return; }
     if (k === "j" && click("[data-key=j]")) { e.preventDefault(); return; }
     if (k === "k" && click("[data-key=k]")) { e.preventDefault(); return; }

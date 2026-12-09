@@ -111,8 +111,14 @@ struct TopBar: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
-                    ForEach(navTabs, id: \.self) { tab in
+                    ForEach(state.visibleTabs, id: \.self) { tab in
                         NavLink(title: tab.title, on: isOn(tab.section)) { state.select(tab.section) }
+                            .contextMenu {
+                                if let key = tab.key {
+                                    Button("Hide \(tab.title)") { state.setSection(key, hidden: true) }
+                                }
+                            }
+                            .help(tab.key == nil ? "" : "Right-click to hide \(tab.title)")
                     }
                 }
                 .padding(.vertical, 2)
@@ -206,6 +212,24 @@ struct AdminButton: View {
                 menu.addItem(item)
             }
         }
+        // Sections: tick to show, untick to hide, as on the website's Appearance page.
+        menu.addItem(.separator())
+        let sections = NSMenuItem(title: "Sections", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let note = NSMenuItem(title: "Untick to hide. Nothing is deleted.", action: nil, keyEquivalent: "")
+        note.isEnabled = false
+        sub.addItem(note)
+        for t in navTabs {
+            guard let key = t.key else { continue }
+            let item = NSMenuItem(title: t.title, action: #selector(MenuActions.toggleSection(_:)), keyEquivalent: "")
+            item.target = MenuActions.shared
+            item.representedObject = key
+            item.state = state.isHidden(key) ? .off : .on
+            sub.addItem(item)
+        }
+        sections.submenu = sub
+        menu.addItem(sections)
         menu.addItem(.separator())
         let app = NSMenuItem(title: "THIS APP", action: nil, keyEquivalent: "")
         app.isEnabled = false
@@ -232,6 +256,10 @@ final class MenuActions: NSObject {
     static let shared = MenuActions()
     @objc func openWeb(_ sender: NSMenuItem) {
         if let path = sender.representedObject as? String { AppState.shared.select(.web(path)) }
+    }
+    @objc func toggleSection(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        AppState.shared.setSection(key, hidden: !AppState.shared.isHidden(key))
     }
     @objc func nowPlaying(_ sender: Any?) { AppState.shared.select(.nowPlaying) }
     @objc func year(_ sender: Any?) { AppState.shared.select(.native("/year")) }

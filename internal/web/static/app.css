@@ -678,3 +678,10 @@ code.big-link { font-size: 1em; }
 .savebar .status { color: var(--muted); font-size: var(--fs-s); }
 .look .sample { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Sections: the Hide/Show line on a section's page and the editor in the shortcuts panel */
+.section-toggle { margin: 24px 0 8px; text-align: center; }
+.section-toggle button.link, .section-hidden button.link { font: inherit; }
+dialog.keys .sections-editor { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 14px; }
+dialog.keys .sections-editor h3 { margin: 0 0 8px; font-size: var(--fs); }
+dialog.keys .sections-editor .choices { display: flex; flex-wrap: wrap; gap: 6px 14px; }

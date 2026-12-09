@@ -235,7 +235,7 @@ private struct ComingSoonPanel: View {
     let next: UpNext
     var body: some View {
         let soon = next.comingSoon ?? []
-        if !soon.isEmpty || next.comingSoonProblem != nil {
+        if (!soon.isEmpty || next.comingSoonProblem != nil) && !state.isHidden("calendar") {
             Card {
                 SectionTitle(text: "Coming soon", more: "Calendar", action: { state.select(.native("/calendar")) })
                 if let problem = next.comingSoonProblem, !problem.isEmpty {

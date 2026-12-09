@@ -18,6 +18,7 @@ import (
 
 func (s *Server) routesAppAPI(admin *http.ServeMux) {
 	admin.HandleFunc("GET /api/me", s.apiMe)
+	admin.HandleFunc("GET /api/sections", s.apiSections)
 	admin.HandleFunc("GET /api/recs", s.apiRecs)
 	admin.HandleFunc("GET /api/title/{id}", s.apiTitle)
 	admin.HandleFunc("GET /api/show", s.apiShow)
@@ -141,7 +142,7 @@ func (s *Server) apiUser(r *http.Request, def string) string {
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	people, def := s.people(r.Context())
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"people": people, "default": def, "version": model.Version})
+	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r))})
 }
 
 func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {

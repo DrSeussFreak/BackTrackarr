@@ -272,7 +272,9 @@ private struct RecCard: View {
     /// The website's buttons for a card.
     private var actions: some View {
         HStack(spacing: 8) {
-            if inWatchlist {
+            if state.isHidden("watchlist") {
+                EmptyView() // no watchlist buttons while it is hidden
+            } else if inWatchlist {
                 Button {} label: { Text("★ On watchlist") }
                     .buttonStyle(GhostButtonStyle(on: true))
                     .allowsHitTesting(false)

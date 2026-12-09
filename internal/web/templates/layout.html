@@ -14,7 +14,7 @@
 {{with .ThemeCSS}}<link rel="stylesheet" href="{{.}}" id="bt-theme">{{end}}
 {{if .Refresh}}<meta name="bt-refresh" content="4"><noscript><meta http-equiv="refresh" content="4"></noscript>{{end}}
 </head>
-<body>
+<body{{with .Hide}} data-hide="{{range $k, $v := .}}{{if $v}}{{$k}} {{end}}{{end}}"{{end}}>
 <header class="top">
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28"><span class="brand-name">{{or .Brand "BackTrackarr"}}</span></a>
   {{if not .Bare}}
@@ -22,14 +22,14 @@
   <nav class="watchnav" aria-label="Watching">
     <a href="/" {{if eq $n "dash"}}class="on" aria-current="page"{{end}}>Home</a>
     <a href="/history" {{if eq $n "history"}}class="on" aria-current="page"{{end}}>History</a>
-    <a href="/watchlist" {{if eq $n "watchlist"}}class="on" aria-current="page"{{end}}>Watchlist</a>
-    <a href="/calendar" {{if eq $n "calendar"}}class="on" aria-current="page"{{end}}>Calendar</a>
-    <a href="/recs" {{if eq $n "recs"}}class="on" aria-current="page"{{end}}>For you</a>
-    <a href="/streaming" {{if eq $n "streaming"}}class="on" aria-current="page"{{end}}>Streaming</a>
-    <a href="/library" {{if eq $n "library"}}class="on" aria-current="page"{{end}}>Library</a>
-    <a href="/books" {{if eq $n "books"}}class="on" aria-current="page"{{end}}>Books</a>
-    <a href="/games" {{if eq $n "games"}}class="on" aria-current="page"{{end}}>Games</a>
-    <a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>
+    {{if not $.Hide.watchlist}}<a href="/watchlist" {{if eq $n "watchlist"}}class="on" aria-current="page"{{end}}>Watchlist</a>{{end}}
+    {{if not $.Hide.calendar}}<a href="/calendar" {{if eq $n "calendar"}}class="on" aria-current="page"{{end}}>Calendar</a>{{end}}
+    {{if not $.Hide.recs}}<a href="/recs" {{if eq $n "recs"}}class="on" aria-current="page"{{end}}>For you</a>{{end}}
+    {{if not $.Hide.streaming}}<a href="/streaming" {{if eq $n "streaming"}}class="on" aria-current="page"{{end}}>Streaming</a>{{end}}
+    {{if not $.Hide.library}}<a href="/library" {{if eq $n "library"}}class="on" aria-current="page"{{end}}>Library</a>{{end}}
+    {{if not $.Hide.books}}<a href="/books" {{if eq $n "books"}}class="on" aria-current="page"{{end}}>Books</a>{{end}}
+    {{if not $.Hide.games}}<a href="/games" {{if eq $n "games"}}class="on" aria-current="page"{{end}}>Games</a>{{end}}
+    {{if not $.Hide.comics}}<a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>{{end}}
   </nav>
   {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security") (eq $n "appearance")}}
   <form class="navsearch suggest" action="/search" method="get" role="search">
@@ -50,7 +50,7 @@
       <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
       <h3>Preferences</h3>
       <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
-      <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance <small>colours and fonts</small></a>
+      <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance <small>colours, fonts and sections</small></a>
       <a href="/notifications" {{if eq $n "notifications"}}class="on" aria-current="page"{{end}}>Notifications</a>
       <a href="/security" {{if eq $n "security"}}class="on" aria-current="page"{{end}}>Security</a>
       <hr>
@@ -61,11 +61,14 @@
   {{end}}
 </header>
 <main>
+{{with .SectionKey}}{{if index $.Hide .}}<form method="post" action="/sections" class="flash section-hidden"><input type="hidden" name="key" value="{{.}}"><input type="hidden" name="hide" value="0">This section is hidden — <a href="/appearance#sections">show it on Appearance</a>, or <button class="link" data-key="h">show {{$.SectionLabel}} again</button> <span class="muted small">(<kbd>h</kbd>)</span></form>{{end}}{{end}}
 {{if .NoCSS}}<p class="flash">The theme and custom CSS are off for this page, because its address ends in <code>?nocss=1</code>. <a href="/appearance?nocss=1">Fix the look on Appearance</a></p>{{end}}
 {{range .Alerts}}<p class="flash alert" role="alert">{{.}} <a href="/health">Open Health</a></p>{{end}}
 {{with .Flash}}<p class="flash">{{.}}</p>{{end}}
 {{template "content" .}}
+{{with .SectionKey}}{{if not (index $.Hide .)}}<form method="post" action="/sections" class="section-toggle small muted"><input type="hidden" name="key" value="{{.}}"><input type="hidden" name="hide" value="1">Don't use {{$.SectionLabel}}? <button class="link" data-key="h" title="Takes it off the menu, Home, search and the apps. Nothing is deleted.">Hide this section</button> <span>(<kbd>h</kbd>) · change any section with <kbd>e</kbd></span></form>{{end}}{{end}}
 </main>
+{{if not .Bare}}{{with .HideSections}}<template id="bt-sections"><form method="post" action="/sections" class="sections-editor"><input type="hidden" name="sections_form" value="1"><h3>Sections <span class="muted small">untick to hide; nothing is deleted</span></h3><div class="choices">{{range .}}<label><input type="checkbox" name="show" value="{{.Key}}" {{if .Shown}}checked{{end}}> {{.Label}}</label>{{end}}</div><p class="muted small" role="status" data-sections-status>Saves as you tick. Home and History always stay.</p></form></template>{{end}}{{end}}
 <script>try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (z && !document.cookie.includes("bt_tz=" + encodeURIComponent(z))) document.cookie = "bt_tz=" + encodeURIComponent(z) + "; path=/; max-age=31536000; samesite=lax"; } catch (e) {}</script>
 <script src="{{asset "dropzone.js"}}" defer></script>
 <script src="{{asset "refresh.js"}}" defer></script>

@@ -53,6 +53,9 @@ func renderPageJSON(w http.ResponseWriter, page string, data M) {
 		return
 	}
 	out := M{"page": page}
+	if v, ok := data["Hidden"]; ok { // every page: the sections this person hid
+		out["Hidden"] = v
+	}
 	for _, k := range keys {
 		v, ok := data[k]
 		if !ok || v == nil || reflect.TypeOf(v).Kind() == reflect.Func {

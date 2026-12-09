@@ -49,6 +49,9 @@ type Theme struct {
 	Corners int    `json:"corners"` // px for the roundest corners, 0 is square
 	Font    string `json:"font"`
 	Size    string `json:"size"`
+	// Hidden is the sections taken off the site and the apps (sections.go
+	// keys, like "games"). Nothing is deleted.
+	Hidden []string `json:"hidden,omitempty"`
 }
 
 type themeOption struct {
@@ -296,6 +299,7 @@ func (t Theme) normalize() Theme {
 		Panel:  cleanColour(t.Panel),
 		Font:   optionKey(themeFonts, t.Font, d.Font),
 		Size:   optionKey(themeSizes, t.Size, d.Size),
+		Hidden: cleanHidden(t.Hidden),
 	}
 	if len(out.Name) > 60 {
 		out.Name = out.Name[:60]
@@ -672,6 +676,11 @@ func noCSSRequested(w http.ResponseWriter) bool {
 func (s *Server) themeLayout(w http.ResponseWriter, data M) {
 	t, _, ver := s.themeFor(context.Background(), themeUserOf(w))
 	data["Brand"] = t.brand()
+	data["Hide"] = hideSet(t.Hidden)
+	data["HideSections"] = themeSections(t) // the editor in the shortcuts panel; Appearance passes the same
+	if nav, _ := data["Nav"].(string); sectionLabel(nav) != "" {
+		data["SectionKey"], data["SectionLabel"] = nav, sectionLabel(nav)
+	}
 	if noCSSRequested(w) {
 		data["NoCSS"] = true
 		return
@@ -691,6 +700,7 @@ func (s *Server) routesTheme(root, admin *http.ServeMux) {
 	admin.HandleFunc("GET /appearance", s.appearancePage)
 	admin.HandleFunc("POST /appearance", s.appearanceSave)
 	admin.HandleFunc("POST /appearance/preview", s.appearancePreview)
+	admin.HandleFunc("POST /sections", s.sectionsSave) // the Hide/Show button and shortcut panel on every page
 }
 
 // themeUser is who /theme.css is for. It sits outside the sign-in guard,
@@ -776,6 +786,12 @@ func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 	user := currentAuth(r).User
 	ctx := r.Context()
 	t := themeFromForm(r)
+	if h, ok := hiddenFromForm(r); ok {
+		t.Hidden = cleanHidden(h)
+	} else { // a post without the Sections group keeps what was hidden
+		cur, _, _ := s.themeFor(ctx, user)
+		t.Hidden = cur.Hidden
+	}
 	// With sign-in off there is only one look, so it is everyone's.
 	everyone := user == "" || !s.authEnabled(ctx) || r.FormValue("everyone") != ""
 	site := t
@@ -849,7 +865,8 @@ func (s *Server) appearancePage(w http.ResponseWriter, r *http.Request) {
 	presets, _ := json.Marshal(themePresets())
 	s.render(w, "appearance", M{"Title": "Appearance", "Nav": "appearance", "Theme": t, "Colours": themeColourFields(t),
 		"Fonts": themeFonts, "Sizes": themeSizes, "PresetSections": themePresetSections(), "PresetCount": len(themePresets()), "PresetsJSON": string(presets),
-		"DefaultJSON": mustJSON(defaultTheme()), "SiteCSS": site, "UserCSS": userCSS, "Me": user, "SignIn": user != "" && s.authEnabled(ctx),
+		"HideSections": themeSections(t),
+		"DefaultJSON":  mustJSON(defaultTheme()), "SiteCSS": site, "UserCSS": userCSS, "Me": user, "SignIn": user != "" && s.authEnabled(ctx),
 		"DefaultTitle": defaultTitle, "MaxTitle": maxTitle,
 		"Flash": takeFlash(w, r)})
 }

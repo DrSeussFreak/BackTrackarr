@@ -15,6 +15,12 @@ struct Me: Decodable {
     let people: [Person]?
     let `default`: String?
     let version: String?
+    let hidden: [String]? // sections hidden on Appearance
+}
+
+/// GET /api/sections and POST /sections.
+struct SectionsReply: Decodable {
+    let hidden: [String]?
 }
 
 struct NameCount: Decodable, Hashable {

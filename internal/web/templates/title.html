@@ -43,7 +43,7 @@
       </details>
       {{end}}
       {{end}}
-      {{if .WatchTitle}}
+      {{if and .WatchTitle (not $.Hide.watchlist)}}
       {{if .WatchID}}<form method="post" action="/watchlist/{{.WatchID}}/remove" class="inline"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><button class="ghost on" title="On your watchlist. Press to take it off." data-key="w">★ On watchlist</button></form>
       {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}">{{if eq .WatchKind "movie"}}{{with .Media.IDs.IMDB}}<input type="hidden" name="imdb" value="{{.}}">{{end}}{{with .Media.IDs.TMDB}}<input type="hidden" name="tmdb" value="{{.}}">{{end}}{{else}}{{with .Media.ShowIDs.TVDB}}<input type="hidden" name="tvdb" value="{{.}}">{{end}}{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Add {{if eq .WatchKind "show"}}the show{{else}}it{{end}} to your watchlist" data-key="w">☆ Want to watch{{if eq .WatchKind "show"}} the show{{end}}</button></form>{{end}}
       <details class="pop">

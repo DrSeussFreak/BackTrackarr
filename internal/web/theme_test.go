@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,7 +41,7 @@ func TestSanitizeCSS(t *testing.T) {
 func TestThemeNormalize(t *testing.T) {
 	got := Theme{Mode: "purple", Accent: "#ABC", Bg: "red; } body { x", Ink: "#12345", Corners: 99, Font: "comic", Size: "huge"}.normalize()
 	want := Theme{Mode: "auto", Accent: "#aabbcc", Corners: 24, Font: "system", Size: "normal"}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("normalize = %+v, want %+v", got, want)
 	}
 	if css := themeVarsCSS(defaultTheme()); css != "" {
@@ -59,7 +60,7 @@ func TestThemeNormalize(t *testing.T) {
 		t.Fatal("bad theme file should fail")
 	}
 	for _, p := range themePresets() {
-		if p != p.normalize() {
+		if !reflect.DeepEqual(p, p.normalize()) {
 			t.Errorf("preset %q is not normalized", p.Name)
 		}
 	}
@@ -250,7 +251,7 @@ func TestThemePresetsReadable(t *testing.T) {
 			t.Errorf("group %q is empty", sec.Name)
 		}
 		for _, c := range sec.Cards {
-			if c.Index != seen || ps[c.Index] != c.Theme {
+			if c.Index != seen || !reflect.DeepEqual(ps[c.Index], c.Theme) {
 				t.Errorf("group %q: card %q has index %d, want %d", sec.Name, c.Name, c.Index, seen)
 			}
 			seen++
@@ -267,7 +268,7 @@ func TestThemePresetsReadable(t *testing.T) {
 	names := map[string]bool{}
 	light, dark := 0, 0
 	for _, p := range ps {
-		if p != p.normalize() {
+		if !reflect.DeepEqual(p, p.normalize()) {
 			t.Errorf("preset %q is not normalized", p.Name)
 		}
 		if p.Name == "" || names[p.Name] {
@@ -351,7 +352,7 @@ func TestThemeFileTitleRoundTrip(t *testing.T) {
 	}
 	raw, _ := json.Marshal(got)
 	back, err := parseTheme(string(raw))
-	if err != nil || back != got {
+	if err != nil || !reflect.DeepEqual(back, got) {
 		t.Fatalf("round trip: %+v %v, want %+v", back, err, got)
 	}
 	if long, _ := parseTheme(`{"title":"` + strings.Repeat("y", 99) + `"}`); len(long.Title) != maxTitle {

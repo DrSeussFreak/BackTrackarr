@@ -248,6 +248,8 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
 	if _, app := w.(pageJSONWriter); app {
+		t, _, _ := s.themeFor(context.Background(), themeUserOf(w))
+		data["Hidden"] = hiddenList(hideSet(t.Hidden)) // the apps hide the same sections
 		renderPageJSON(w, page, data)
 		return
 	}
@@ -338,7 +340,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		next = nil
 	}
 	tm.mark("next")
-	home := s.homeLayout(r.Context(), s.homeOwner(r))
+	hide := s.hidden(r)
+	home := visibleHome(s.homeLayout(r.Context(), s.homeOwner(r)), hide) // hidden sections' cards leave Home
 	data := M{"Title": "Dashboard", "Nav": "dash", "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": home, "HomeOwn": s.homeOwner(r) != "",
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
@@ -348,16 +351,31 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	data["Checkins"], _ = s.st.OpenCheckins(r.Context(), "")
 	// Books and games cover one account each, so they aren't split by Plex user.
 	if user == "" {
-		b, booksUpdating := s.st.ShelfStatsNow(r.Context(), "")
-		if b != nil && b.Titles > 0 {
-			data["Books"] = b
+		var booksUpdating, gamesUpdating bool
+		if !hide["books"] {
+			var b *store.ShelfStats
+			b, booksUpdating = s.st.ShelfStatsNow(r.Context(), "")
+			if b != nil && b.Titles > 0 {
+				data["Books"] = b
+			}
 		}
-		g, gamesUpdating := s.st.ShelfStatsNow(r.Context(), "game")
-		if g != nil && g.Titles > 0 {
-			data["Games"] = g
+		if !hide["games"] {
+			var g *store.ShelfStats
+			g, gamesUpdating = s.st.ShelfStatsNow(r.Context(), "game")
+			if g != nil && g.Titles > 0 {
+				data["Games"] = g
+			}
 		}
 		data["StatsUpdating"] = updating || booksUpdating || gamesUpdating
-		data["ShelfRecent"], _ = s.st.RecentShelfEvents(r.Context(), "all", 10)
+		recentType := "all" // books and games, less whichever is hidden
+		if hide["books"] {
+			recentType = "game"
+		} else if hide["games"] {
+			recentType = "" // books and audiobooks
+		}
+		if !hide["books"] || !hide["games"] {
+			data["ShelfRecent"], _ = s.st.RecentShelfEvents(r.Context(), recentType, 10)
+		}
 	}
 	tm.mark("shelf")
 	data["Cards"], data["CardsPending"] = s.homeCards(r.Context(), home, user, nextFor, tm) // only the cards on this Home

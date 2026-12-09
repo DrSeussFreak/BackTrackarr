@@ -64,7 +64,7 @@
     </ul>
     {{else if .Pending}}<p class="muted small">Working out what's next. Reload in a moment.</p>
     {{else}}<div class="empty compact"><b>You're all caught up</b><p>Nothing new is waiting in the shows you've been watching, and no unwatched sequels are in Radarr.</p></div>{{end}}
-    <div class="upnext">
+    {{if not $.Hide.calendar}}<div class="upnext">
       <div>
         <h3>Coming soon</h3>
         {{if .Soon}}<ul class="plain">{{range .Soon}}
@@ -74,7 +74,7 @@
         {{else}}<p class="muted small">Nothing is due in the next two weeks for shows, or three months for movies.</p>{{end}}
         {{if .SoonProblem}}<p class="warn small">{{.SoonProblem}}</p>{{end}}
       </div>
-    </div>
+    </div>{{end}}
     {{else}}<p class="muted small">Couldn't work this out just now.</p>{{end}}
   </section>
 {{else if eq .ID "stats"}}
@@ -154,12 +154,12 @@
     {{with $.Games}}<div class="card"><div class="k"><a href="/games">Games</a></div><div class="v">{{num .Titles}}</div></div>
     <div class="card"><div class="k">Games finished</div><div class="v">{{num .Finished}}</div></div>
     <div class="card"><div class="k">Time played</div><div class="v">{{hours .Seconds}}</div></div>{{end}}
-  </section>{{else}}<section class="panel home-empty"><h2>Books and games totals</h2>{{template "empty" "list"}}</section>{{end}}
+  </section>{{else}}<section class="panel home-empty"><h2>{{.Title}}</h2>{{template "empty" "list"}}</section>{{end}}
 {{else if eq .ID "shelfrecent"}}
   {{if $.ShelfRecent}}<section class="panel">
-    <h2>Recently read and played</h2>
+    <h2>{{.Title}}</h2>
     {{template "shelfevents" $.ShelfRecent}}
-  </section>{{else}}<section class="panel home-empty"><h2>Recently read and played</h2>{{template "empty" "list"}}</section>{{end}}
+  </section>{{else}}<section class="panel home-empty"><h2>{{.Title}}</h2>{{template "empty" "list"}}</section>{{end}}
 {{else if eq .ID "pick"}}
   <section class="panel home-card" id="card-pick">
     <h2>Watchlist pick{{if $.NextFor}} <span class="muted small">for {{person $.NextFor}}</span>{{end}} <a class="more" href="/watchlist?show=unwatched">watchlist →</a></h2>
@@ -225,7 +225,7 @@
     <h2>Dropped shows{{if $.NextFor}} <span class="muted small">{{person $.NextFor}}</span>{{end}}</h2>
     {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Count}}
     <p><b class="big">{{num (i64 .Count)}}</b> show{{if ne .Count 1}}s{{end}} dropped: {{range $i, $t := .Titles}}{{if $i}}, {{end}}{{$t}}{{end}}{{if gt .Count (len .Titles)}} and more{{end}}.</p>
-    <a class="btn ghost" href="/watchlist?user={{.User}}#dropped">See and undrop →</a>
+    {{if not $.Hide.watchlist}}<a class="btn ghost" href="/watchlist?user={{.User}}#dropped">See and undrop →</a>{{end}}
     {{else}}<p class="muted small">No dropped shows. Drop one from its show page to stop its reminders.</p>{{end}}
     {{else}}{{template "cardfail"}}{{end}}{{end}}
   </section>

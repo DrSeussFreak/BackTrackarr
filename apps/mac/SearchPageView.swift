@@ -48,13 +48,14 @@ struct SearchPageView: View {
             PageTitle(title: "Results for “\(p.q ?? q)”")
             if (p.count ?? 0) == 0 {
                 Card {
-                    EmptyNote(icon: "magnifyingglass", text: "Nothing called “\(q)” here yet. Search looks at everything you've watched, read or played. To keep something for later, add it to your watchlist.")
-                    HStack {
+                    EmptyNote(icon: "magnifyingglass", text: "Nothing called “\(q)” here yet. Search looks at everything you've watched, read or played." +
+                        (state.isHidden("watchlist") ? "" : " To keep something for later, add it to your watchlist."))
+                    if !state.isHidden("watchlist") { HStack {
                         Button("☆ Add “\(q)” as a movie") { Task { await state.perform("/watchlist/add", [("title", q), ("kind", "movie")]) } }
                             .buttonStyle(GhostButtonStyle())
                         Button("☆ Add it as a show") { Task { await state.perform("/watchlist/add", [("title", q), ("kind", "show")]) } }
                             .buttonStyle(GhostButtonStyle())
-                    }
+                    } }
                 }
             }
             ForEach((p.groups ?? []).filter { !($0.items ?? []).isEmpty }, id: \.self) { g in

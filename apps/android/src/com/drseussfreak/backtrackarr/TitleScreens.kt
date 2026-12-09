@@ -212,7 +212,7 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
             })
         }
         var want: TextView? = null
-        if (kind == "movie" || (episode && show.isNotEmpty())) {
+        if ((kind == "movie" || (episode && show.isNotEmpty())) && !app.isHidden("watchlist")) {
             val w = ui.heroButton(if (episode) "☆ Want to watch the show" else "☆ Want to watch") {}
             w.setOnClickListener {
                 if (watchId > 0) app.confirm("Take ${if (episode) show else heading} off your watchlist?", null, "Remove") {
@@ -385,7 +385,7 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
                 addToWatchlist(app, m, want) { probe() }
             }
         }
-        actions.addView(want)
+        if (!app.isHidden("watchlist")) actions.addView(want) // a hidden watchlist takes its button too
         probe()
         // Drop / undrop: for the person picked, or the main person for Everyone.
         val dropUser = app.userOne()

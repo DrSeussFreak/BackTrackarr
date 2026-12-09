@@ -112,7 +112,7 @@ class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
                     m.optString("kind"), C.ACCENT, ui.thumb(m.optString("title"), "movie")) { app.openFind("movie", m.optString("title"), year) }
             }))
         }
-        if (soon.isNotEmpty()) {
+        if (soon.isNotEmpty() && !app.isHidden("calendar")) { // calendar hidden: no Coming soon either
             page.addView(ui.heading("Coming soon"))
             if (next.optBoolean("coming_soon_pending")) page.addView(ui.text("Still asking Sonarr and Radarr…", 13f, C.MUTED))
             val now = System.currentTimeMillis() / 1000
@@ -648,7 +648,9 @@ class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
             val providers = r.strings("providers")
             if (providers.isNotEmpty()) card.addView(ui.text("Streams on " + providers.joinToString(", "), 14f, C.MUTED).apply { setPadding(0, ui.dp(6), 0, 0) })
             val actions = ui.flow().apply { setPadding(0, ui.dp(10), 0, 0) }
-            if (r.optBoolean("on_watchlist")) {
+            if (app.isHidden("watchlist")) {
+                // no watchlist buttons while the watchlist is hidden
+            } else if (r.optBoolean("on_watchlist")) {
                 actions.addView(ui.button("★ On watchlist", false, on = true) { app.refreshTab(2) })
             } else {
                 val want = ui.button("☆ Want to watch", false) {}
@@ -874,11 +876,45 @@ class AdminScreen(app: MainActivity) : Screen(app) {
             "Connect" to listOf(Triple("Setup", "connect Plex and more", "/setup"), Triple("Sync", "send plays out", "/sync"),
                 Triple("Import", "files and services", "/import"), Triple("Connections", "test each service", "/connections")),
             "Upkeep" to listOf(Triple("Auto-delete", "", "/autodelete"), Triple("Jobs", "", "/jobs"), Triple("Health", "", "/health")),
-            "Preferences" to listOf(Triple("Settings", "", "/settings"), Triple("Notifications", "", "/notifications"), Triple("Security", "", "/security")))
+            "Preferences" to listOf(Triple("Settings", "", "/settings"), Triple("Appearance", "colours, fonts and sections", "/appearance"),
+                Triple("Notifications", "", "/notifications"), Triple("Security", "", "/security")))
         for ((group, pages) in groups) {
             page.addView(ui.heading(group))
             page.addView(ui.list(pages.map { (label, sub, path) -> ui.row(label, sub.ifEmpty { null }, null) { app.openLink(path) } }))
         }
+
+        // Sections: the same switches as the website's Appearance page, saved to your sign-in.
+        page.addView(ui.heading("Sections"))
+        page.addView(ui.text("Turn off what you don't use. It leaves the tabs, Home and search, here and on the website. " +
+            "Nothing is deleted. You can also long-press a tab to hide it.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), ui.dp(6)) })
+        val secs = ui.vbox()
+        for (t in app.tabs) {
+            val key = t.key ?: continue
+            val row = ui.hbox().apply { minimumHeight = ui.dp(52) }
+            row.addView(ui.text(t.label, 16f, C.INK, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+            val sw = Switch(app).apply {
+                isChecked = !app.isHidden(key)
+                contentDescription = "Show ${t.label}"
+                setOnCheckedChangeListener { b, checked ->
+                    b.isEnabled = false
+                    Api.async({ Api.post(app, "/sections", mapOf("key" to key, "hide" to if (checked) "0" else "1")) }, { r ->
+                        b.isEnabled = true
+                        app.applyHidden(r.optJSONArray("hidden"))
+                    }, { e ->
+                        b.isEnabled = true
+                        app.toast("Couldn't save: ${e.message ?: "try again"}")
+                        refresh()
+                    })
+                }
+            }
+            row.addView(sw, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(12) })
+            row.setOnClickListener { sw.toggle() }
+            secs.addView(row)
+        }
+        page.addView(ui.card().apply {
+            setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6))
+            addView(secs)
+        })
 
         page.addView(ui.heading("This app"))
         val alerts = ui.vbox()

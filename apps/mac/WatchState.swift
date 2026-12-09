@@ -78,17 +78,19 @@ struct WatchControls: View {
             if let link = model.extras?.plezy {
                 PlezyButton(link: link, onDark: onDark)
             }
-            Button { Task { await toggle() } } label: {
-                Text(onList ? "★ On watchlist" : busy ? "☆ Want to watch…" : "☆ Want to watch").lineLimit(1).fixedSize()
-            }
-            .modifier(HeroOrGhost(onDark: onDark, on: onList))
-            .disabled(busy || (onList && watchID == 0))
-            .help(onList ? (watchID > 0 ? "On your watchlist. Press to take it off." : "On your watchlist.") : "Put \(title) on your watchlist")
+            if !state.isHidden("watchlist") { // a hidden watchlist takes its buttons too
+                Button { Task { await toggle() } } label: {
+                    Text(onList ? "★ On watchlist" : busy ? "☆ Want to watch…" : "☆ Want to watch").lineLimit(1).fixedSize()
+                }
+                .modifier(HeroOrGhost(onDark: onDark, on: onList))
+                .disabled(busy || (onList && watchID == 0))
+                .help(onList ? (watchID > 0 ? "On your watchlist. Press to take it off." : "On your watchlist.") : "Put \(title) on your watchlist")
 
-            Button { showLists = true } label: { Text("+ List ▾").lineLimit(1).fixedSize() }
-                .modifier(HeroOrGhost(onDark: onDark, on: false))
-                .help("Put it on one of your lists")
-                .popover(isPresented: $showLists, arrowEdge: .bottom) { listPicker }
+                Button { showLists = true } label: { Text("+ List ▾").lineLimit(1).fixedSize() }
+                    .modifier(HeroOrGhost(onDark: onDark, on: false))
+                    .help("Put it on one of your lists")
+                    .popover(isPresented: $showLists, arrowEdge: .bottom) { listPicker }
+            }
 
             if let id = checkInID {
                 if let c = model.extras?.checkin {

@@ -141,8 +141,9 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	f := catalogFilter(q)
-	_ = s.eng.FoldSharedWait(ctx)
 	tm := newSteps()
+	_ = s.eng.FoldSharedWait(ctx)
+	tm.mark("options")
 	titles, err := s.st.CatalogTitles(ctx, f)
 	if err != nil {
 		s.fail(w, err)
@@ -224,6 +225,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"NewWait": opts.NewWaitHours(), "State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
 		"SortName": catalogURL(f, nameSort, 0), "SortSource": catalogURL(f, "source", 0), "SortTicked": catalogURL(f, "ticked", 0), "SortWait": catalogURL(f, "wait", 0),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
+	tm.logIfSlow(s.log, "autodelete")
 }
 
 func picksHas(all []string, name string) bool {

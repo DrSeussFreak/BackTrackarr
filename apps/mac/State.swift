@@ -12,19 +12,21 @@ enum Section: Hashable {
 struct NavTab: Hashable {
     let title: String
     let section: Section
+    /// The website's section key when the tab can be hidden (Appearance → Sections).
+    var key: String? = nil
 }
 
 let navTabs: [NavTab] = [
     NavTab(title: "Home", section: .dashboard),
     NavTab(title: "History", section: .history),
-    NavTab(title: "Watchlist", section: .native("/watchlist")),
-    NavTab(title: "Calendar", section: .native("/calendar")),
-    NavTab(title: "For you", section: .recs),
-    NavTab(title: "Streaming", section: .native("/streaming")),
-    NavTab(title: "Library", section: .native("/library")),
-    NavTab(title: "Books", section: .native("/books")),
-    NavTab(title: "Games", section: .native("/games")),
-    NavTab(title: "Comics", section: .native("/comics")),
+    NavTab(title: "Watchlist", section: .native("/watchlist"), key: "watchlist"),
+    NavTab(title: "Calendar", section: .native("/calendar"), key: "calendar"),
+    NavTab(title: "For you", section: .recs, key: "recs"),
+    NavTab(title: "Streaming", section: .native("/streaming"), key: "streaming"),
+    NavTab(title: "Library", section: .native("/library"), key: "library"),
+    NavTab(title: "Books", section: .native("/books"), key: "books"),
+    NavTab(title: "Games", section: .native("/games"), key: "games"),
+    NavTab(title: "Comics", section: .native("/comics"), key: "comics"),
 ]
 
 /// A website page in the Admin menu.
@@ -49,6 +51,7 @@ let adminGroups: [(String, [WebPlace])] = [
     ]),
     ("Preferences", [
         WebPlace(title: "Settings", path: "/settings", note: ""),
+        WebPlace(title: "Appearance", path: "/appearance", note: "colours, fonts and sections"),
         WebPlace(title: "Notifications", path: "/notifications", note: ""),
         WebPlace(title: "Security", path: "/security", note: ""),
     ]),
@@ -88,6 +91,48 @@ final class AppState: ObservableObject {
     @Published var reloadToken = 0
     /// A short note shown at the bottom of the window for a few seconds.
     @Published var notice: Notice?
+    /// Sections hidden on the website's Appearance page, for the signed-in person.
+    @Published private(set) var hidden: Set<String> = []
+
+    func isHidden(_ key: String) -> Bool { hidden.contains(key) }
+
+    /// The tabs to show: the website's, less the hidden sections.
+    var visibleTabs: [NavTab] { navTabs.filter { $0.key.map { !hidden.contains($0) } ?? true } }
+
+    /// Takes in the server's hidden list. A hidden tab that is open goes to Home.
+    func applyHidden(_ list: [String]?) {
+        guard let list else { return }
+        let next = Set(list)
+        guard next != hidden else { return }
+        hidden = next
+        if stack.isEmpty, let t = navTabs.first(where: { $0.section == section }), let k = t.key, next.contains(k) {
+            select(.dashboard)
+        }
+        reloadToken += 1 // Home and pages drop the hidden bits
+    }
+
+    /// Reads the hidden list again: when the app comes to the front, and after
+    /// the website (where Appearance saves) was showing.
+    func refreshHidden() {
+        guard me != nil, !needsSignIn else { return }
+        Task {
+            if let r: SectionsReply = try? await API.shared.get("/api/sections") { applyHidden(r.hidden) }
+        }
+    }
+
+    /// Hides or shows one section, saved to the sign-in as on the website.
+    func setSection(_ key: String, hidden hide: Bool) {
+        let name = navTabs.first { $0.key == key }?.title ?? key
+        Task {
+            do {
+                let r: SectionsReply = try await API.shared.post("/sections", form: [("key", key), ("hide", hide ? "1" : "0")])
+                applyHidden(r.hidden)
+                say(hide ? "\(name) is hidden. Show it again from Admin → Sections." : "\(name) is back.")
+            } catch {
+                say("Couldn't change \(name): \(error.localizedDescription)", bad: true)
+            }
+        }
+    }
 
     struct Notice: Equatable, Identifiable {
         let id = UUID()
@@ -170,6 +215,7 @@ final class AppState: ObservableObject {
         do {
             let m: Me = try await API.shared.get("/api/me")
             me = m
+            applyHidden(m.hidden ?? [])
             if case .person(let n) = viewer, n.isEmpty || !(m.people ?? []).contains(where: { $0.name == n }) {
                 viewer = .person(m.default ?? m.people?.first?.name ?? "")
             }
@@ -183,6 +229,7 @@ final class AppState: ObservableObject {
     // MARK: Navigation
 
     func select(_ s: Section) {
+        if case .web = section, s != section { refreshHidden() } // leaving the website: Appearance may have saved
         section = s
         stack = []
         if case .web(let path) = s { Web.shared.load(path) }
@@ -207,6 +254,7 @@ final class AppState: ObservableObject {
             if case .web = section { Web.shared.webView.goBack() }
             return
         }
+        if case .web = stack.last { refreshHidden() }
         stack.removeLast()
     }
 

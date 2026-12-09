@@ -153,6 +153,12 @@ func run() (bool, error) {
 	// pages after a restart waited behind them. What live playback needs
 	// starts now; the rest follow one at a time, a moment apart.
 	later := stagger(ctx, 750*time.Millisecond)
+	// The heavy ones (Plex archive, backups, health check, imports, ...) do a
+	// full pass the moment they start. Together they kept the database busy
+	// for the first minute or two after a restart, so pages and the startup
+	// warm-up waited 5-20 s. They now wait until the warm-up is done and go
+	// one at a time, half a minute apart. Their regular schedules don't change.
+	heavy := staggerFrom(ctx, 2*time.Minute, 30*time.Second)
 	go eng.RunWorker(ctx)
 	if px != nil && cfg.PlexPoll > 0 {
 		go eng.RunPoller(ctx, cfg.PlexPoll)
@@ -162,46 +168,46 @@ func run() (bool, error) {
 	}
 	later(func() { st.StatsNow(ctx, "") }) // have home page totals ready after a restart
 	if px != nil && cfg.PlexArchiveEvery > 0 {
-		later(func() { eng.RunArchiver(ctx) })
+		heavy(func() { eng.RunArchiver(ctx) })
 	}
 	if px != nil {
-		later(func() { eng.RunRatingSync(ctx) })
+		heavy(func() { eng.RunRatingSync(ctx) })
 	}
 	if px != nil {
-		later(func() { eng.RunPlexWatchlistPush(ctx) }) // returns at once unless writes and the setting are on
+		heavy(func() { eng.RunPlexWatchlistPush(ctx) }) // returns at once unless writes and the setting are on
 	}
 	if px != nil && cfg.PlexWatchScan > 0 {
-		later(func() { eng.RunWatchScan(ctx) })
+		heavy(func() { eng.RunWatchScan(ctx) })
 	}
 	if cfg.BackupKeep > 0 {
-		later(func() { eng.RunBackups(ctx) })
+		heavy(func() { eng.RunBackups(ctx) })
 	}
-	later(func() { eng.RunHealth(ctx) })
+	heavy(func() { eng.RunHealth(ctx) })
 	later(func() { eng.RunCheckIns(ctx) }) // records check-ins whose running time has passed
 	later(func() { eng.RunCLZWatcher(ctx) })
 	later(func() { eng.RunStreamWatcher(ctx) })
 	later(func() { eng.RunShelfWatcher(ctx) })
 	if len(eng.HistorySources(ctx)) > 0 {
-		later(func() { eng.RunHistorySources(ctx) })
+		heavy(func() { eng.RunHistorySources(ctx) })
 	}
 	later(func() { eng.RunNotifications(ctx) }) // the daily digest; other notifications go out as things happen
 	if len(cfg.Arr) > 0 {
 		later(func() { eng.RunAutoDelete(ctx) }) // does nothing until the master switch is on
 	}
 	if cfg.Shelf.SyncEvery > 0 && eng.HasShelfSources(ctx) {
-		later(func() { eng.RunShelfSync(ctx) })
+		heavy(func() { eng.RunShelfSync(ctx) })
 	}
 	if cfg.TrackerPull > 0 && (cfg.TraktClientID != "" || cfg.SimklClientID != "") {
-		later(func() { eng.RunTrackerPull(ctx) })
+		heavy(func() { eng.RunTrackerPull(ctx) })
 	}
 	if len(cfg.Arr) > 0 && cfg.ArrArchiveEvery > 0 {
-		later(func() { eng.RunArrArchiver(ctx) })
+		heavy(func() { eng.RunArrArchiver(ctx) })
 	}
-	later(func() { eng.RunAIModels(ctx) })   // keeps the model dropdowns current
-	later(func() { eng.RunRecRefresh(ctx) }) // does nothing without an AI key or a first request
+	heavy(func() { eng.RunAIModels(ctx) })   // keeps the model dropdowns current
+	heavy(func() { eng.RunRecRefresh(ctx) }) // does nothing without an AI key or a first request
 	// Nameless copies of named watches, from before managed users had names
 	// in scans. It deletes, so it holds the write lock: it goes last.
-	later(func() {
+	heavy(func() {
 		if n, err := st.DropNamelessDuplicates(ctx); err == nil && n > 0 {
 			log.Info("removed plays recorded twice, once without a name", "plays", n)
 		}
@@ -357,12 +363,18 @@ func healthcheck(cfg *config.Config) int {
 // own goroutine, the first after gap and each next one gap after the one
 // before. Nothing starts once ctx is done.
 func stagger(ctx context.Context, gap time.Duration) func(func()) {
+	return staggerFrom(ctx, gap, gap)
+}
+
+// staggerFrom starts each function given to it in its own goroutine: the
+// first after first, each next one gap later.
+func staggerFrom(ctx context.Context, first, gap time.Duration) func(func()) {
 	var mu sync.Mutex
 	n := 0
 	return func(f func()) {
 		mu.Lock()
+		wait := first + time.Duration(n)*gap
 		n++
-		wait := time.Duration(n) * gap
 		mu.Unlock()
 		go func() {
 			t := time.NewTimer(wait)

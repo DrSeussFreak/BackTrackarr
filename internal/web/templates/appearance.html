@@ -11,6 +11,15 @@
   <input type="text" id="theme-title" name="title" value="{{.Theme.Title}}" maxlength="{{.MaxTitle}}" placeholder="{{.DefaultTitle}}" autocomplete="off" spellcheck="false" class="title-input">
 </section>
 
+<section class="panel" id="sections">
+  <h2>Sections</h2>
+  <p class="muted small">Untick anything you don't use. It leaves the menu, Home, search and the apps. Nothing is deleted, and syncing carries on. Home and History always stay.</p>
+  <input type="hidden" name="sections_form" value="1">
+  <fieldset class="choices sections" aria-label="Sections to show">
+    {{range .HideSections}}<label><input type="checkbox" name="show" value="{{.Key}}" {{if .Shown}}checked{{end}}> Show <b>{{.Label}}</b></label>{{end}}
+  </fieldset>
+</section>
+
 <section class="panel">
   <h2>Start from a ready-made theme <span class="muted small">{{.PresetCount}} to choose from</span></h2>
   <p class="muted small">Click one to try it on this page. Nothing changes for good until you press Save. Your site name and custom CSS stay as they are.</p>
@@ -112,6 +121,7 @@
 <style>
 .look .title-input { display: block; width: min(420px, 100%); margin-top: 6px; font-size: var(--fs-m); }
 .card-preset { gap: 4px; }
+.look .sections label { min-width: 11em; }
 .preset-group { margin: 16px 0 8px; font-size: var(--fs-m); }
 .card-preset .mini { display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 6px; border: 1px solid var(--line); }
 .card-preset .mini-card { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
@@ -182,7 +192,7 @@
     showBar();
     var el = e && e.target;
     if (el && el.name === "title") { showTitle(); return; }
-    if (el && el.name === "everyone") return;
+    if (el && (el.name === "everyone" || el.name === "show")) return; // no look to preview
     clearTimeout(timer);
     if (el && (el.tagName === "TEXTAREA" || el.type === "text")) timer = setTimeout(run, 250);
     else run();
@@ -221,6 +231,9 @@
     setRadio("font", t.font) || setRadio("font", std.font);
     setRadio("size", t.size) || setRadio("size", std.size);
     if (typeof t.css === "string") f.elements.css_site.value = t.css;
+    if (Array.isArray(t.hidden)) { // a theme file can carry sections; ready-made themes leave them alone
+      f.querySelectorAll("input[name=show]").forEach(function (c) { c.checked = t.hidden.indexOf(c.value) < 0; });
+    }
     showBar();
     showTitle();
     run();
@@ -235,7 +248,7 @@
   document.getElementById("theme-reset").addEventListener("click", function () {
     fill(std);
     pressPreset(-1);
-    say("Back to the standard look. Your site name and custom CSS are left as they are.");
+    say("Back to the standard look. Your site name, sections and custom CSS are left as they are.");
   });
 
   // Discard: back to the saved look, no reload.
@@ -279,6 +292,8 @@
     t.font = d.get("font");
     t.size = d.get("size");
     t.css = d.get("css_site") || "";
+    t.hidden = Array.prototype.filter.call(f.querySelectorAll("input[name=show]"), function (c) { return !c.checked; })
+      .map(function (c) { return c.value; });
     return t;
   }
   document.getElementById("theme-export").addEventListener("click", function () {

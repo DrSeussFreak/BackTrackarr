@@ -886,13 +886,25 @@ type searchResult struct {
 	Label string `json:"label"` // what it is, in words
 }
 
-func (s *Server) search(ctx context.Context, q string, limit int) ([]searchResult, error) {
-	hits, err := s.st.Search(ctx, q, limit)
+// search finds titles, leaving out books, games and comics from sections
+// the person hid.
+func (s *Server) search(ctx context.Context, q string, limit int, hide map[string]bool) ([]searchResult, error) {
+	ask := limit
+	if hide["books"] || hide["games"] || hide["comics"] {
+		ask = limit * 2 // room for the ones left out
+	}
+	hits, err := s.st.Search(ctx, q, ask)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]searchResult, 0, len(hits))
 	for _, h := range hits {
+		if shelfKindHidden(hide, h.Kind) {
+			continue
+		}
+		if len(out) == limit {
+			break
+		}
 		r := searchResult{SearchHit: h}
 		switch h.Kind {
 		case model.Movie:
@@ -911,7 +923,8 @@ func (s *Server) search(ctx context.Context, q string, limit int) ([]searchResul
 
 func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	res, err := s.search(r.Context(), q, 30)
+	hide := s.hidden(r)
+	res, err := s.search(r.Context(), q, 30, hide)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -920,6 +933,11 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 		Name  string
 		Items []searchResult
 	}{{"Movies", nil}, {"Shows", nil}, {"Episodes", nil}, {"Books and games", nil}}
+	if hide["books"] {
+		groups[3].Name = "Games"
+	} else if hide["games"] {
+		groups[3].Name = "Books"
+	}
 	for _, h := range res {
 		i := 3
 		switch h.Kind {
@@ -936,7 +954,7 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
-	res, err := s.search(r.Context(), r.URL.Query().Get("q"), 5)
+	res, err := s.search(r.Context(), r.URL.Query().Get("q"), 5, s.hidden(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -948,6 +966,13 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 // ---------- app shell (PWA) ----------
 
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
+	hide := s.hiddenFor(r.Context(), s.themeUser(r)) // it sits outside the sign-in guard
+	shortcuts := []M{}
+	for _, sc := range []struct{ key, name, url string }{{"watchlist", "Watchlist", "/watchlist"}, {"calendar", "Calendar", "/calendar"}, {"", "History", "/history"}} {
+		if !hide[sc.key] {
+			shortcuts = append(shortcuts, M{"name": sc.name, "url": sc.url})
+		}
+	}
 	w.Header().Set("Content-Type", "application/manifest+json")
 	w.Header().Set("Cache-Control", "no-cache")
 	writeJSONTo(w, M{
@@ -959,11 +984,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 			{"src": "/static/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
 			{"src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml"},
 		},
-		"shortcuts": []M{
-			{"name": "Watchlist", "url": "/watchlist"},
-			{"name": "Calendar", "url": "/calendar"},
-			{"name": "History", "url": "/history"},
-		},
+		"shortcuts": shortcuts,
 	})
 }
 

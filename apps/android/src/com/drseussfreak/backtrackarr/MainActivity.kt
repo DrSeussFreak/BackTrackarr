@@ -106,7 +106,7 @@ data class Person(val name: String, val display: String, val plays: Long)
  * handles a password; the API calls then carry that session's cookie.
  */
 /** One of the site's main tabs: its label and the page it starts on. */
-class Tab(val label: String, val path: String, val make: (MainActivity) -> Screen)
+class Tab(val label: String, val path: String, val key: String? = null, val make: (MainActivity) -> Screen)
 
 class MainActivity : Activity() {
     lateinit var ui: Ui
@@ -125,14 +125,57 @@ class MainActivity : Activity() {
     val tabs = listOf(
         Tab("Home", "/") { DashboardScreen(it) },
         Tab("History", "/history") { HistoryScreen(it) },
-        Tab("Watchlist", "/watchlist") { WatchlistScreen(it) },
-        Tab("Calendar", "/calendar") { CalendarScreen(it) },
-        Tab("For you", "/recs") { RecsScreen(it) },
-        Tab("Streaming", "/streaming") { StreamingScreen(it) },
-        Tab("Library", "/library") { LibraryScreen(it) },
-        Tab("Books", "/books") { ShelfScreen(it, false) },
-        Tab("Games", "/games") { ShelfScreen(it, true) },
-        Tab("Comics", "/comics") { ComicsScreen(it) })
+        Tab("Watchlist", "/watchlist", "watchlist") { WatchlistScreen(it) },
+        Tab("Calendar", "/calendar", "calendar") { CalendarScreen(it) },
+        Tab("For you", "/recs", "recs") { RecsScreen(it) },
+        Tab("Streaming", "/streaming", "streaming") { StreamingScreen(it) },
+        Tab("Library", "/library", "library") { LibraryScreen(it) },
+        Tab("Books", "/books", "books") { ShelfScreen(it, false) },
+        Tab("Games", "/games", "games") { ShelfScreen(it, true) },
+        Tab("Comics", "/comics", "comics") { ComicsScreen(it) })
+
+    /** Sections hidden on the website's Appearance page (or by long-pressing a tab). */
+    var hidden: Set<String> = emptySet()
+        private set
+
+    fun isHidden(key: String) = key in hidden
+
+    /** Takes in the server's hidden list: the strip, links and widgets follow it. */
+    fun applyHidden(arr: org.json.JSONArray?) {
+        if (arr == null) return
+        val next = HashSet<String>()
+        for (i in 0 until arr.length()) next.add(arr.optString(i))
+        val changed = next != hidden
+        hidden = next
+        Api.prefs(this).edit().putStringSet("hidden_sections", next).apply()
+        tabViews.forEachIndexed { i, v -> v.visibility = if (tabs[i].key in next) View.GONE else View.VISIBLE }
+        if (!changed) return
+        stacks.forEach { st -> st.firstOrNull()?.takeIf { it.built }?.refresh() } // Home's cards and links change too
+        if (tabs[tab].key in next && modal == null) {
+            tab = 0
+            render()
+        }
+        BaseWidget.refreshAll(this)
+    }
+
+    /** Reads the hidden list again: when the app comes back, and after the website was open (Appearance saves there). */
+    fun refreshHidden() {
+        if (me == null) return
+        Api.async({ Api.json(this, "/api/sections") }, { applyHidden(it.optJSONArray("hidden")) }, { })
+    }
+
+    /** Long-press a tab: hide it, as the website's Hide this section does. */
+    private fun askHide(i: Int) {
+        val t = tabs[i]
+        val key = t.key ?: return
+        confirm("Hide ${t.label}?", "It leaves the tabs, Home and search, here and on the website. Nothing is deleted. " +
+            "Show it again on the website's Appearance page.", "Hide") {
+            Api.async({ Api.post(this, "/sections", mapOf("key" to key, "hide" to "1")) }, { r ->
+                applyHidden(r.optJSONArray("hidden"))
+                toast("${t.label} is hidden. Show it again from Admin → Appearance.")
+            }, { e -> toast("Couldn't hide ${t.label}: ${e.message ?: "try again"}") })
+        }
+    }
 
     private val stacks = Array(tabs.size) { ArrayList<Screen>() }
     private var tab = 0
@@ -268,6 +311,7 @@ class MainActivity : Activity() {
                 isClickable = true
                 contentDescription = t.label
                 setOnClickListener { selectTab(i) }
+                if (t.key != null) setOnLongClickListener { askHide(i); true }
             }
             tabViews.add(v)
             row.addView(v, LinearLayout.LayoutParams(WRAP, ui.dp(36)).apply { marginEnd = ui.dp(2) })
@@ -289,6 +333,7 @@ class MainActivity : Activity() {
     private fun render() {
         val next = modal ?: stack().last()
         if (next !== current) {
+            if (current is WebScreen) refreshHidden() // the Appearance page may have changed sections
             current?.hidden()
             content.removeAllViews()
             val v = next.view()
@@ -445,6 +490,7 @@ class MainActivity : Activity() {
                 list.add(Person(p.optString("name"), p.optString("display").ifEmpty { p.optString("name") }, p.optLong("plays")))
             }
             people = list
+            applyHidden(data.optJSONArray("hidden"))
             content.removeAllViews()
             render()
             Alerts.schedule(this)
@@ -609,7 +655,8 @@ class MainActivity : Activity() {
         val path = uri.path?.trimEnd('/')?.ifEmpty { "/" } ?: "/"
         if (uri.query.isNullOrEmpty()) {
             val t = tabs.indexOfFirst { it.path == path }
-            if (t >= 0 && selectTabIfOther(t)) return
+            // A hidden section still opens from a link, as a page rather than a tab.
+            if (t >= 0 && tabs[t].key !in hidden && selectTabIfOther(t)) return
         }
         push(nativeFor(raw) ?: WebScreen(this, raw))
     }
@@ -679,6 +726,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (current is AdminScreen) current?.refresh() // the notification setting may have changed
+        refreshHidden() // sections may have been hidden on another device
     }
 
     // ---------- intents, files, lifecycle ----------
@@ -697,7 +745,7 @@ class MainActivity : Activity() {
             "calendar" -> 3
             "recs" -> 4
             else -> 0
-        }
+        }.let { if (tabs[it].key in hidden) 0 else it } // a widget for a hidden section opens Home
         tab = i
         val s = stack()
         while (s.size > 1) s.removeAt(s.size - 1).destroy()
