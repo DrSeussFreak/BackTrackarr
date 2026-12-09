@@ -153,3 +153,95 @@ func (e *Engine) BackfillRecWatched(ctx context.Context) int {
 	_ = e.st.SetKV(ctx, recWatchedBackfillKey, strconv.FormatInt(time.Now().Unix(), 10))
 	return n + len(shows)
 }
+
+const recWatchedDatesKey = "recwatched_dates_v1"
+
+// FixRecWatchedDates moves, once, the plays "Already watched" added at the
+// moment it was pressed (before release dates were used, or while one
+// wasn't known) to the release date of the movie, or each episode's air
+// date. Only hand-added plays of that title made within a day of the press
+// are touched; a date that still isn't known leaves the play as it is.
+func (e *Engine) FixRecWatchedDates(ctx context.Context) int {
+	if v, _ := e.st.GetKV(ctx, recWatchedDatesKey); v != "" {
+		return 0
+	}
+	list, err := e.st.WatchedAsideRecs(ctx)
+	if err != nil {
+		e.log.Warn("couldn't read titles marked already watched", "err", err)
+		return 0
+	}
+	moved, waiting := 0, false
+	for _, w := range list {
+		if ctx.Err() != nil {
+			return moved
+		}
+		n, ok := e.fixAsideDates(ctx, w)
+		moved += n
+		waiting = waiting || !ok
+	}
+	if !waiting { // try again next start while a date lookup failed
+		_ = e.st.SetKV(ctx, recWatchedDatesKey, strconv.FormatInt(time.Now().Unix(), 10))
+	}
+	return moved
+}
+
+// fixAsideDates moves one title's plays; ok is false when its dates
+// couldn't be looked up and it should be tried again.
+func (e *Engine) fixAsideDates(ctx context.Context, w store.WatchedAside) (moved int, ok bool) {
+	who := e.asideUser(ctx, w)
+	plays, err := e.st.ManualPlaysAround(ctx, who, w.Kind, w.Title, w.Year, w.MarkedAt)
+	if err != nil || len(plays) == 0 {
+		return 0, err == nil
+	}
+	now := time.Now()
+	move := func(p store.AsidePlay, day string, year int, needDay bool) {
+		at, exact := releaseTime(day, year)
+		if at.IsZero() || at.After(now) || (needDay && !exact) {
+			return // no better date known: leave it
+		}
+		if d := at.Unix() - p.At; d > -86400 && d < 86400 {
+			return // already on its date
+		}
+		if done, err := e.st.MovePlay(ctx, p.ID, at.Unix()); err == nil && done {
+			moved++
+		}
+	}
+	if w.Kind == "movie" {
+		day := ""
+		if w.TMDB > 0 && e.cfg.TMDBKey != "" {
+			day = e.tmdbTitleInfo(ctx, "movie", w.TMDB).Released
+		}
+		for _, p := range plays {
+			move(p, day, max(p.Year, w.Year), false)
+		}
+		return moved, true
+	}
+	type key struct{ s, e int }
+	aired := map[key]string{}
+	if inPlex, err := e.st.PlexEpisodes(ctx, w.Title); err == nil {
+		for _, p := range inPlex {
+			if p.Released != "" {
+				aired[key{p.Season, p.Episode}] = p.Released
+			}
+		}
+	}
+	missing := false
+	for _, p := range plays {
+		if aired[key{p.Season, p.Episode}] == "" {
+			missing = true
+		}
+	}
+	if missing {
+		for _, t := range e.tmdbEpisodes(ctx, w.Title) {
+			if t.D != "" && aired[key{t.S, t.E}] == "" {
+				aired[key{t.S, t.E}] = t.D
+			}
+		}
+	}
+	for _, p := range plays {
+		// An episode needs its own air date: the show's year would put
+		// every episode on the same day.
+		move(p, aired[key{p.Season, p.Episode}], p.Year, true)
+	}
+	return moved, true
+}

@@ -905,3 +905,56 @@ func TestWrongTMDBIdIsReplaced(t *testing.T) {
 		t.Fatalf("a matching id should be kept: %+v", right)
 	}
 }
+
+// Plays "Already watched" added at the moment it was pressed move to the
+// release date, once; nothing else is touched.
+func TestFixRecWatchedDates(t *testing.T) {
+	eng, st := recEngine(t, &aiFake{})
+	ctx := context.Background()
+	_ = st.SetKV(ctx, recWatchedBackfillKey, "1") // as on a server that had the old behaviour
+	if err := st.MarkRecWatched(ctx, "me", "movie", "Thief", 1981); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkRecWatched(ctx, "me", "show", "Bluey", 0); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Hour)
+	add := func(m model.Media, user, source string, at time.Time) int64 {
+		if err := st.UpsertMedia(ctx, &m); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.RecordPlay(ctx, m.ID, user, at, source, "", false); err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	thief := add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "me", "manual", now)
+	add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "me", "plex-webhook", now.Add(-time.Minute)) // a real viewing stays
+	add(model.Media{Kind: model.Movie, Title: "Heat", Year: 1995}, "me", "manual", now)                          // not set aside: stays
+	add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "you", "manual", now)                        // someone else's: stays
+	add(model.Media{Kind: model.Episode, Title: "Magic Xylophone", ShowTitle: "Bluey", Season: 1, Episode: 1, Year: 2018}, "me", "manual", now)
+	add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "me", "manual", now.Add(-30*24*time.Hour)) // a month before the press: stays
+
+	if n := eng.FixRecWatchedDates(ctx); n != 1 {
+		t.Fatalf("moved %d, want 1", n)
+	}
+	if n := eng.FixRecWatchedDates(ctx); n != 0 {
+		t.Fatalf("second run moved %d", n)
+	}
+	rows, _ := st.History(ctx, store.HistoryQuery{Limit: 50})
+	years := map[string]int{}
+	for _, r := range rows {
+		y := time.Unix(r.WatchedAt, 0).Year()
+		k := r.User + "|" + r.Source + "|" + r.Media.Title
+		if r.Media.ID == thief && r.User == "me" && r.Source == "manual" && y == 1981 {
+			years["moved"]++
+			continue
+		}
+		if y == 1981 {
+			t.Errorf("%s shouldn't have moved", k)
+		}
+	}
+	if years["moved"] != 1 {
+		t.Fatalf("Thief's hand-added play should be on 1981: %+v", rows)
+	}
+}
