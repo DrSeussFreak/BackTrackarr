@@ -48,6 +48,7 @@ type HealthReport struct {
 
 type healthState struct {
 	mu     sync.Mutex
+	saveMu sync.Mutex // one save of the alerts at a time, outside mu
 	loaded bool
 	alerts map[string]string // db | backup | verify -> one plain sentence
 	busy   bool
@@ -66,12 +67,16 @@ func (e *Engine) loadAlerts(ctx context.Context) {
 }
 
 // setAlert raises or (with an empty message) clears one alert.
+//
+// The alerts are saved outside mu: every page reads them, and a save can
+// wait up to the busy timeout behind another writer, which made the first
+// pages after a restart hang while startup jobs were writing.
 func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 	h := &e.health
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	e.loadAlerts(ctx)
 	if h.alerts[kind] == msg {
+		h.mu.Unlock()
 		return
 	}
 	if msg == "" {
@@ -82,7 +87,15 @@ func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 			e.Notify(Notice{Event: "alert", Title: "Needs attention", Description: msg, URL: "/health", Dedupe: kind + "|" + msg})
 		}
 	}
-	if b, err := json.Marshal(h.alerts); err == nil {
+	h.mu.Unlock()
+	// Saves go one at a time, each writing the alerts as they are then, so
+	// the last save always holds the latest state.
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	h.mu.Lock()
+	b, err := json.Marshal(h.alerts)
+	h.mu.Unlock()
+	if err == nil {
 		_ = e.st.SetKV(context.WithoutCancel(ctx), healthAlertKey, string(b))
 	}
 }
