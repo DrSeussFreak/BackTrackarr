@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +11,9 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-// Plex's two names for one person become one: the same watch recorded under
-// both is kept once, everything else moves, and later plays under the old
-// name land on the kept one.
+// Plex's two names for one person become one on their own: the same watch
+// recorded under both is kept once, everything else moves, and later plays
+// under the old name land on the kept one.
 func TestCombiningTwoNamesForOnePerson(t *testing.T) {
 	ctx := context.Background()
 	h, st := newTestServer(t, "")
@@ -34,22 +33,10 @@ func TestCombiningTwoNamesForOnePerson(t *testing.T) {
 	st.SetKV(ctx, "people|plex", fmt.Sprintf(`{"names":["Gwen","gwenfederman"],"pairs":[["Gwen","gwenfederman"]],"at":%d}`, time.Now().Unix()))
 	st.SetKV(ctx, "people|settings", `{"recent_days":90,"hide":["gwenfederman"],"names":{"gwenfederman":"Mom"}}`)
 
+	// Opening People combines them on its own: no button needed.
 	page := c.get("/settings").Body.String()
-	if !strings.Contains(page, "Same person, two names.") || !strings.Contains(page, "Combine into Gwen") {
-		t.Fatal("the pair should be offered")
-	}
-	if w := c.form("/settings/people/combine", url.Values{"keep": {"Someone"}, "other": {"gwenfederman"}}); w.Code != 303 {
-		t.Fatal(w.Code)
-	}
-	if n := plays(t, st, "gwenfederman"); n != 2 {
-		t.Fatal("a pair Plex doesn't list must not be combined")
-	}
-	if w := c.form("/settings/people/combine", url.Values{"keep": {"Gwen"}, "other": {"gwenfederman"}}); w.Code != 303 {
-		t.Fatal(w.Code)
-	}
-	if p := c.get("/settings").Body.String(); strings.Contains(p, "Stopped at") || strings.Contains(p, "Nothing to combine") {
-		i := strings.Index(p, `class="flash"`)
-		t.Fatalf("combine said: %s", p[i:i+300])
+	if strings.Contains(page, "Same person, two names.") {
+		t.Fatal("the pair should already be combined, not offered")
 	}
 	if got, want := plays(t, st, "Gwen"), 3; got != want || plays(t, st, "gwenfederman") != 0 {
 		t.Fatalf("Gwen has %d plays, want %d (the double-recorded one kept once)", got, want)
@@ -70,6 +57,23 @@ func TestCombiningTwoNamesForOnePerson(t *testing.T) {
 	}
 	if !strings.Contains(page, `name="alias" value="Mom"`) {
 		t.Error("the display name carries over")
+	}
+}
+
+// Two names with nothing recorded yet are still one person, shown once.
+func TestTwoNamesWithNoHistoryShowOnce(t *testing.T) {
+	ctx := context.Background()
+	h, st := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.7")
+	st.SetKV(ctx, "people|plex", fmt.Sprintf(`{"names":["Tenny DeCarlo","tennydecarlo"],"pairs":[["Tenny DeCarlo","tennydecarlo"]],"at":%d}`, time.Now().Unix()))
+	page := c.get("/settings").Body.String()
+	if !strings.Contains(page, `value="Tenny DeCarlo"`) || strings.Contains(page, `value="tennydecarlo"`) {
+		t.Fatal("Tenny should be listed once, under the server's name")
+	}
+	news := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995}
+	st.UpsertMedia(ctx, &news)
+	if ok, _ := st.RecordPlay(ctx, news.ID, "tennydecarlo", time.Now().Add(-time.Hour), "tautulli-import", "", false); !ok || plays(t, st, "Tenny DeCarlo") != 1 {
+		t.Fatal("a play under the username belongs to Tenny DeCarlo")
 	}
 }
 

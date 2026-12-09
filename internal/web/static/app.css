@@ -620,3 +620,11 @@ dialog.keys td { padding: 5px 6px; font-size: 14px; }
 dialog.keys td:first-child { white-space: nowrap; color: var(--muted); }
 code.big-link { font-size: 1em; }
 .pop.end .pop-body { left: auto; right: 0; }
+
+/* the Dangerous page and its link from Settings */
+.danger-zone { border: 2px solid var(--bad); }
+.danger-zone fieldset { border: 1px solid var(--line, #ddd); border-radius: 8px; margin: .75rem 0; padding: .5rem .75rem; }
+.danger-people { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .25rem 0 0 1.5rem; }
+.danger-sections td { padding: .2rem .5rem .2rem 0; vertical-align: top; }
+.danger-confirm { margin-top: .75rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.danger-confirm input[name=confirm] { font-family: var(--mono, monospace); }

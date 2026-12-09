@@ -152,5 +152,10 @@
 </form>
 {{range .ModelPickers}}<form method="post" action="/settings/ai-models/refresh" id="ai-refresh-{{.Provider}}" hidden><input type="hidden" name="provider" value="{{.Provider}}"></form>
 {{end}}<p class="muted small">Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p>
+<section class="panel danger-zone">
+  <h2 class="bad">⚠ Advanced: Dangerous</h2>
+  <p class="small">Erase data for good: purge history, ratings, recommendations or any other section, for one person, several, or everyone, one section at a time or all at once. Also remove duplicate watches. Every action shows what it would erase first, needs a typed confirmation, and makes a backup before it starts.</p>
+  <a class="btn ghost bad" href="/settings/dangerous">Open the Dangerous page</a>
+</section>
 <script src="{{asset "settings.js"}}" defer></script>
 {{end}}

@@ -131,7 +131,53 @@ func (e *Engine) askPlexAccess(ctx context.Context, last plexAccess) (names []st
 	now := time.Now()
 	b, _ := json.Marshal(plexAccess{Names: fresh, Pairs: pairs, At: now.Unix()})
 	_ = e.st.SetKV(ctx, peoplePlexKey, string(b))
+	e.AutoCombinePeople(ctx)
 	return fresh, now, true
+}
+
+// AutoCombinePeople makes each person Plex knows by two names (the server's
+// name and their plex.tv username) one person, always, whether or not either
+// name has history yet: the second name's history moves onto the first, and
+// anything recorded under it later goes there too. It keeps the name with
+// more history, or the server's own name on a tie. It does nothing for pairs
+// already combined, so it is cheap to call often.
+func (e *Engine) AutoCombinePeople(ctx context.Context) int {
+	var last plexAccess
+	if v, _ := e.st.GetKV(ctx, peoplePlexKey); v != "" {
+		_ = json.Unmarshal([]byte(v), &last)
+	}
+	if len(last.Pairs) == 0 {
+		return 0
+	}
+	aliases := e.st.Aliases(ctx)
+	var plays map[string]int64
+	done := 0
+	for _, p := range last.Pairs {
+		a, b := strings.ToLower(p[0]), strings.ToLower(p[1])
+		if a == "" || b == "" || a == b || aliases[a] != "" || aliases[b] != "" {
+			continue // already one person
+		}
+		if plays == nil {
+			plays = map[string]int64{}
+			if users, err := e.st.Users(ctx); err == nil {
+				for _, u := range users {
+					plays[strings.ToLower(u.Name)] = u.Count
+				}
+			}
+		}
+		keep, other := p[0], p[1]
+		if plays[b] > plays[a] {
+			keep, other = p[1], p[0]
+		}
+		if _, err := e.CombinePeople(ctx, keep, other); err != nil {
+			e.log.Warn("couldn't combine one person's two Plex names", "keep", keep, "other", other, "err", err)
+			continue
+		}
+		e.log.Info("combined one person's two Plex names", "keep", keep, "other", other)
+		aliases = e.st.Aliases(ctx)
+		done++
+	}
+	return done
 }
 
 // Person is one name with history or Plex access, and whether it is shown.
@@ -161,12 +207,13 @@ func lowerSet(names []string) map[string]bool {
 // People lists everyone with history here or access to Plex now, shown people
 // first. PlexKnown is false when Plex has never said who has access.
 func (e *Engine) People(ctx context.Context, refresh bool) (people []Person, plexAt time.Time, plexKnown bool, err error) {
+	access, plexAt, plexKnown := e.PlexAccess(ctx, refresh)
+	e.AutoCombinePeople(ctx)
 	users, err := e.st.Users(ctx)
 	if err != nil {
 		return nil, time.Time{}, false, err
 	}
 	set := e.PeopleSettings(ctx)
-	access, plexAt, plexKnown := e.PlexAccess(ctx, refresh)
 	onPlex, show, hide := lowerSet(access), lowerSet(set.Show), lowerSet(set.Hide)
 	main := lowerSet(append([]string{e.defaultUser(ctx)}, e.cfg.ScrobbleUsers...))
 	recentFrom := time.Now().Add(-time.Duration(set.RecentDays) * 24 * time.Hour).Unix()

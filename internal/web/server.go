@@ -179,7 +179,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["onwatchlist"] = func(kind, title string, year int) bool {
 		return s.watchingFor(context.Background(), kind, title, year) != 0
 	}
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -233,6 +233,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesImport(root, admin)
 	s.routesAutoDelete(admin)
 	s.routesHealth(admin)
+	s.routesDangerous(admin)
 	s.routesTitles(admin)
 	s.routesAppAPI(admin)
 	s.routesRatings(admin)
@@ -335,11 +336,12 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		next = nil
 	}
 	tm.mark("next")
-	tm.header(w)
 	data := M{"Title": "Dashboard", "Nav": "dash", "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": s.homeLayout(r.Context()),
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
+	tm.mark("layout")
 	data["Activity"] = s.activity(r.Context(), user)
+	tm.mark("activity")
 	data["Checkins"], _ = s.st.OpenCheckins(r.Context(), "")
 	// Books and games cover one account each, so they aren't split by Plex user.
 	if user == "" {
@@ -354,7 +356,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		data["StatsUpdating"] = updating || booksUpdating || gamesUpdating
 		data["ShelfRecent"], _ = s.st.RecentShelfEvents(r.Context(), "all", 10)
 	}
+	tm.mark("shelf")
+	tm.header(w)
 	s.render(w, "dashboard", data)
+	tm.logIfSlow(s.log, "home")
 }
 
 func parseCursor(v string) (int64, int64) {

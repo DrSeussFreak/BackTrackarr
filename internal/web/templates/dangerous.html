@@ -1,0 +1,82 @@
+{{define "content"}}
+<div class="head"><h1 class="bad">⚠ Dangerous</h1><a class="btn ghost" href="/settings">← Settings</a></div>
+
+<section class="panel danger-zone">
+  <p><b class="bad">Everything here erases data for good.</b> Each action shows exactly what it would remove first, needs you to type a confirmation, and makes a backup just before it starts. To undo one, restore that backup from the <a href="/health">Health</a> page.</p>
+  <p class="small muted">Only BackTrackarr's own records are erased. Plex, Sonarr, Radarr, Trakt and other connected services are never changed. A later import or sync can bring back what it holds.</p>
+</section>
+
+{{$chosen := .Chosen}}{{$users := .Users}}
+<section class="panel danger-zone" id="purge">
+  <h2 class="bad">Purge</h2>
+  <form method="get" action="/settings/dangerous#purge">
+    <input type="hidden" name="preview" value="purge">
+    <fieldset>
+      <legend>Whose data</legend>
+      <label><input type="radio" name="who" value="everyone" {{if .Everyone}}checked{{end}}> <b>Everyone</b> <span class="muted small">every person, plus household data such as the watchlist</span></label><br>
+      <label><input type="radio" name="who" value="some" {{if not .Everyone}}checked{{end}}> Only these people:</label>
+      <div class="danger-people">{{range .People}}<label class="nowrap"><input type="checkbox" name="user" value="{{.Name}}" {{if inlist .Name $users}}checked{{end}} onchange="this.form.who.value='some'"> {{person .Name}} <span class="muted small">({{num .Count}})</span></label> {{else}}<span class="muted small">No one has anything recorded.</span>{{end}}</div>
+    </fieldset>
+    <fieldset>
+      <legend>What to erase</legend>
+      <label><input type="checkbox" name="all" value="1" {{if .All}}checked{{end}}> <b>Everything below, all at once</b></label>
+      <table class="danger-sections">{{range .Sections}}
+        <tr><td><label class="nowrap"><input type="checkbox" name="section" value="{{.Key}}" {{if inlist .Key $chosen}}checked{{end}}> <b>{{.Name}}</b></label></td>
+        <td class="small muted">{{.What}}{{if not .PerUser}} <span class="tag">everyone only</span>{{end}}</td></tr>{{end}}
+      </table>
+    </fieldset>
+    <button>Show what would be erased</button> <span class="small muted">Nothing is erased yet.</span>
+  </form>
+
+  {{if .Counts}}
+  <h3>This would erase, for {{if .Everyone}}<b>everyone</b>{{else}}{{range $i, $u := .Users}}{{if $i}}, {{end}}<b>{{person $u}}</b>{{end}}{{end}}:</h3>
+  <table>{{range .Counts}}<tr><td>{{.Name}}</td><td class="mono">{{if .Skipped}}<span class="muted small">kept: belongs to everyone, so only erased when Everyone is chosen</span>{{else}}{{num (i64 .Rows)}} rows{{end}}</td></tr>{{end}}
+    <tr><td><b>Total</b></td><td class="mono"><b>{{num (i64 .Total)}} rows</b></td></tr></table>
+  {{if .Total}}
+  <form method="post" action="/settings/dangerous/purge" class="danger-confirm">
+    <input type="hidden" name="who" value="{{if .Everyone}}everyone{{else}}some{{end}}">
+    {{range .Users}}<input type="hidden" name="user" value="{{.}}">{{end}}
+    {{if .All}}<input type="hidden" name="all" value="1">{{else}}{{range .Chosen}}<input type="hidden" name="section" value="{{.}}">{{end}}{{end}}
+    <label>Type <b class="mono">{{.PurgeConfirm}}</b> to erase these {{num (i64 .Total)}} rows for good:
+      <input name="confirm" autocomplete="off" spellcheck="false" required pattern="{{.PurgeConfirm}}"></label>
+    <button class="danger">Purge now</button>
+  </form>
+  {{else}}<p class="muted small">There's nothing to erase for that choice.</p>{{end}}
+  {{end}}
+</section>
+
+<section class="panel danger-zone" id="dedupe">
+  <h2 class="bad">Remove duplicate watches</h2>
+  <p class="small">Finds the same title played by the same person more than once within a short time, such as a watch recorded by both Plex and an import. The first play of each is kept; the repeats are removed, and imports won't add them back.</p>
+  <form method="get" action="/settings/dangerous#dedupe">
+    <input type="hidden" name="preview" value="dedupe">
+    <label>Whose plays
+      <select name="who" onchange="this.form.querySelector('.dedupe-user').hidden = this.value !== 'some'">
+        <option value="everyone" {{if .Everyone}}selected{{end}}>Everyone</option>
+        <option value="some" {{if not .Everyone}}selected{{end}}>Only…</option>
+      </select></label>
+    <select name="user" class="dedupe-user" {{if .Everyone}}hidden{{end}}>{{range .People}}<option value="{{.Name}}" {{if inlist .Name $users}}selected{{end}}>{{person .Name}}</option>{{end}}</select>
+    <label>Count as one watch when
+      <select name="window">{{$w := .Window}}{{range .Windows}}<option value="{{.Key}}" {{if eq .Key $w}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <button>Find duplicates</button> <span class="small muted">Nothing is removed yet.</span>
+  </form>
+
+  {{if .Dups}}
+  <h3>{{num (i64 .DupCount)}} duplicate plays {{.WindowName}}</h3>
+  <table><thead><tr><th>Who</th><th>Title</th><th>Duplicate</th><th>Kept</th></tr></thead>
+    {{range .Dups}}<tr><td>{{person .User}}</td><td>{{.Title}}</td><td class="mono small">{{ts .At}} <span class="muted">{{.Source}}</span></td><td class="mono small">{{ts .KeptAt}} <span class="muted">{{.KeptSrc}}</span></td></tr>{{end}}
+  </table>
+  {{if gt .DupCount (len .Dups)}}<p class="small muted">Showing the latest {{len .Dups}}.</p>{{end}}
+  <form method="post" action="/settings/dangerous/dedupe" class="danger-confirm">
+    <input type="hidden" name="who" value="{{if .Everyone}}everyone{{else}}some{{end}}">
+    {{range .Users}}<input type="hidden" name="user" value="{{.}}">{{end}}
+    <input type="hidden" name="window" value="{{.Window}}">
+    <label>Type <b class="mono">{{.DedupeConfirm}}</b> to remove these {{num (i64 .DupCount)}} plays:
+      <input name="confirm" autocomplete="off" spellcheck="false" required pattern="{{.DedupeConfirm}}"></label>
+    <button class="danger">Remove duplicates</button>
+  </form>
+  {{else if .Deduped}}<p class="ok small">No duplicate plays {{.WindowName}}.</p>{{end}}
+</section>
+
+{{template "jobs" .Jobs}}
+{{end}}

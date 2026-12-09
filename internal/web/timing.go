@@ -14,11 +14,23 @@ import (
 // Server-Timing header, which a browser's network tools show, so a slow page
 // on a large library says which part was slow. It holds durations only.
 type steps struct {
-	last  time.Time
-	parts []string
+	start, last time.Time
+	parts       []string
 }
 
-func newSteps() *steps { return &steps{last: time.Now()} }
+func newSteps() *steps { now := time.Now(); return &steps{start: now, last: now} }
+
+// slowPage is how long a page may take before its steps are logged.
+const slowPage = 5 * time.Second
+
+// logIfSlow notes, after a page is sent, which of its steps were slow, so a
+// slow page that can't be caught in the act still says why.
+func (t *steps) logIfSlow(log interface{ Warn(string, ...any) }, page string) {
+	t.mark("render")
+	if took := time.Since(t.start); took >= slowPage {
+		log.Warn("slow page", "page", page, "took", took.Round(time.Millisecond).String(), "steps", strings.Join(t.parts, ", "))
+	}
+}
 
 // mark closes the step that just ran, under a short name.
 func (t *steps) mark(name string) {
