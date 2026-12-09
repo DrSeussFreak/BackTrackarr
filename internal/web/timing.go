@@ -88,20 +88,15 @@ func (s *Server) Warm(ctx context.Context) {
 }
 
 // homeWarmOrder is whose home pages Warm builds: everyone together (the
-// plain home page) and the main person first, then each other visible
-// person, busiest first.
-func homeWarmOrder(main string, users []store.NameCount) []string {
+// plain home page) and the main person. Not every person: on a small
+// container, building all 11 people's pages at startup used enough memory
+// that the container was killed and restarted over and over (2026-12-09).
+// Other people's pages answer at once with "working it out" and fill in
+// behind the page instead.
+func homeWarmOrder(main string, _ []store.NameCount) []string {
 	out := []string{""}
-	seen := map[string]bool{"": true}
-	add := func(name string) {
-		if k := strings.ToLower(name); !seen[k] {
-			seen[k] = true
-			out = append(out, name)
-		}
-	}
-	add(main)
-	for _, u := range users {
-		add(u.Name)
+	if main != "" {
+		out = append(out, main)
 	}
 	return out
 }

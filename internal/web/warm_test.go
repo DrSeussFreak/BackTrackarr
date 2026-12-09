@@ -17,15 +17,15 @@ import (
 
 func TestHomeWarmOrder(t *testing.T) {
 	got := homeWarmOrder("Mike", []store.NameCount{{Name: "Melissa"}, {Name: "mike"}, {Name: "Kid"}})
-	want := []string{"", "Mike", "Melissa", "Kid"}
+	want := []string{"", "Mike"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
-// Warm builds every visible person's home page answers, not only the main
-// person's, so a first visit to /?user=Melissa after a restart doesn't wait.
-func TestWarmCoversEveryVisiblePerson(t *testing.T) {
+// Warm builds the plain home page and the main person's, and nobody else's:
+// warming everyone ran a small container out of memory.
+func TestWarmOnlyMainHome(t *testing.T) {
 	old := warmDelay
 	warmDelay = 0
 	t.Cleanup(func() { warmDelay = old })
@@ -50,7 +50,7 @@ func TestWarmCoversEveryVisiblePerson(t *testing.T) {
 	s := New(cfg, st, eng, log)
 	s.Warm(ctx)
 
-	for _, user := range []string{"", "Mike", "Melissa", "Kid"} {
+	for _, user := range []string{"", "Melissa"} { // Melissa: the busiest, so the main person
 		activityCache.Lock()
 		_, ok := activityCache.m[fmt.Sprintf("%p|%s", st, user)]
 		activityCache.Unlock()
@@ -60,6 +60,12 @@ func TestWarmCoversEveryVisiblePerson(t *testing.T) {
 		if v, _ := st.GetKV(ctx, "stats_saved|"+user); v == "" {
 			t.Errorf("%q: totals not worked out and saved", user)
 		}
+	}
+	activityCache.Lock()
+	_, kid := activityCache.m[fmt.Sprintf("%p|%s", st, "Kid")]
+	activityCache.Unlock()
+	if kid {
+		t.Error("Kid's home was warmed: only the plain page and the main person's should be")
 	}
 }
 
