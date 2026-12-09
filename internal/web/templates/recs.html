@@ -116,7 +116,7 @@
           <span class="rec-pick"><input type="checkbox" name="id" value="{{.ID}}" form="rec-bulk" aria-label="Select {{.Title}}"></span>
         </div>
         <div class="rec-main">
-        <div class="rec-head"><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span><b>{{.Title}}</b>{{if .Year}} <span class="muted">({{.Year}})</span>{{end}}</div>
+        <div class="rec-head"><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{if .InPlex}}<a class="title" href="{{kindurl .Kind .Title .Year}}"><b>{{.Title}}</b></a>{{else}}<a class="title" href="{{if .IMDB}}https://www.imdb.com/title/{{.IMDB}}/{{else}}{{imdbfind .Title}}{{end}}" target="_blank" rel="noopener"><b>{{.Title}}</b></a>{{end}}{{if .Year}} <span class="muted">({{.Year}})</span>{{end}}</div>
         <div>
           {{if .InPlex}}<span class="tag" title="Already in your Plex library">in Plex</span>{{end}}
           {{$t := .Title}}{{$b := badges .Providers}}
@@ -203,7 +203,7 @@
       <tbody>
       {{range .Ignored}}
         <tr>
-          <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{.Title}}{{if .Year}} ({{.Year}}){{end}} <span class="muted small">ignored {{ts .At}}</span></td>
+          <td><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span><a class="title" href="{{imdbfind .Title}}" target="_blank" rel="noopener">{{.Title}}</a>{{if .Year}} ({{.Year}}){{end}} <span class="muted small">ignored {{ts .At}}</span></td>
           <td class="nowrap"><form method="post" action="/recs/unignore" class="inline">
             <input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="norm" value="{{.Norm}}">
             <button class="ghost">Restore</button></form></td>

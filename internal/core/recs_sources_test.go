@@ -981,9 +981,14 @@ func TestMoveTraktWatchlistToIgnored(t *testing.T) {
 	add(store.WatchItem{Kind: "movie", Title: "Thief", Year: 1981, Source: "trakt"})
 	add(store.WatchItem{Kind: "show", Title: "Red Dwarf", Year: 1988, Source: "trakt", ListID: list})
 	add(store.WatchItem{Kind: "movie", Title: "Ronin", Year: 1998, Source: "web"})
+	wl, err := st.CreateWatchList(ctx, "Imported list", "wetrakr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(store.WatchItem{Kind: "movie", Title: "Collateral", Year: 2004, Source: "wetrakr", ListID: wl})
 
-	if n := eng.MoveTraktWatchlistToIgnored(ctx); n != 2 {
-		t.Fatalf("moved %d, want 2", n)
+	if n := eng.MoveTraktWatchlistToIgnored(ctx); n != 3 {
+		t.Fatalf("moved %d, want 3", n)
 	}
 	if n := eng.MoveTraktWatchlistToIgnored(ctx); n != 0 {
 		t.Fatalf("second run moved %d", n)
@@ -992,11 +997,14 @@ func TestMoveTraktWatchlistToIgnored(t *testing.T) {
 	if len(left) != 1 || left[0].Title != "Ronin" {
 		t.Fatalf("watchlist left: %+v", left)
 	}
+	if _, ok := st.WatchListByID(ctx, wl); ok {
+		t.Fatal("the WeTrakr list is still there")
+	}
 	if _, ok := st.WatchListByID(ctx, list); ok {
 		t.Error("the emptied Trakt list should be gone")
 	}
 	ign, _ := st.IgnoredSet(ctx, "sam")
-	if len(ign) != 2 {
+	if len(ign) != 3 || !ign["movie|collateral"] {
 		t.Fatalf("sam's ignored: %v", ign)
 	}
 }

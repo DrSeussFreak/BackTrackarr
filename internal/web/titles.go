@@ -332,6 +332,33 @@ func findURL(kind, name string) string {
 	return "/find?" + q.Encode()
 }
 
+// kindURL is the page for a title named somewhere without its own record:
+// a show's page for a show (or a season or episode of one), otherwise the
+// movie, found by name and year.
+func kindURL(kind, title string, year int) string {
+	switch strings.ToLower(kind) {
+	case "show", "series", "season", "tv", "episode":
+		return showURL(title, -1)
+	}
+	if year > 0 {
+		title += " (" + strconv.Itoa(year) + ")"
+	}
+	return findURL("movie", title)
+}
+
+// episodeCode matches the " · S01E02" a ranked episode name ends with.
+var episodeCode = regexp.MustCompile(`^(.*) · S(\d+)E\d+$`)
+
+// rankURL is the page for a name in a ranked list: "Show · S01E02" goes to
+// that season of the show, anything else to the movie.
+func rankURL(name string) string {
+	if m := episodeCode.FindStringSubmatch(name); m != nil {
+		season, _ := strconv.Atoi(m[2])
+		return showURL(m[1], season)
+	}
+	return findURL("movie", name)
+}
+
 type itemFact struct{ Label, Value string }
 
 // comicPage shows one comic: its cover and details, and each time it was read.

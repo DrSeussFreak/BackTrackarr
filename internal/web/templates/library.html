@@ -49,7 +49,7 @@
     <tbody>
     {{range .Items}}
       <tr {{if .DeletedAt}}class="muted"{{end}}>
-        <td><span class="tag">{{.Type}}</span>{{if .GrandparentTitle}}{{.GrandparentTitle}} · {{end}}{{.Title}}{{if .Year}} ({{.Year}}){{end}}{{if .DeletedAt}} <span class="bad small">deleted</span>{{end}}
+        <td><span class="tag">{{.Type}}</span>{{if .GrandparentTitle}}<a class="title" href="{{showurl .GrandparentTitle -1}}">{{.GrandparentTitle}}</a> · {{.Title}}{{else}}<a class="title" href="{{kindurl .Type .Title .Year}}">{{.Title}}</a>{{end}}{{if .Year}} ({{.Year}}){{end}}{{if .DeletedAt}} <span class="bad small">deleted</span>{{end}}
           <div class="muted small mono">{{.File}}</div></td>
         <td>{{.TitleSort}}</td>
         <td>{{.OriginalTitle}}{{if .Edition}} · {{.Edition}}{{end}}</td>

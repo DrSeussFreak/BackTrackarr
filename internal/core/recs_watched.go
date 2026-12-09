@@ -246,13 +246,25 @@ func (e *Engine) fixAsideDates(ctx context.Context, w store.WatchedAside) (moved
 	return moved, true
 }
 
-const traktWatchToIgnoredKey = "oneoff_trakt_watchlist_to_ignored"
+// traktWatchToIgnored are the one-off moves, each run once: the Trakt export
+// and the WeTrakr export of the same Trakt account.
+var traktWatchToIgnored = []struct{ source, key string }{
+	{"trakt", "oneoff_trakt_watchlist_to_ignored"},
+	{"wetrakr", "oneoff_wetrakr_list_to_ignored"},
+}
 
-// MoveTraktWatchlistToIgnored runs once: the watchlist and lists that came
-// from Trakt were titles to skip, not to watch, so they leave the watchlist
-// and are ignored in recommendations for everyone who gets them.
+// MoveTraktWatchlistToIgnored runs once per source: the watchlist and lists
+// that came from Trakt (directly or through WeTrakr) were titles to skip,
+// not to watch, so they leave the watchlist and are ignored in
+// recommendations for everyone who gets them.
 func (e *Engine) MoveTraktWatchlistToIgnored(ctx context.Context) int {
-	if v, _ := e.st.GetKV(ctx, traktWatchToIgnoredKey); v != "" {
+	var todo []string
+	for _, m := range traktWatchToIgnored {
+		if v, _ := e.st.GetKV(ctx, m.key); v == "" {
+			todo = append(todo, m.source)
+		}
+	}
+	if len(todo) == 0 {
 		return 0
 	}
 	people := map[string]bool{}
@@ -273,11 +285,18 @@ func (e *Engine) MoveTraktWatchlistToIgnored(ctx context.Context) int {
 	for u := range people {
 		who = append(who, u)
 	}
-	n, err := e.st.MoveImportedWatchToIgnored(ctx, "trakt", who)
-	if err != nil {
-		e.log.Warn("couldn't move the Trakt watchlist to ignored", "err", err)
-		return 0
+	total := 0
+	for _, m := range traktWatchToIgnored {
+		if v, _ := e.st.GetKV(ctx, m.key); v != "" {
+			continue
+		}
+		n, err := e.st.MoveImportedWatchToIgnored(ctx, m.source, who)
+		if err != nil {
+			e.log.Warn("couldn't move imported watchlist titles to ignored", "source", m.source, "err", err)
+			continue
+		}
+		_ = e.st.SetKV(ctx, m.key, strconv.FormatInt(time.Now().Unix(), 10))
+		total += n
 	}
-	_ = e.st.SetKV(ctx, traktWatchToIgnoredKey, strconv.FormatInt(time.Now().Unix(), 10))
-	return n
+	return total
 }

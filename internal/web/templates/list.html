@@ -45,7 +45,7 @@
   <table>
     <thead><tr><th>#</th><th>Title</th><th>File</th></tr></thead>
     <tbody>
-    {{range .L.Items}}<tr><td class="mono muted">{{inc .Position}}</td><td><span class="tag">{{.Type}}</span>{{.Title}}</td><td class="mono small muted">{{.File}}</td></tr>
+    {{range .L.Items}}<tr><td class="mono muted">{{inc .Position}}</td><td><span class="tag">{{.Type}}</span><a class="title" href="{{kindurl .Type .Title 0}}">{{.Title}}</a></td><td class="mono small muted">{{.File}}</td></tr>
     {{else}}<tr><td colspan="3" class="muted">Empty.</td></tr>{{end}}
     </tbody>
   </table>

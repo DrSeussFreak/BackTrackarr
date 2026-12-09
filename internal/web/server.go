@@ -123,6 +123,8 @@ var funcs = template.FuncMap{
 	"findurl":    findURL,
 	"ratedfrom":  ratedFrom,
 	"showurl":    showURL,
+	"kindurl":    kindURL,
+	"rankurl":    rankURL,
 	"day":        dayText,
 	"datestr":    dateText,
 	"soonwhen":   soonWhen,

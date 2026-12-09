@@ -110,7 +110,7 @@
   {{range .}}
     <tr>
       <td class="nowrap mono">{{ts .At}}</td>
-      <td><span class="tag {{.MediaType}}">{{.MediaType}}</span> {{.Title}}{{if .Creator}} <span class="muted small">{{.Creator}}</span>{{end}}{{if .Platform}} <span class="muted small">{{.Platform}}</span>{{end}}</td>
+      <td><span class="tag {{.MediaType}}">{{.MediaType}}</span> {{if .ItemID}}<a class="title" href="/item/{{.ItemID}}">{{.Title}}</a>{{else}}{{.Title}}{{end}}{{if .Creator}} <span class="muted small">{{.Creator}}</span>{{end}}{{if .Platform}} <span class="muted small">{{.Platform}}</span>{{end}}</td>
       <td class="small">{{.Kind}}</td>
       <td class="mono small">{{if .DurationS}}{{hm .DurationS}}{{end}}</td>
       <td class="muted">{{.Source}}{{if .Device}} · {{.Device}}{{end}}</td>

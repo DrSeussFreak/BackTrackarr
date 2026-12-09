@@ -48,19 +48,19 @@
       {{range .Episodes}}<li class="poster-card"><a href="/show?t={{.Show}}&s={{.Season}}&user={{$.NextFor}}" title="{{.Show}}: next is S{{printf "%02d" .Season}}E{{printf "%02d" .Episode}}{{with .Title}}, {{.}}{{end}}">
         <span class="thumb show" aria-hidden="true">{{initial .Show}}{{with poster "show" .Show}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}<span class="badge">S{{printf "%02d" .Season}}E{{printf "%02d" .Episode}}</span>{{if .More}}<span class="badge r">+{{.More}}</span>{{end}}</span>
         <span class="pc-title">{{.Show}}</span></a>
-        <span class="pc-sub">{{if .Title}}{{.Title}}{{else}}Episode {{.Episode}}{{end}}</span></li>{{end}}
+        <a class="pc-sub" href="{{showurl .Show .Season}}">{{if .Title}}{{.Title}}{{else}}Episode {{.Episode}}{{end}}</a></li>{{end}}
       {{range .Movies}}<li class="poster-card"><a href="{{findurl "movie" .Title}}" title="You watched {{.After}}">
         <span class="thumb movie" aria-hidden="true">{{initial .Title}}{{with poster "movie" .Title}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}<span class="badge">{{.Kind}}</span></span>
         <span class="pc-title">{{.Title}}{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</span></a>
-        <span class="pc-sub">After {{.After}}</span></li>{{end}}
+        <span class="pc-sub">After <a href="{{findurl "movie" .After}}">{{.After}}</a></span></li>{{end}}
     </ul>
     {{else}}<div class="empty compact"><b>You're all caught up</b><p>Nothing new is waiting in the shows you've been watching, and no unwatched sequels are in Radarr.</p></div>{{end}}
     <div class="upnext">
       <div>
         <h3>Coming soon</h3>
         {{if .Soon}}<ul class="plain">{{range .Soon}}
-          <li><span class="mono small nowrap">{{soonwhen .At .DateOnly}}</span> <b>{{.Title}}</b> {{if and (eq .Kind "episode") (past .At)}}{{if .Here}}<span class="tag ok">aired, ready to watch</span>{{else}}<span class="tag">aired, not here yet</span>{{end}}{{else}}<span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.What}}</span>{{if .Here}} <span class="tag">here early</span>{{end}}{{end}}
-            {{if .Detail}}<div class="muted small">{{.Detail}}</div>{{end}}</li>{{end}}</ul>
+          <li><span class="mono small nowrap">{{soonwhen .At .DateOnly}}</span> <a class="title" href="{{if eq .Kind "episode"}}{{showurl .Title -1}}{{else}}{{findurl "movie" .Title}}{{end}}"><b>{{.Title}}</b></a> {{if and (eq .Kind "episode") (past .At)}}{{if .Here}}<span class="tag ok">aired, ready to watch</span>{{else}}<span class="tag">aired, not here yet</span>{{end}}{{else}}<span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.What}}</span>{{if .Here}} <span class="tag">here early</span>{{end}}{{end}}
+            {{if .Detail}}<div class="muted small">{{if and (eq .Kind "episode") .Season}}<a href="{{showurl .Title .Season}}">{{.Detail}}</a>{{else}}{{.Detail}}{{end}}</div>{{end}}</li>{{end}}</ul>
         {{else if .SoonPending}}<p class="muted small">Asking Sonarr and Radarr. Reload in a moment.</p>
         {{else}}<p class="muted small">Nothing is due in the next two weeks for shows, or three months for movies.</p>{{end}}
         {{if .SoonProblem}}<p class="warn small">{{.SoonProblem}}</p>{{end}}
@@ -123,7 +123,7 @@
 {{else if eq .ID "rewatched"}}
   {{if $.Stats.Rewatched}}<section class="panel">
     <h2>Most rewatched</h2>
-    <ol class="rank">{{range $.Stats.Rewatched}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}×</span></li>{{end}}</ol>
+    <ol class="rank">{{range $.Stats.Rewatched}}<li><a href="{{rankurl .Name}}">{{.Name}}</a><span class="mono muted">{{num .Count}}×</span></li>{{end}}</ol>
   </section>{{else}}<section class="panel home-empty"><h2>Most rewatched</h2>{{template "empty" "list"}}</section>{{end}}
 {{else if eq .ID "artists"}}
   {{if $.Stats.TopArtists}}<section class="panel">
