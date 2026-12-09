@@ -24,6 +24,10 @@ func TestDropAndUndropAShow(t *testing.T) {
 	if !strings.Contains(page, "⊘ Drop show") || strings.Contains(page, "Undrop") {
 		t.Fatal("the show page should offer Drop show")
 	}
+	// A season page offers it too: it drops the whole show.
+	if p := c.get("/show?t=Best+Medicine&s=1&user=sam").Body.String(); !strings.Contains(p, "⊘ Drop show") {
+		t.Fatal("a season page should offer Drop show")
+	}
 	w := c.form("/show/drop", url.Values{"title": {"Best Medicine"}, "user": {"sam"}, "back": {"/show?t=Best+Medicine&user=sam"}})
 	if w.Code != 303 || w.Header().Get("Location") != "/show?t=Best+Medicine&user=sam" {
 		t.Fatalf("drop: %d %s", w.Code, w.Header().Get("Location"))
