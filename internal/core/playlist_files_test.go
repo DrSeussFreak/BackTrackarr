@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 )
@@ -25,6 +26,9 @@ func TestAutoPlaylistFiles(t *testing.T) {
 	if got := eng.PlaylistFiles(); len(got) != 1 || got[0].Loaded {
 		t.Fatalf("want one file after the first run: %+v", got)
 	}
+	// Into the next second, so the archiver's last-seen times move on, as
+	// they do every hour on a real server. That alone isn't a change.
+	time.Sleep(1100 * time.Millisecond)
 	if err := eng.ArchivePlex(ctx, true, noReport); err != nil {
 		t.Fatal(err)
 	}

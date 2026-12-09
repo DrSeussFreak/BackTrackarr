@@ -100,6 +100,8 @@ func (e *Engine) WritePlaylistBackup(ctx context.Context, w io.Writer) error {
 	return e.writePlaylistBackup(ctx, w, time.Now().UTC().Format(time.RFC3339))
 }
 
+// writePlaylistBackup writes every playlist. created "" makes a fingerprint
+// of the contents instead of a file: no time made and no last-seen times.
 func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created string) error {
 	lists, err := e.st.Lists(ctx, "", "playlist", "")
 	if err != nil {
@@ -121,6 +123,11 @@ func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created s
 		}
 		if l.Items == nil {
 			l.Items = []store.ListItem{}
+		}
+		if created == "" {
+			// A fingerprint for "did anything change?": leave out when the
+			// archiver last saw the playlist, which moves on every run.
+			l.SeenAt = 0
 		}
 		b.Playlists = append(b.Playlists, BackupPlaylist{PlexList: *l, Versions: vs})
 	}
