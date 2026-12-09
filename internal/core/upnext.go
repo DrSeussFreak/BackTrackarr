@@ -129,7 +129,16 @@ func (e *Engine) UpNext(ctx context.Context, user string) (*UpNext, error) {
 		}
 		c.mu.Unlock()
 	}
-	out := &UpNext{User: user, Episodes: ent.eps, Movies: ent.mov, At: ent.at.Unix()}
+	// Dropped shows are left out here, not when the list is worked out, so
+	// Drop and Undrop take effect on the next page load.
+	dropped := e.st.DroppedSet(ctx, user)
+	eps := make([]NextEpisode, 0, len(ent.eps))
+	for _, ep := range ent.eps {
+		if !dropped[strings.ToLower(ep.Show)] {
+			eps = append(eps, ep)
+		}
+	}
+	out := &UpNext{User: user, Episodes: eps, Movies: ent.mov, At: ent.at.Unix()}
 	c.mu.Lock()
 	soon := c.soon
 	out.SoonProblem, out.SoonPending = c.soonEr, !c.soonOK
@@ -146,6 +155,9 @@ func (e *Engine) UpNext(ctx context.Context, user string) (*UpNext, error) {
 	// this person has already watched it.
 	watched := map[string]map[[2]int]bool{}
 	for _, s := range soon {
+		if s.Kind == "episode" && dropped[strings.ToLower(s.Title)] {
+			continue
+		}
 		if s.Kind == "episode" && s.At < time.Now().Unix() {
 			w, ok := watched[s.Title]
 			if !ok {
@@ -431,8 +443,9 @@ func (e *Engine) refreshComingSoon() {
 		}
 	}
 	sort.SliceStable(soon, func(a, b int) bool { return soon[a].At < soon[b].At })
-	for _, s := range soon { // aired and here: worth saying, once
-		if s.Kind == "episode" && s.Here && s.At <= now.Unix() {
+	dropped := e.st.DroppedSet(ctx, e.defaultUser(ctx)) // notices go to the main person's channels
+	for _, s := range soon {                            // aired and here: worth saying, once
+		if s.Kind == "episode" && s.Here && s.At <= now.Unix() && !dropped[strings.ToLower(s.Title)] {
 			e.notifyOnce(ctx, "ready|"+strings.ToLower(s.Title)+"|"+s.Detail, Notice{Event: "ready", Title: s.Title + " " + s.Detail,
 				URL: "/show?" + url.Values{"t": {s.Title}, "s": {strconv.Itoa(s.Season)}}.Encode(), Fields: [][2]string{{"Aired", time.Unix(s.At, 0).Local().Format("Mon Jan 2, 3:04 pm")}, {"From", s.From}}})
 		}

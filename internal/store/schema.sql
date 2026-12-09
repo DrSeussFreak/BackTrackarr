@@ -526,4 +526,15 @@ CREATE TABLE IF NOT EXISTS checkins (
   ends_at     INTEGER NOT NULL,
   state       TEXT    NOT NULL DEFAULT 'watching' CHECK (state IN ('watching','done','cancelled'))
 );
-CREATE INDEX IF NOT EXISTS checkins_open ON checkins(state, ends_at)
+CREATE INDEX IF NOT EXISTS checkins_open ON checkins(state, ends_at);
+
+-- Shows a person has dropped: no more reminders (Continue watching, coming
+-- soon, the calendar's "yours", episode notices). Plays still count, and
+-- watching it again doesn't undrop it; only Undrop does.
+CREATE TABLE IF NOT EXISTS dropped_shows (
+  user        TEXT    NOT NULL,
+  title_key   TEXT    NOT NULL, -- lower-case title, as shows are matched elsewhere
+  title       TEXT    NOT NULL,
+  dropped_at  INTEGER NOT NULL,
+  PRIMARY KEY (user, title_key)
+) WITHOUT ROWID;

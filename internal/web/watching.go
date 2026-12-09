@@ -30,6 +30,7 @@ func (s *Server) routesWatching(root, admin *http.ServeMux) {
 	admin.HandleFunc("POST /checkin/{id}/cancel", s.checkinCancel)
 	admin.HandleFunc("GET /watchlist", s.watchlistPage)
 	admin.HandleFunc("POST /watchlist/add", s.watchlistAdd)
+	admin.HandleFunc("POST /show/drop", s.showDrop)
 	admin.HandleFunc("POST /watchlist/{id}/remove", s.watchlistRemove)
 	admin.HandleFunc("GET /lists/{id}", s.watchListPage)
 	admin.HandleFunc("POST /lists", s.listCreate)
@@ -224,8 +225,12 @@ func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID 
 		self = "/lists/" + strconv.FormatInt(listID, 10)
 	}
 	pager := M{"Page": page, "Pages": pages, "Prev": page - 1, "Next": page + 1, "Total": len(items)}
+	var dropped []store.DroppedShow
+	if listID == 0 && user != "" {
+		dropped, _ = s.st.DroppedShows(ctx, user)
+	}
 	s.render(w, "watchlist", M{"Title": title, "Nav": "watchlist", "ListID": listID, "List": cur, "Lists": lists, "Items": shown,
-		"Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager})
+		"Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager, "Dropped": dropped})
 }
 
 func (s *Server) watchlistAdd(w http.ResponseWriter, r *http.Request) {
@@ -447,11 +452,48 @@ func (s *Server) calendarPage(w http.ResponseWriter, r *http.Request) {
 // mineSet is shows someone has watched and titles on the watchlist, in
 // lower case, so the calendar can pick out what they follow.
 func (s *Server) mineSet(ctx context.Context, user string) map[string]bool {
-	out, err := s.st.FollowedTitles(ctx, user)
+	all, err := s.st.FollowedTitles(ctx, user)
 	if err != nil {
 		return map[string]bool{}
 	}
+	dropped := s.st.DroppedSet(ctx, user)
+	if len(dropped) == 0 {
+		return all
+	}
+	out := make(map[string]bool, len(all)) // the cached map is shared: copy it
+	for t := range all {
+		if !dropped[t] {
+			out[t] = true
+		}
+	}
 	return out
+}
+
+// showDrop drops a show for one person, or undrops it.
+func (s *Server) showDrop(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	title, user := strings.TrimSpace(r.FormValue("title")), strings.TrimSpace(r.FormValue("user"))
+	back := showURL(title, -1)
+	if b := r.FormValue("back"); b != "" {
+		back = safeBack(b)
+	}
+	if title == "" || user == "" {
+		s.flash(w, r, back, "Pick a person first, then try again.")
+		return
+	}
+	if r.FormValue("undo") == "1" {
+		if err := s.st.UndropShow(ctx, user, title); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.flash(w, r, back, title+" is back. "+personName(user)+" will be reminded about new episodes again.")
+		return
+	}
+	if err := s.st.DropShow(ctx, user, title); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.flash(w, r, back, "Dropped "+title+" for "+personName(user)+". No more reminders about it; anything watched is still recorded. Undrop it here any time.")
 }
 
 const calendarFeedKey = "calendar_feed_hash"

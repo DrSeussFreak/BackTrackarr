@@ -148,6 +148,52 @@ func TestContinueWatching(t *testing.T) {
 	if got, _ = e.UpNext(ctx, "sam"); len(got.Movies) != 1 || got.Movies[0].Title != "Before Heat" || got.Movies[0].Kind != "prequel" || got.Movies[0].After != "Heat 2" {
 		t.Fatalf("after the sequel: %+v", got.Movies)
 	}
+	// Dropping a show stops its reminders for that person only, at once.
+	if err := st.DropShow(ctx, "sam", "andor"); err != nil {
+		t.Fatal(err)
+	}
+	countAndor := func(u *UpNext) (eps, soon int) {
+		for _, ep := range u.Episodes {
+			if ep.Show == "Andor" {
+				eps++
+			}
+		}
+		for _, s := range u.Soon {
+			if s.Title == "Andor" {
+				soon++
+			}
+		}
+		return
+	}
+	got, _ = e.UpNext(ctx, "sam")
+	if eps, soon := countAndor(got); eps != 0 || soon != 0 || len(got.Soon) != 2 {
+		t.Fatalf("dropped Andor still reminds sam: %d episodes, %d coming soon (%+v)", eps, soon, got.Soon)
+	}
+	if a, _ := e.UpNext(ctx, "alex"); len(a.Episodes) != 1 {
+		t.Fatalf("sam's drop changed alex's list: %+v", a.Episodes)
+	}
+	// Watching it again is recorded, but it stays dropped.
+	watch("sam", "Andor", 1, 3, time.Minute)
+	if !st.IsDropped(ctx, "sam", "Andor") {
+		t.Fatal("watching a dropped show must not undrop it")
+	}
+	if eps, _ := countAndor(got); eps != 0 {
+		t.Fatal("still dropped after a rewatch")
+	}
+	// Undrop brings it back.
+	st.UndropShow(ctx, "sam", "Andor")
+	if _, soon := countAndor(mustUpNext(t, e, "sam")); soon == 0 {
+		t.Fatal("undropped Andor should be back in coming soon")
+	}
+}
+
+func mustUpNext(t *testing.T, e *Engine, user string) *UpNext {
+	t.Helper()
+	u, err := e.UpNext(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
 
 func TestPartTitles(t *testing.T) {

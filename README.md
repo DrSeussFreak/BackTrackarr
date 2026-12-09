@@ -450,6 +450,11 @@ None of these write anything to Plex.
   "Halloween". Watchlist and list records from a Trakt, Simkl or MDBList
   import appear here by themselves; one you remove stays removed. Titles you
   have watched get a ✓, and the filters show what's left.
+- **Drop a show.** **⊘ Drop show** on a show's page stops the reminders for
+  that person: it leaves Continue watching, coming soon, the calendar's
+  "yours" and the morning digest, and new episodes aren't announced. Anything
+  watched is still recorded, and watching it again doesn't undrop it. Undrop
+  it from the show's page or from **Dropped shows** on the Watchlist page.
 - **Calendar** (`/calendar`). Upcoming episodes from Sonarr and movie
   releases (in cinemas, digital, physical) from Radarr, by month or week.
   ★ marks shows you watch and titles on your watchlist; **Only mine** hides

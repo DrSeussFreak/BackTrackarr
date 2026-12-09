@@ -121,6 +121,7 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := M{"Nav": "history", "Show": show, "User": user, "Users": users, "DefaultUser": s.defaultUser(users), "Flash": takeFlash(w, r),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Now": time.Now().Format("2006-01-02T15:04")}
+	data["Dropped"] = s.st.IsDropped(ctx, user, show)
 	data["Ratings"], _ = s.st.ShowRatings(ctx, show)
 	data["Info"] = s.eng.ShowInfo(ctx, show, 0)
 	data["WatchID"] = s.watchingFor(ctx, "show", show, 0)

@@ -71,6 +71,14 @@
 </div></section>
 {{end}}
 
+{{if .Dropped}}
+<section class="panel" id="dropped">
+  <h2>Dropped shows <span class="more muted">{{len .Dropped}}</span></h2>
+  <p class="small muted">{{person .User}} gets no reminders about these: not in Continue watching, coming soon or the calendar, and new episodes aren't announced. Anything watched is still recorded.</p>
+  <table>{{range .Dropped}}<tr><td><a href="{{showurl .Title -1}}"><b>{{.Title}}</b></a></td><td class="small muted">dropped {{ts .DroppedAt}}</td>
+    <td><form method="post" action="/show/drop" class="inline"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="undo" value="1"><input type="hidden" name="back" value="/watchlist#dropped"><button class="ghost">Undrop</button></form></td></tr>{{end}}</table>
+</section>
+{{end}}
 {{if .ListID}}
 <p class="small"><form method="post" action="/lists/{{.ListID}}/delete" class="inline" onsubmit="return confirm('Delete the list “{{.List.Name}}” and the titles on it? Your watchlist isn\'t changed.')"><button class="link small">Delete this list</button></form></p>
 {{end}}
