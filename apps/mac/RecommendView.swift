@@ -335,7 +335,11 @@ struct IgnoredSheet: View {
                         ForEach(list, id: \.self) { r in
                             HStack(spacing: 8) {
                                 Tag(text: r.kind, color: Theme.kindColor(r.kind == "movie" ? "movie" : "episode"))
-                                Text(r.title + (r.year.map { $0 > 0 ? " (\($0))" : "" } ?? "")).font(.system(size: 13, weight: .medium))
+                                Button { state.openFind(r.kind, r.title, year: r.year) } label: {
+                                    Text(r.title + (r.year.map { $0 > 0 ? " (\($0))" : "" } ?? "")).font(.system(size: 13, weight: .medium))
+                                }
+                                .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
+                                .help("Open \(r.title)")
                                 Text((r.watched == true ? "already watched " : "ignored ") + Fmt.date(r.at)).font(.system(size: 11)).foregroundColor(Theme.muted)
                                 Spacer()
                                 Button("Restore") { restore(r) }.buttonStyle(GhostButtonStyle())

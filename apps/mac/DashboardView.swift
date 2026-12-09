@@ -239,10 +239,12 @@ private struct ComingSoonPanel: View {
                         Button {
                             if s.kind == "episode" {
                                 if let season = s.season { state.open(.season(s.title, season)) } else { state.open(.show(s.title)) }
+                            } else {
+                                state.openFind(s.kind, s.title)
                             }
                         } label: { SoonRow(s: s) }
                         .buttonStyle(RowButtonStyle())
-                        .disabled(s.kind != "episode")
+                        .help(s.kind == "episode" ? "Open \(s.title)" + (s.season.map { ", " + Fmt.seasonName($0) } ?? "") : "Open \(s.title)")
                     }
                 }
             }
@@ -259,18 +261,25 @@ private struct SequelsPanel: View {
             Card {
                 SectionTitle(text: "Sequels and prequels")
                 ForEach(movies, id: \.self) { m in
-                    Button { state.open(.history(m.after ?? m.series ?? m.title)) } label: {
-                        HStack {
-                            Circle().fill(Theme.movie).frame(width: 8, height: 8)
+                    HStack {
+                        Circle().fill(Theme.movie).frame(width: 8, height: 8)
+                        Button { state.openFind("movie", m.title, year: m.year) } label: {
                             Text(m.title + (m.year.map { " (\($0))" } ?? "")).font(.system(size: 13, weight: .medium))
-                            if let kind = m.kind { Tag(text: kind, color: Theme.movie) }
-                            Spacer()
-                            if let after = m.after { Text("after " + after).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1) }
                         }
-                        .padding(.vertical, 4).padding(.horizontal, 6)
+                        .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
+                        .help("Open \(m.title)")
+                        if let kind = m.kind { Tag(text: kind, color: Theme.movie) }
+                        Spacer()
+                        if let after = m.after {
+                            HStack(spacing: 0) {
+                                Text("after ").font(.system(size: 12)).foregroundColor(Theme.muted)
+                                Button { state.openFind("movie", after) } label: { Text(after).font(.system(size: 12)).lineLimit(1) }
+                                    .buttonStyle(TextLinkButtonStyle(color: Theme.muted))
+                                    .help("Open \(after)")
+                            }
+                        }
                     }
-                    .buttonStyle(RowButtonStyle())
-                    .help("Show plays from this series in History")
+                    .padding(.vertical, 4).padding(.horizontal, 6)
                 }
             }
         }
@@ -302,8 +311,8 @@ private struct TopLists: View {
     @ObservedObject var state = AppState.shared
     let stats: Stats
     var body: some View {
-        let shows = stats.topShows ?? [], movies = stats.topMovies ?? []
-        if !shows.isEmpty || !movies.isEmpty {
+        let shows = stats.topShows ?? [], movies = stats.topMovies ?? [], again = stats.rewatched ?? []
+        if !shows.isEmpty || !movies.isEmpty || !again.isEmpty {
             HStack(alignment: .top, spacing: 12) {
                 if !shows.isEmpty {
                     Card {
@@ -318,10 +327,18 @@ private struct TopLists: View {
                     Card {
                         SectionTitle(text: "Most-watched movies")
                         ForEach(movies.prefix(10), id: \.self) { n in
-                            Button {
-                                // The name ends in the year, which a search of titles won't match.
-                                state.open(.history(n.name.replacingOccurrences(of: #" \(\d{4}\)$"#, with: "", options: .regularExpression)))
-                            } label: { row(n.name, n.count, "plays") }
+                            // The movie's own page; History when it isn't in the library.
+                            Button { state.openFind("movie", n.name) } label: { row(n.name, n.count, "plays") }
+                                .buttonStyle(RowButtonStyle())
+                        }
+                    }
+                }
+                if !again.isEmpty {
+                    Card {
+                        SectionTitle(text: "Most rewatched")
+                        ForEach(again.prefix(10), id: \.self) { n in
+                            // "Show · S01E02" opens that season; anything else the movie.
+                            Button { state.openRanked(n.name) } label: { row(n.name, n.count, "plays") }
                                 .buttonStyle(RowButtonStyle())
                         }
                     }

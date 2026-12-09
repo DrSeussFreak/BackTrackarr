@@ -376,7 +376,7 @@ type ListItem struct {
 }
 
 type PlexList struct {
-	ID        int64      `json:"-"`
+	ID        int64      `json:"id"` // the apps link to /library/lists/{id}
 	ServerID  string     `json:"server_id"`
 	Kind      string     `json:"kind"` // playlist | collection
 	Owner     string     `json:"owner,omitempty"`

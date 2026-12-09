@@ -307,6 +307,6 @@ private struct WatchCard: View {
     private func open() {
         if item.kind == "show" { state.open(.show(item.title)); return }
         if let id = item.mediaID, id > 0 { state.open(.title(id)); return }
-        state.open(.search(item.title))
+        state.openFind("movie", item.title, year: item.year)
     }
 }

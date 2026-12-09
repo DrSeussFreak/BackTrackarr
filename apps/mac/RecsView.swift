@@ -194,6 +194,14 @@ private struct RecCard: View {
     /// Called once it's marked watched or ignored.
     let leave: () -> Void
 
+    private func openTitle() {
+        if rec.inPlex == true { state.openFind(rec.kind, rec.title, year: rec.year); return }
+        let address = (rec.imdb ?? "").isEmpty
+            ? "https://www.imdb.com/find/?s=tt&q=" + (rec.title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")
+            : "https://www.imdb.com/title/\(rec.imdb ?? "")/"
+        if let u = URL(string: address) { Web.openOutside(u) }
+    }
+
     @State private var done: Set<String> = []
     @State private var busy: String?
     @State private var addedTo: String?
@@ -209,13 +217,14 @@ private struct RecCard: View {
             Poster(path: nil, width: 64, initial: initialOf(rec.title), tint: Theme.kindColor(rec.kind == "show" ? "show" : "movie"))
             VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // No native page for a title that isn't in the history: the site's search finds it.
-                Button { state.open(.search(rec.title)) } label: {
+                // Like the site: a title in Plex opens its page here; one
+                // that isn't opens its IMDb page.
+                Button { openTitle() } label: {
                     Text(rec.title + (rec.year.map { " (\($0))" } ?? "")).font(.system(size: 15, weight: .semibold))
                         .multilineTextAlignment(.leading)
                 }
                 .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
-                .help("Look up \(rec.title) on the website")
+                .help(rec.inPlex == true ? "Open \(rec.title)" : "Open \(rec.title) on IMDb")
                 if rec.inPlex == true { Tag(text: "in Plex", color: Theme.ok) }
                 if let added { Tag(text: "Added to " + added, color: Theme.ok) }
                 Spacer()
@@ -229,8 +238,15 @@ private struct RecCard: View {
             }
             HStack(spacing: 6) {
                 if let because = rec.because, !because.isEmpty {
-                    Text("Because of " + because.prefix(3).map(\.t).joined(separator: ", "))
-                        .font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1)
+                    HStack(spacing: 0) {
+                        Text("Because of ").font(.system(size: 11)).foregroundColor(Theme.muted)
+                        ForEach(Array(because.prefix(3).enumerated()), id: \.offset) { i, w in
+                            if i > 0 { Text(", ").font(.system(size: 11)).foregroundColor(Theme.muted) }
+                            Button { state.open(.search(w.t)) } label: { Text(w.t).font(.system(size: 11)).lineLimit(1) }
+                                .buttonStyle(TextLinkButtonStyle(color: Theme.muted))
+                                .help("Find \(w.t)")
+                        }
+                    }
                 }
                 Spacer()
                 ForEach((rec.providers ?? []).prefix(4), id: \.self) { Tag(text: $0, color: Theme.episode) }

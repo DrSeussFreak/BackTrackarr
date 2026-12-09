@@ -287,12 +287,20 @@ struct YearView: View {
         if let f = r.first, (f.at ?? 0) > 0 { lines.append("First: \(f.text), \(Fmt.date(f.at))") }
         if let l = r.last, (l.at ?? 0) > 0 { lines.append("Last: \(l.text), \(Fmt.date(l.at))") }
         if let b = r.busyDay, !b.isEmpty { lines.append("Busiest day: \(b), \(r.busyN ?? 0) plays") }
-        if let b = r.bingeShow, !b.isEmpty, (r.bingeN ?? 0) > 0 { lines.append("Biggest binge: \(r.bingeN ?? 0) episodes of \(b) on \(r.bingeDay ?? "")") }
         if let w = r.weekday, !w.isEmpty { lines.append("Most-watched weekday: \(w)") }
         if let u = r.untimed, u > 0 { lines.append("\(u) plays have no running time, so they aren't in the hours.") }
         return Card {
             SectionTitle(text: "Highlights")
             ForEach(lines, id: \.self) { Text($0).font(.system(size: 13)) }
+            if let b = r.bingeShow, !b.isEmpty, (r.bingeN ?? 0) > 0 {
+                HStack(spacing: 0) {
+                    Text("Biggest binge: \(r.bingeN ?? 0) episodes of ").font(.system(size: 13))
+                    Button { state.open(.show(b)) } label: { Text(b).font(.system(size: 13)) }
+                        .buttonStyle(TextLinkButtonStyle(color: Theme.accent))
+                        .help("Open \(b)")
+                    Text(" on \(r.bingeDay ?? "")").font(.system(size: 13))
+                }
+            }
         }
     }
 }
@@ -353,6 +361,8 @@ struct LibSummary: Decodable {
     let arrItems: [String: Int]?
 }
 struct LibList: Decodable, Hashable {
+    /// Missing from servers before lists could be opened from the apps.
+    let id: Int?
     let kind: String?; let owner: String?; let title: String; let smart: Bool?; let itemCount: Int?; let deletedAt: Int?; let summary: String?
 }
 struct LibItem: Decodable, Hashable {
@@ -419,6 +429,7 @@ struct LibraryView: View {
                     Card {
                         SectionTitle(text: "Playlists and collections", note: "\(lists.count)")
                         ForEach(lists, id: \.self) { l in
+                            Button { if let id = l.id, id > 0 { state.open(.web("/library/lists/\(id)")) } } label: {
                             HStack {
                                 Tag(text: l.kind ?? "", color: Theme.episode)
                                 Text(l.title).font(.system(size: 13, weight: .medium))
@@ -428,6 +439,11 @@ struct LibraryView: View {
                                 Text([l.owner ?? "", "\(l.itemCount ?? 0) items"].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.system(size: 12)).foregroundColor(Theme.muted)
                             }
+                            .padding(.vertical, 2).contentShape(Rectangle())
+                            }
+                            .buttonStyle(RowButtonStyle())
+                            .disabled((l.id ?? 0) <= 0)
+                            .help("Open \(l.title)")
                         }
                     }
                 }
@@ -460,8 +476,26 @@ struct LibraryView: View {
         let parent = [it.grandparentTitle ?? "", it.parentTitle ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 8) {
             Tag(text: it.type ?? "", color: Theme.kindColor(it.type == "movie" ? "movie" : "episode"))
-            Text(it.title + ((it.year ?? 0) > 0 ? " (\(it.year ?? 0))" : "")).font(.system(size: 13, weight: .medium)).lineLimit(1)
-            if !parent.isEmpty { Text(parent).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1) }
+            // Each name opens its page, like the site: the show for an
+            // episode or season, the title when it's in the history, else
+            // the movie found by name.
+            Button {
+                if let id = it.mediaId, id > 0 { state.open(.title(id)) } else { state.openFind(it.type ?? "movie", it.title, year: it.year) }
+            } label: {
+                Text(it.title + ((it.year ?? 0) > 0 ? " (\(it.year ?? 0))" : "")).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            }
+            .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
+            .help("Open \(it.title)")
+            if let show = it.grandparentTitle, !show.isEmpty {
+                ShowLinks(show: show, season: it.parentIndex, code: it.parentIndex.map { Fmt.seasonName($0) },
+                          font: .system(size: 12))
+            } else if !parent.isEmpty {
+                if ["season", "episode"].contains(it.type ?? "") {
+                    ShowLinks(show: parent, font: .system(size: 12))
+                } else {
+                    Text(parent).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
+                }
+            }
             if (it.deletedAt ?? 0) > 0 { Tag(text: "deleted \(Fmt.ago(it.deletedAt))", color: Theme.bad) }
             Spacer()
             Text(it.sectionTitle ?? "").font(.system(size: 11)).foregroundColor(Theme.muted)
@@ -555,7 +589,15 @@ struct ShelfView: View {
                             HStack {
                                 Text(Fmt.date(e.at)).font(.system(size: 12).monospacedDigit()).foregroundColor(Theme.muted).frame(width: 150, alignment: .leading)
                                 Text(e.kind ?? "").font(.system(size: 12)).foregroundColor(Theme.accent)
-                                Text(e.title ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                if let id = e.itemId, id > 0 {
+                                    Button { state.open(.web("/item/\(id)")) } label: {
+                                        Text(e.title ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                    }
+                                    .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
+                                    .help("Open \(e.title ?? "")")
+                                } else {
+                                    Text(e.title ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                }
                                 Text(games ? (e.platform ?? "") : (e.creator ?? "")).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
                                 Spacer()
                             }

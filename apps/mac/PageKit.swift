@@ -155,7 +155,56 @@ extension AppState {
             if let s = q.first(where: { $0.name == "s" })?.value.flatMap(Int.init), s >= 0 { open(.season(t, s)) } else { open(.show(t)) }
             return
         }
+        if c.path == "/history" {
+            open(.history(q.first(where: { $0.name == "q" })?.value ?? ""))
+            return
+        }
+        if c.path == "/find" {
+            let v = { (k: String) in q.first(where: { $0.name == k })?.value ?? "" }
+            openFind(v("kind").isEmpty ? "movie" : v("kind"), v("title"), year: Int(v("year")))
+            return
+        }
         open(.web(address))
+    }
+
+    /// Opens a title known only by its name, like the site's findurl and
+    /// kindurl: a show (or a season or episode of one) opens the show; a
+    /// movie opens its own page when it's in the library, otherwise History
+    /// searching for it. "Name (1999)" is read as the name and year.
+    func openFind(_ kind: String, _ name: String, year: Int? = nil) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        switch kind.lowercased() {
+        case "show", "series", "season", "tv", "episode":
+            open(.show(name)); return
+        default: break
+        }
+        var title = name, y = year.flatMap { $0 > 0 ? $0 : nil }
+        if y == nil, let r = name.range(of: #" \((\d{4})\)$"#, options: .regularExpression) {
+            y = Int(name[r].dropFirst(2).dropLast())
+            title = String(name[..<r.lowerBound])
+        }
+        Task { @MainActor in
+            var query: [(String, String?)] = [("kind", "movie"), ("title", title)]
+            if let y { query.append(("year", String(y))) }
+            if let to = try? await API.shared.resolve("/find", query), to != "/find" {
+                openSite(to)
+            } else {
+                open(.history(title))
+            }
+        }
+    }
+
+    /// A name in a ranked list, like the site's rankurl: "Show · S01E02"
+    /// opens that season of the show; anything else is a movie.
+    func openRanked(_ name: String) {
+        if let r = name.range(of: #" · S(\d+)E\d+$"#, options: .regularExpression) {
+            let code = name[r].dropFirst(4)
+            let season = Int(code.prefix { $0.isNumber }) ?? 0
+            open(.season(String(name[..<r.lowerBound]), season))
+            return
+        }
+        openFind("movie", name)
     }
 }
 

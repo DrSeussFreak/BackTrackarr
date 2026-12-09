@@ -69,8 +69,8 @@
 <div class="grid2">
   <section class="panel">
     <h2>Firsts and lasts</h2>
-    <p><span class="muted small">First of the year</span><br><b>{{playname $y.First}}</b> <span class="muted small">{{ts $y.First.At}}</span></p>
-    <p><span class="muted small">Latest</span><br><b>{{playname $y.Last}}</b> <span class="muted small">{{ts $y.Last.At}}</span></p>
+    <p><span class="muted small">First of the year</span><br><b>{{with $y.First}}{{if and (eq .Kind "episode") .Show}}<a class="title" href="{{showurl .Show -1}}">{{.Show}}</a> · {{end}}{{$n := playname .}}{{if and (eq .Kind "episode") .Show}}{{$n = .Title}}{{end}}{{if .MediaID}}<a class="title" href="/title/{{.MediaID}}">{{$n}}</a>{{else}}{{$n}}{{end}}{{end}}</b> <span class="muted small">{{ts $y.First.At}}</span></p>
+    <p><span class="muted small">Latest</span><br><b>{{with $y.Last}}{{if and (eq .Kind "episode") .Show}}<a class="title" href="{{showurl .Show -1}}">{{.Show}}</a> · {{end}}{{$n := playname .}}{{if and (eq .Kind "episode") .Show}}{{$n = .Title}}{{end}}{{if .MediaID}}<a class="title" href="/title/{{.MediaID}}">{{$n}}</a>{{else}}{{$n}}{{end}}{{end}}</b> <span class="muted small">{{ts $y.Last.At}}</span></p>
   </section>
   <section class="panel">
     <h2>Movies by decade</h2>

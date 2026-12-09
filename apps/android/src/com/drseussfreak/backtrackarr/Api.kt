@@ -114,6 +114,18 @@ object Api {
 
     fun json(c: Context, path: String): JSONObject = send(c, path, "GET", null)
 
+    /** Where a site address sends you (its redirect's path and query), or the address itself. Used for /find. */
+    fun resolve(c: Context, path: String): String {
+        val conn = open(c, path, "GET", null, "application/json", redirectOk = true)
+        try {
+            val to = conn.getHeaderField("Location") ?: return path
+            val u = Uri.parse(to)
+            return (u.encodedPath ?: "/") + (u.encodedQuery?.let { "?$it" } ?: "")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     fun post(c: Context, path: String, form: Map<String, String?>): JSONObject = send(c, path, "POST", form)
 
     private fun send(c: Context, path: String, method: String, form: Map<String, String?>?): JSONObject {

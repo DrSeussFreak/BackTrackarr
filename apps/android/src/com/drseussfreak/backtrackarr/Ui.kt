@@ -12,7 +12,13 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextPaint
 import android.text.TextUtils
+import android.text.style.ClickableSpan
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -35,6 +41,41 @@ import java.util.Locale
  * The site's colours (internal/web/static/app.css), light or dark to match
  * the phone, as the site follows the browser.
  */
+/** A name inside a line that opens its page when tapped, like a link on the site. */
+class TapSpan(val go: () -> Unit) : ClickableSpan() {
+    override fun onClick(widget: View) = go()
+    override fun updateDrawState(ds: TextPaint) {
+        ds.color = C.ACCENT
+        ds.isUnderlineText = false
+    }
+}
+
+/** [s] as a link that runs [go] when tapped. Join pieces with [TextUtils.concat]. */
+fun link(s: String, go: () -> Unit): CharSequence =
+    SpannableString(s).apply { setSpan(TapSpan(go), 0, s.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
+
+/**
+ * Lets the [link]s in a text be tapped while a tap anywhere else still
+ * reaches the row around it.
+ */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun tapLinks(tv: TextView) {
+    val sp = tv.text as? Spanned ?: return
+    if (sp.getSpans(0, sp.length, TapSpan::class.java).isEmpty()) return
+    tv.setOnTouchListener { v, e ->
+        val t = v as TextView
+        val layout = t.layout ?: return@setOnTouchListener false
+        val x = e.x - t.totalPaddingLeft + t.scrollX
+        val y = e.y.toInt() - t.totalPaddingTop + t.scrollY
+        val line = layout.getLineForVertical(y)
+        if (x < layout.getLineLeft(line) || x > layout.getLineRight(line)) return@setOnTouchListener false
+        val off = layout.getOffsetForHorizontal(line, x)
+        val hit = (t.text as? Spanned)?.getSpans(off, off, TapSpan::class.java)?.firstOrNull() ?: return@setOnTouchListener false
+        if (e.action == MotionEvent.ACTION_UP) hit.go()
+        true
+    }
+}
+
 object C {
     var dark = true
 
@@ -275,10 +316,12 @@ class Ui(val c: Context) {
         texts.addView(text(title, 15f, C.INK, true).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            tapLinks(this)
         })
         if (!sub.isNullOrEmpty()) texts.addView(text(sub, 13f, C.MUTED).apply {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
+            tapLinks(this)
         })
         row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
         if (!note.isNullOrEmpty()) row.addView(text(note, 13f, noteColor, true).apply {

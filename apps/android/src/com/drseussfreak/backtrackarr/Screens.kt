@@ -3,7 +3,9 @@ package com.drseussfreak.backtrackarr
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
@@ -93,17 +95,21 @@ class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
             page.addView(ui.list(episodes.map { e ->
                 val show = e.optString("show")
                 val more = e.optInt("more")
-                ui.row(show, Fmt.ep(e.optInt("season"), e.optInt("episode")) + e.optString("title").let { if (it.isEmpty()) "" else " · $it" },
-                    if (more > 0) "+$more more" else null, C.ACCENT, ui.thumb(show, "episode")) { app.push(ShowScreen(app, show)) }
+                val season = e.optInt("season")
+                // Like the site's poster card: the show's name opens the show,
+                // the rest of the row (the episode) opens its season.
+                ui.row(link(show) { app.openShow(show) }, Fmt.ep(season, e.optInt("episode")) + e.optString("title").let { if (it.isEmpty()) "" else " · $it" },
+                    if (more > 0) "+$more more" else null, C.ACCENT, ui.thumb(show, "episode")) { app.openShow(show, season) }
             }))
         }
         if (movies.isNotEmpty()) {
             page.addView(ui.heading("Sequels and prequels"))
             page.addView(ui.list(movies.map { m ->
                 val year = m.optInt("year")
+                val after = m.optString("after")
                 ui.row(m.optString("title") + if (year > 0) " ($year)" else "",
-                    m.optString("after").let { if (it.isEmpty()) m.optString("series") else "After $it" },
-                    m.optString("kind"), C.ACCENT, ui.thumb(m.optString("title"), "movie"))
+                    if (after.isEmpty()) m.optString("series") else TextUtils.concat("After ", link(after) { app.openFind("movie", after) }),
+                    m.optString("kind"), C.ACCENT, ui.thumb(m.optString("title"), "movie")) { app.openFind("movie", m.optString("title"), year) }
             }))
         }
         if (soon.isNotEmpty()) {
@@ -120,9 +126,12 @@ class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
                     else -> s.optString("what")
                 }
                 val sub = listOf(s.optString("detail"), whenText).filter { it.isNotEmpty() }.joinToString(" · ")
-                val lead = ui.thumb(s.optString("title"), if (episode) "episode" else "movie")
-                if (episode) ui.row(s.optString("title"), sub, note, if (note == "✓ Ready") C.OK else C.ACCENT, lead) { app.push(ShowScreen(app, s.optString("title"))) }
-                else ui.row(s.optString("title"), sub, note, C.ACCENT, lead)
+                val name = s.optString("title")
+                val lead = ui.thumb(name, if (episode) "episode" else "movie")
+                // An episode: its show's name opens the show, the row its season. Anything else opens the movie.
+                val season = if (s.has("season") && !s.isNull("season")) s.optInt("season", -1) else -1
+                if (episode) ui.row(link(name) { app.openShow(name) }, sub, note, if (note == "✓ Ready") C.OK else C.ACCENT, lead) { app.openShow(name, season) }
+                else ui.row(name, sub, note, C.ACCENT, lead) { app.openFind(s.optString("kind"), name) }
             }))
             ui.add(page, ui.button("Open the calendar", false) { app.selectTabIfOther(3) }, 10)
         } else if (next.optString("coming_soon_problem").isNotEmpty()) {
@@ -139,6 +148,15 @@ class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
             page.addView(ui.list(top.map { s ->
                 val name = s.optString("name")
                 ui.row(name, null, Fmt.plural(s.optInt("count"), "play"), C.MUTED, ui.thumb(name, "episode")) { app.push(ShowScreen(app, name)) }
+            }))
+        }
+        val again = stats.list("rewatched").take(5)
+        if (again.isNotEmpty()) {
+            page.addView(ui.heading("Most rewatched"))
+            page.addView(ui.list(again.map { s ->
+                val name = s.optString("name")
+                // "Show · S01E02" opens that season; anything else the movie.
+                ui.row(name, null, Fmt.num(s.optLong("count")) + "×", C.MUTED) { app.openRanked(name) }
             }))
         }
         return scroll
@@ -291,9 +309,15 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
             val m = p.optJSONObject("media") ?: JSONObject()
             val who = if (app.person == "all") app.display(p.optString("user")) else ""
             val via = p.optString("player").ifEmpty { p.optString("source") }
-            val sub = Fmt.mediaSub(m) + "\n" + listOf(Fmt.time(at), who, via).filter { it.isNotEmpty() }.joinToString(" · ")
+            val show = m.optString("show_title")
+            val episode = m.optString("kind") == "episode" && show.isNotEmpty()
+            val season = m.optInt("season")
+            val sub = TextUtils.concat(
+                if (episode) link(Fmt.ep(season, m.optInt("episode"))) { app.openShow(show, season) } else Fmt.mediaSub(m),
+                if (episode) m.optString("title").let { if (it.isEmpty()) "" else " · $it" } else "",
+                "\n" + listOf(Fmt.time(at), who, via).filter { it.isNotEmpty() }.joinToString(" · "))
             val id = m.optLong("id")
-            val row = ui.row(Fmt.mediaMain(m), sub, null, C.ACCENT, ui.thumb(Fmt.mediaMain(m), m.optString("kind")),
+            val row = ui.row(if (episode) link(show) { app.openShow(show) } else Fmt.mediaMain(m), sub, null, C.ACCENT, ui.thumb(Fmt.mediaMain(m), m.optString("kind")),
                 if (id > 0) ({ app.push(TitleScreen(app, id)) }) else null)
             val playId = p.optLong("id")
             if (playId > 0) row.setOnLongClickListener {
@@ -564,7 +588,18 @@ class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
                 })
             }
             head.addView(ui.thumb(r.optString("title"), r.optString("kind"), 44), LinearLayout.LayoutParams(ui.dp(44), ui.dp(66)).apply { marginEnd = ui.dp(12) })
-            head.addView(ui.text(r.optString("title") + if (year > 0) " ($year)" else "", 17f, C.INK, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+            val recTitle = r.optString("title")
+            val nameView = ui.text(r.optString("title") + if (year > 0) " ($year)" else "", 17f, C.ACCENT, true).apply {
+                // Like the site: in Plex opens its page here; otherwise its IMDb page.
+                background = ui.pressable(android.graphics.drawable.ColorDrawable(0), 6)
+                setOnClickListener {
+                    if (r.optBoolean("in_plex")) app.openFind(r.optString("kind"), recTitle, year)
+                    else app.openOutside(Uri.parse(r.optString("imdb").let {
+                        if (it.isNotEmpty()) "https://www.imdb.com/title/$it/" else "https://www.imdb.com/find/?s=tt&q=" + Uri.encode(recTitle)
+                    }))
+                }
+            }
+            head.addView(nameView, LinearLayout.LayoutParams(0, WRAP, 1f))
             card.addView(head)
             val tags = ui.hbox().apply { setPadding(0, ui.dp(6), 0, ui.dp(2)) }
             val isShow = r.optString("kind") == "show"

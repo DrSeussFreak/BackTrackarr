@@ -162,6 +162,12 @@ class WebScreen(app: MainActivity, private val start: String, private val login:
             if (t >= 0 && app.selectTabIfOther(t)) return true
         }
         if (path.trimEnd('/') == url().let { Uri.parse(it).path?.trimEnd('/') }) return false // this page's own filters and paging
+        if (path.trimEnd('/') == "/find") {
+            // A title linked by name: its page here, found on the server.
+            app.openFind(target.getQueryParameter("kind") ?: "movie", target.getQueryParameter("title") ?: "",
+                target.getQueryParameter("year")?.toIntOrNull() ?: 0)
+            return true
+        }
         app.nativeFor(target.toString())?.let {
             app.push(it)
             return true

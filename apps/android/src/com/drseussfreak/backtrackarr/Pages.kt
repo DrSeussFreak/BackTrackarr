@@ -3,6 +3,7 @@ package com.drseussfreak.backtrackarr
 import android.app.AlertDialog
 import android.net.Uri
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -143,8 +144,45 @@ fun MainActivity.openTitle(kind: String, title: String, mediaId: Long = 0, year:
     when {
         kind == "show" || kind == "episode" && mediaId == 0L -> push(ShowScreen(this, title))
         mediaId > 0 -> push(TitleScreen(this, mediaId))
-        else -> push(SearchResultsScreen(this, title + if (year > 0) " $year" else ""))
+        else -> openFind(kind, title, year)
     }
+}
+
+/** A show's page, or one season of it when [season] is known (0 is Specials). */
+fun MainActivity.openShow(show: String, season: Int = -1) {
+    if (show.isBlank()) return
+    push(if (season >= 0) SeasonScreen(this, show, season) else ShowScreen(this, show))
+}
+
+/**
+ * Opens a title known only by its name, like the site's findurl and kindurl:
+ * a show (or a season or episode of one) opens the show; a movie opens its
+ * own page when it's in the library, otherwise a search for it.
+ * "Name (1999)" is read as the name and year.
+ */
+fun MainActivity.openFind(kind: String, name: String, year: Int = 0) {
+    val n = name.trim()
+    if (n.isEmpty()) return
+    if (kind.lowercase(Locale.US) in setOf("show", "series", "season", "tv", "episode")) { openShow(n); return }
+    var title = n
+    var y = year
+    if (y <= 0) Regex("^(.*) \\((\\d{4})\\)$").find(n)?.let { title = it.groupValues[1]; y = it.groupValues[2].toInt() }
+    val fallback = { push(SearchResultsScreen(this, title + if (y > 0) " $y" else "")) }
+    Api.pool.execute {
+        val to = try {
+            Api.resolve(this, "/find" + Api.query("kind" to "movie", "title" to title, "year" to if (y > 0) y.toString() else null))
+        } catch (e: Exception) { "" }
+        Api.main.post {
+            val id = Regex("^/title/(\\d+)/?$").find(to.substringBefore('?'))?.groupValues?.get(1)?.toLongOrNull()
+            if (id != null) push(TitleScreen(this, id)) else fallback()
+        }
+    }
+}
+
+/** A name in a ranked list, like the site's rankurl: "Show · S01E02" opens that season, anything else the movie. */
+fun MainActivity.openRanked(name: String) {
+    val m = Regex("^(.*) · S(\\d+)E\\d+$").find(name)
+    if (m != null) openShow(m.groupValues[1], m.groupValues[2].toInt()) else openFind("movie", name)
 }
 
 // ---------- Watchlist and lists ----------
@@ -432,21 +470,26 @@ class YearScreen(app: MainActivity, private var year: Int = Calendar.getInstance
         if (untimed > 0) page.addView(ui.muted("${Fmt.plural(untimed, "play")} had no running time, so the time is a little low.", 6))
 
         // Highlights, in words.
-        val notes = ArrayList<String>()
-        y.optString("BingeShow").takeIf { it.isNotEmpty() }?.let { notes.add("Biggest binge: ${Fmt.plural(y.optInt("BingeN"), "episode")} of $it on ${y.optString("BingeDay")}") }
+        val notes = ArrayList<CharSequence>()
+        y.optString("BingeShow").takeIf { it.isNotEmpty() }?.let { show ->
+            notes.add(TextUtils.concat("Biggest binge: ${Fmt.plural(y.optInt("BingeN"), "episode")} of ", link(show) { app.openShow(show) }, " on ${y.optString("BingeDay")}"))
+        }
         y.optString("BusyDay").takeIf { it.isNotEmpty() }?.let { notes.add("Busiest day: $it (${Fmt.plural(y.optInt("BusyN"), "play")})") }
         y.optString("Weekday").takeIf { it.isNotEmpty() }?.let { notes.add("Favourite day: $it") }
         if (y.optInt("Streak") > 1) notes.add("Longest streak: ${y.optInt("Streak")} days in a row")
         fun firstLast(label: String, p: JSONObject?) {
             if (p == null || p.optLong("At") <= 0) return
-            val what = if (p.optString("Show").isNotEmpty()) p.optString("Show") + " · " + p.optString("Title") else p.optString("Title")
-            notes.add("$label: $what (${Fmt.day(p.optLong("At"))})")
+            val show = p.optString("Show")
+            val id = p.optLong("MediaID")
+            val name: CharSequence = if (id > 0) link(p.optString("Title")) { app.push(TitleScreen(app, id)) } else p.optString("Title")
+            val what = if (show.isNotEmpty()) TextUtils.concat(link(show) { app.openShow(show) }, " · ", name) else name
+            notes.add(TextUtils.concat("$label: ", what, " (${Fmt.day(p.optLong("At"))})"))
         }
         firstLast("First play", y.optJSONObject("First"))
         firstLast("Last play", y.optJSONObject("Last"))
         if (notes.isNotEmpty()) {
             ui.add(page, ui.heading("Highlights"), 18)
-            ui.add(page, ui.card().apply { notes.forEach { n -> addView(ui.text("• $n", 15f).apply { setPadding(0, ui.dp(3), 0, ui.dp(3)) }) } }, 6)
+            ui.add(page, ui.card().apply { notes.forEach { n -> addView(ui.text(TextUtils.concat("• ", n), 15f).apply { setPadding(0, ui.dp(3), 0, ui.dp(3)); tapLinks(this) }) } }, 6)
         }
 
         // Plays per month, as bars.
@@ -548,7 +591,21 @@ class LibraryScreen(app: MainActivity) : PageScreen(app) {
                 val y = it.optInt("year")
                 val sub = listOf(it.optString("type").replaceFirstChar { c -> c.uppercase() }, parent, if (y > 0) "$y" else "", it.optString("section_title"))
                     .filter { s -> s.isNotEmpty() }.joinToString(" · ")
-                ui.row(t, sub, null, C.ACCENT, ui.thumb(t, it.optString("type")))
+                val type = it.optString("type")
+                val mediaId = it.optLong("media_id")
+                val show = it.optString("grandparent_title").ifEmpty { if (type == "season" || type == "episode") it.optString("parent_title") else "" }
+                val season = if (type == "episode" && it.has("parent_index")) it.optInt("parent_index", -1) else if (type == "season" && it.has("index")) it.optInt("index", -1) else -1
+                // Each name opens its page, like the site: the show (or its season) for an episode, the title when known.
+                val rest = listOf(type.replaceFirstChar { c -> c.uppercase() }, if (it.optString("grandparent_title").isNotEmpty()) it.optString("parent_title") else "",
+                    if (y > 0) "$y" else "", it.optString("section_title")).filter { s -> s.isNotEmpty() }.joinToString(" · ")
+                val sub2: CharSequence = if (show.isEmpty()) sub else TextUtils.concat(link(show) { app.openShow(show) }, " · ", rest)
+                ui.row(t, sub2, null, C.ACCENT, ui.thumb(t, type)) {
+                    when {
+                        mediaId > 0 -> app.push(TitleScreen(app, mediaId))
+                        show.isNotEmpty() -> app.openShow(show, season)
+                        else -> app.openFind(type.ifEmpty { "movie" }, t, y)
+                    }
+                }
             }), 10)
             val more = j.optBoolean("HasMore")
             if (offset > 0 || more) {
@@ -578,8 +635,10 @@ class LibraryScreen(app: MainActivity) : PageScreen(app) {
         if (lists.isNotEmpty()) {
             ui.add(page, ui.heading("Playlists and collections"), 18)
             ui.add(page, ui.list(lists.take(60).map { l ->
+                val listId = l.optLong("id")
                 ui.row(l.optString("title"), listOf(l.optString("kind").replaceFirstChar { it.uppercase() }, Fmt.plural(l.optInt("item_count"), "item"),
-                    if (l.optBoolean("smart")) "smart" else "", l.optString("owner")).filter { it.isNotEmpty() }.joinToString(" · "), null)
+                    if (l.optBoolean("smart")) "smart" else "", l.optString("owner")).filter { it.isNotEmpty() }.joinToString(" · "), null,
+                    C.ACCENT, null, if (listId > 0) ({ app.push(WebScreen(app, "/library/lists/$listId")) }) else null)
             }), 6)
             if (lists.size > 60) page.addView(ui.muted("And ${lists.size - 60} more on the website.", 4))
         }
@@ -670,7 +729,9 @@ class ShelfScreen(app: MainActivity, private val games: Boolean) : PageScreen(ap
             ui.add(page, ui.heading("Recently"), 18)
             ui.add(page, ui.list(recent.map { e ->
                 val t = e.optString("Title")
-                ui.row(t, listOf(e.optString("kind").replaceFirstChar { it.uppercase() }, Fmt.whenText(e.optLong("at"))).filter { it.isNotEmpty() }.joinToString(" · "), null)
+                val itemId = e.optLong("item_id")
+                ui.row(t, listOf(e.optString("kind").replaceFirstChar { it.uppercase() }, Fmt.whenText(e.optLong("at"))).filter { it.isNotEmpty() }.joinToString(" · "), null,
+                    C.ACCENT, null, if (itemId > 0) ({ app.push(WebScreen(app, "/item/$itemId")) }) else null)
             }), 6)
         }
         val sync = ui.button("Read sources now", false) {}
@@ -706,7 +767,9 @@ class ComicsScreen(app: MainActivity) : PageScreen(app) {
                 .ifEmpty { c.optString("title") }
             val sub = listOf(c.optString("title").takeIf { it != name } ?: "", c.optString("publisher"), c.optString("release_date").ifEmpty { c.optString("cover_date") })
                 .filter { it.isNotEmpty() }.joinToString(" · ")
-            ui.row(name, sub, if (c.optBoolean("read") || c.optLong("reads") > 0) "✓ Read" else null, C.OK, ui.thumb(name, "comic"))
+            val comicId = c.optLong("id")
+            ui.row(name, sub, if (c.optBoolean("read") || c.optLong("reads") > 0) "✓ Read" else null, C.OK, ui.thumb(name, "comic"),
+                if (comicId > 0) ({ app.push(WebScreen(app, "/comics/$comicId")) }) else null)
         }), 10)
         val more = j.optBoolean("HasMore")
         if (offset > 0 || more) {
@@ -741,7 +804,7 @@ fun MainActivity.nativeFor(raw: String): Screen? {
         "/calendar" -> CalendarScreen(this)
         "/year" -> YearScreen(this)
         "/search" -> if (q("q").isNotBlank()) SearchResultsScreen(this, q("q")) else SearchScreen(this)
-        "/show" -> if (q("t").isNotBlank() && q("s").isEmpty()) ShowScreen(this, q("t")) else null
+        "/show" -> if (q("t").isNotBlank()) (q("s").toIntOrNull()?.takeIf { it >= 0 }?.let { SeasonScreen(this, q("t"), it) } ?: ShowScreen(this, q("t"))) else null
         "/streaming" -> StreamingScreen(this)
         "/library" -> if (u.query.isNullOrEmpty()) LibraryScreen(this) else null
         "/books" -> if (u.query.isNullOrEmpty()) ShelfScreen(this, false) else null

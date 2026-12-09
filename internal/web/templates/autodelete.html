@@ -53,7 +53,7 @@
   <p class="small" id="ready">These files have been watched by everyone they need to be and pass every other check. The wait is the only thing between them and deletion.</p>
   <table>
     <thead><tr><th><input type="checkbox" id="now-all" checked aria-label="Tick or untick every ready file" onchange="document.querySelectorAll('.ready-tick').forEach(b => b.checked = this.checked)"></th><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Deleted</th><th></th></tr></thead>
-    <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick ready-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}{{if .Path}}<div class="muted path">{{.Path}}</div>{{end}}</td><td class="small">{{.Instance}}</td><td class="small">{{if .Note}}<span class="ok">{{.Note}}</span>{{else}}{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
+    <tbody>{{range .Ready}}<tr><td><input type="checkbox" class="now-tick ready-tick" name="key" value="{{.Key}}" form="delete-now" checked aria-label="Delete {{.Title}} {{.Item}} now"></td><td><a class="title" href="{{kindurl .Kind .Title 0}}"><b>{{.Title}}</b></a>{{if .Tagged}} <span class="tag">tag</span>{{end}}</td><td class="mono small">{{.Item}}{{if .Path}}<div class="muted path">{{.Path}}</div>{{end}}</td><td class="small">{{.Instance}}</td><td class="small">{{if .Note}}<span class="ok">{{.Note}}</span>{{else}}{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td>
       <td class="small">{{if .Scheduled}}after {{ts .DueAt}}{{else if $.On}}at the next check, within 10 minutes{{else}}not while auto-delete is off (top of the page). Delete now works anyway{{end}}</td>
       <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="8" class="muted">Nothing is ready to delete.</td></tr>{{end}}</tbody>
   </table>
@@ -61,7 +61,7 @@
   <p class="small">Everyone has watched these, but their wait isn't over yet. They go on their own when it ends. To delete one early, tick it and press the button below, or press Delete now on its row.</p>
   <table>
     <thead><tr><th><input type="checkbox" id="wait-all" aria-label="Tick or untick every waiting file" onchange="document.querySelectorAll('.wait-tick').forEach(b => b.checked = this.checked)"></th><th>Title</th><th>File</th><th>From</th><th>Watched by</th><th>Last watched</th><th>Wait ends</th><th></th></tr></thead>
-    <tbody>{{range .Waiting}}<tr><td><input type="checkbox" class="now-tick wait-tick" name="key" value="{{.Key}}" form="delete-now" aria-label="Delete {{.Title}} {{.Item}} now"></td><td><b>{{.Title}}</b>{{if .Tagged}} <span class="tag">tag</span>{{end}} <span class="tag">{{if eq .Kind "series"}}episode{{else}}movie{{end}}</span></td><td class="mono small">{{.Item}}{{if .Path}}<div class="muted path">{{.Path}}</div>{{end}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td><td class="mono small">{{ts .DueAt}}</td>
+    <tbody>{{range .Waiting}}<tr><td><input type="checkbox" class="now-tick wait-tick" name="key" value="{{.Key}}" form="delete-now" aria-label="Delete {{.Title}} {{.Item}} now"></td><td><a class="title" href="{{kindurl .Kind .Title 0}}"><b>{{.Title}}</b></a>{{if .Tagged}} <span class="tag">tag</span>{{end}} <span class="tag">{{if eq .Kind "series"}}episode{{else}}movie{{end}}</span></td><td class="mono small">{{.Item}}{{if .Path}}<div class="muted path">{{.Path}}</div>{{end}}</td><td class="small">{{.Instance}}</td><td class="small">{{range $i, $u := .Users}}{{if $i}}, {{end}}{{person $u}}{{end}}</td><td class="mono small">{{ts .LastWatch}}</td><td class="mono small">{{ts .DueAt}}</td>
       <td class="row"><form method="post" action="/autodelete/now" onsubmit="return confirm('Permanently delete {{.Title}} {{.Item}} now, before its wait ends? This can\'t be undone.')"><input type="hidden" name="key" value="{{.Key}}"><button>Delete now</button></form><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="source" value="{{.Instance}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="item" value="{{.Item}}"><button class="ghost">Keep</button></form></td></tr>{{else}}<tr><td colspan="8" class="muted">Nothing is waiting. A file shows here once everyone has watched it and stays until its wait ends.</td></tr>{{end}}</tbody>
   </table>
   {{if or .Ready .Waiting}}
@@ -72,7 +72,7 @@
   {{end}}
   {{if .Skipped}}
   <h3>Held back by a check</h3>
-  <table>{{range .Skipped}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
+  <table>{{range .Skipped}}<tr><td><a class="title" href="{{if eq .Item .Title}}{{findurl "movie" .Title}}{{else}}{{showurl .Title -1}}{{end}}"><b>{{.Title}}</b></a> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
   {{end}}
   {{with .NoLibrary}}
   <details class="small">
@@ -82,7 +82,7 @@
   {{end}}
   {{if .Kept}}
   <h3>Kept</h3>
-  <table>{{range .Kept}}<tr><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Source}}</td>
+  <table>{{range .Kept}}<tr><td><a class="title" href="{{if eq .Item .Title}}{{findurl "movie" .Title}}{{else}}{{showurl .Title -1}}{{end}}"><b>{{.Title}}</b></a> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Source}}</td>
     <td><form method="post" action="/autodelete/keep"><input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="allow" value="1"><button class="ghost">Allow deleting again</button></form></td></tr>{{end}}</table>
   {{end}}
   {{end}}
@@ -203,7 +203,7 @@
 {{if .Log}}
 <section class="panel">
   <h2>Deletion history</h2>
-  <table>{{range .Log}}<tr><td class="mono small nowrap">{{ts .At}}</td><td><b>{{.Title}}</b> <span class="mono small">{{.Item}}</span></td><td>{{.Instance}}</td><td class="small">{{people .Users}}</td><td class="{{if eq .Status "deleted"}}ok{{else}}bad{{end}} small">{{.Status}}</td></tr>{{end}}</table>
+  <table>{{range .Log}}<tr><td class="mono small nowrap">{{ts .At}}</td><td><a class="title" href="{{if eq .Item .Title}}{{findurl "movie" .Title}}{{else}}{{showurl .Title -1}}{{end}}"><b>{{.Title}}</b></a> <span class="mono small">{{.Item}}</span></td><td>{{.Instance}}</td><td class="small">{{people .Users}}</td><td class="{{if eq .Status "deleted"}}ok{{else}}bad{{end}} small">{{.Status}}</td></tr>{{end}}</table>
 </section>
 {{end}}
 {{end}}

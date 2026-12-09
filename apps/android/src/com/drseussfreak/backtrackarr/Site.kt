@@ -358,7 +358,7 @@ class SetAsideScreen(app: MainActivity, private val user: String, private val do
         }
         val list = ui.list(emptyList())
         for (it in items) {
-            val r = ui.row(it.name, it.kind.replaceFirstChar { c -> c.uppercase() } + if (it.at.isNotEmpty()) " · ignored " + it.at else "", null)
+            val r = ui.row(it.name, it.kind.replaceFirstChar { c -> c.uppercase() } + if (it.at.isNotEmpty()) " · ignored " + it.at else "", null) { app.openFind(it.kind, it.name) }
             val restore = ui.button("Restore", false) {}
             restore.setOnClickListener { _ ->
                 app.press(restore, "/recs/unignore", listOf("user" to user, "kind" to it.kind, "norm" to it.norm), "Restored ${it.name}") {

@@ -160,7 +160,22 @@ final class API {
         do { return try decoder.decode(T.self, from: data) } catch { throw APIError.badReply }
     }
 
+    /// Where a site address leads after its redirects, as a path and query.
+    /// Used for /find, which sends a name on to the title's page.
+    func resolve(_ path: String, _ query: [(String, String?)] = []) async throws -> String {
+        guard let url = url(path, query) else { throw APIError.noServer }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (_, final) = try await sendFull(req, quietAuth: false)
+        guard let final, let c = URLComponents(url: final, resolvingAgainstBaseURL: false) else { throw APIError.badReply }
+        return c.path + (c.percentEncodedQuery.map { "?" + $0 } ?? "")
+    }
+
     private func send(_ request: URLRequest, quietAuth: Bool = false) async throws -> Data {
+        try await sendFull(request, quietAuth: quietAuth).0
+    }
+
+    private func sendFull(_ request: URLRequest, quietAuth: Bool = false) async throws -> (Data, URL?) {
         var req = request
         guard let url = req.url else { throw APIError.noServer }
         let store = WKWebsiteDataStore.default().httpCookieStore
@@ -186,7 +201,7 @@ final class API {
 
         switch http.statusCode {
         case 200..<300:
-            return data
+            return (data, http.url)
         case 401:
             if !quietAuth { AppState.shared.requireSignIn() }
             throw APIError.signIn

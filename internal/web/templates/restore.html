@@ -35,7 +35,7 @@
   </form>
   <table>
     <thead><tr><th>Item</th><th>Field</th><th>Now</th><th>Restored</th></tr></thead>
-    <tbody>{{range .Plan}}<tr><td><span class="tag">{{.Type}}</span>{{.Title}}</td><td>{{.Field}}</td><td class="muted">{{.From}}</td><td>{{.To}}</td></tr>{{end}}</tbody>
+    <tbody>{{range .Plan}}<tr><td><span class="tag">{{.Type}}</span><a class="title" href="{{kindurl .Type .Title 0}}">{{.Title}}</a></td><td>{{.Field}}</td><td class="muted">{{.From}}</td><td>{{.To}}</td></tr>{{end}}</tbody>
   </table>
   {{if gt .PlanCount 200}}<p class="muted small">Showing the first 200.</p>{{end}}
   {{else if not .PlanErr}}<p class="muted">Nothing to restore: every archived custom value is already on the current server{{if eq .From .Machine}} (this is the current server){{end}}.</p>{{end}}

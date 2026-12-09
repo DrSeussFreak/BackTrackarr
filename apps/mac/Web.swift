@@ -82,6 +82,14 @@ final class Web: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate,
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if action.shouldPerformDownload && sameServer(url) { decisionHandler(.download); return }
         if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true, sameServer(url),
+           !AppState.shared.needsSignIn, url.path == "/find",
+           let c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            // A title linked by name: open its native page.
+            AppState.shared.openSite(c.path + (c.percentEncodedQuery.map { "?" + $0 } ?? ""))
+            decisionHandler(.cancel)
+            return
+        }
+        if action.navigationType == .linkActivated, action.targetFrame?.isMainFrame == true, sameServer(url),
            !AppState.shared.needsSignIn, let route = nativeRoute(url) {
             AppState.shared.open(route)
             decisionHandler(.cancel)
