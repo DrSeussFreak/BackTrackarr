@@ -132,7 +132,7 @@ func (e *Engine) SyncRatings(ctx context.Context, report func(string)) (string, 
 						continue
 					}
 					res.Checked++
-					rating := min(it.UserRating, 10)
+					rating := min(float64(it.UserRating), 10)
 					if m.ID != 0 && e.st.Rating(ctx, m.ID, u.Name) == rating {
 						continue
 					}

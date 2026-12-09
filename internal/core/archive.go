@@ -268,7 +268,7 @@ func toArchived(machine string, sec plex.Section, it *plex.LibItem, raw json.Raw
 		ServerID: machine, RatingKey: it.RatingKey, SectionID: secID, SectionTitle: secTitle, Type: it.Type,
 		GUID: it.GUID, Title: it.Title, TitleSort: it.TitleSort, OriginalTitle: it.OriginalTitle, Edition: it.EditionTitle,
 		Year: it.Year, ParentKey: it.ParentRatingKey, ParentTitle: it.ParentTitle, GrandparentKey: it.GrandparentRatingKey,
-		GrandparentTitle: it.GrandparentTitle, Index: it.Index, ParentIndex: it.ParentIndex, UserRating: it.UserRating,
+		GrandparentTitle: it.GrandparentTitle, Index: it.Index, ParentIndex: it.ParentIndex, UserRating: float64(it.UserRating),
 		Labels: it.Labels(), Collections: it.Collections(), Locked: it.Locked(), File: it.File(),
 		AddedAt: it.AddedAt, UpdatedAt: it.UpdatedAt, Sig: it.Sig(), Data: plex.StableJSON(raw),
 	}

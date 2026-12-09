@@ -64,7 +64,7 @@ type Metadata struct {
 	Year                 int            `json:"year"`
 	Duration             int64          `json:"duration"`
 	ViewOffset           int64          `json:"viewOffset"`
-	UserRating           float64        `json:"userRating"`
+	UserRating           Num            `json:"userRating"`
 	ViewedAt             int64          `json:"viewedAt"`
 	AccountID            json.Number    `json:"accountID"`
 	SessionKey           string         `json:"sessionKey"`

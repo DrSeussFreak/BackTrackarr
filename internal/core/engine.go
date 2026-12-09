@@ -177,7 +177,7 @@ func (e *Engine) HandlePlexWebhook(ctx context.Context, raw []byte) error {
 	if act == model.ActRate {
 		ev.Rating = p.Rating
 		if ev.Rating == 0 {
-			ev.Rating = p.Metadata.UserRating
+			ev.Rating = float64(p.Metadata.UserRating)
 		}
 	}
 	return e.Ingest(ctx, ev, true)

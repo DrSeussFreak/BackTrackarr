@@ -150,7 +150,7 @@ func (e *Engine) importPlexRatings(ctx context.Context, report func(string)) (st
 							finished = true // sorted highest first, so the rest are unrated
 							break
 						}
-						r := plexRating{user: u.Name, rating: min(it.UserRating, 10), at: it.LastRatedAt}
+						r := plexRating{user: u.Name, rating: min(float64(it.UserRating), 10), at: it.LastRatedAt}
 						switch it.Type {
 						case "movie", "episode", "track":
 							md := it.Metadata()

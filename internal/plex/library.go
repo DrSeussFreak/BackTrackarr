@@ -243,7 +243,7 @@ type LibItem struct {
 	GrandparentTitle     string      `json:"grandparentTitle"`
 	Index                int         `json:"index"`
 	ParentIndex          int         `json:"parentIndex"`
-	UserRating           float64     `json:"userRating"`
+	UserRating           Num         `json:"userRating"`
 	ViewCount            int         `json:"viewCount"`
 	ViewOffset           int64       `json:"viewOffset"`
 	LastViewedAt         int64       `json:"lastViewedAt"`
