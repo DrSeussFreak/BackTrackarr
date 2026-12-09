@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,5 +105,16 @@ func TestRecsAPIActions(t *testing.T) {
 	// The website still goes back to its page.
 	if w := c.form("/watchlist/add", url.Values{"kind": {"show"}, "title": {"Red Dwarf"}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("website add: %d", w.Code)
+	}
+}
+
+// Any of the website's buttons answers an app that asks for JSON.
+func TestWebsiteButtonsAnswerJSON(t *testing.T) {
+	h, _ := newTestServer(t, "")
+	c := newClient(t, h, "10.0.4.10")
+	w := c.do("POST", "/watchlist/add", strings.NewReader(url.Values{"kind": {"movie"}, "title": {"Heat"}, "year": {"1995"}}.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"message":"Added Heat to your watchlist."`) {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }

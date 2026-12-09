@@ -33,7 +33,9 @@ func (s *Server) routesExtra(admin *http.ServeMux) {
 }
 
 func (s *Server) flash(w http.ResponseWriter, r *http.Request, to, msg string) {
-	if strings.HasPrefix(r.URL.Path, "/api/") { // the apps: the message, no page to go back to
+	// The apps: the message, with no page to go back to. They ask for JSON on
+	// any of the website's buttons, or use the same route under /api.
+	if strings.HasPrefix(r.URL.Path, "/api/") || wantsJSON(r) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, M{"ok": true, "message": msg})
 		return
