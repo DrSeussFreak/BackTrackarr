@@ -93,6 +93,11 @@ func (e *Engine) SetAutoDeleteOptions(ctx context.Context, o DeleteOptions) erro
 	return e.st.SetKV(ctx, deleteOptionsKey, string(b))
 }
 
+// previewAtOnce is how many titles the preview checks at the same time.
+// Each check talks to Sonarr or Radarr and Plex; a few at once keeps those
+// servers and the database connections comfortable.
+const previewAtOnce = 4
+
 // DeleteSkip is a file that met its rule here but won't be deleted, and why.
 type DeleteSkip struct {
 	Title, Item, Why string
@@ -286,39 +291,51 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		}
 		rules = append(rules, tagged...)
 	}
-	var out, waitingNow []DeleteCandidate
-	for _, r := range rules {
+	// Each title asks Sonarr or Radarr and Plex about its files, which is
+	// most of the time this takes, so a few titles are checked at once. The
+	// answers are put together in the rules' order, so the page reads the
+	// same every time.
+	type ruleResult struct {
+		ready, waiting []DeleteCandidate
+		skipped        []DeleteSkip
+		noLibrary      string
+		problem        string
+		err            error
+	}
+	check := func(r store.DeleteRule) (res ruleResult) {
 		// A title with a rule that the scope rules out is listed with the
 		// reason, so it doesn't look like auto-delete forgot it.
 		if !scopeAllows(scope.ServerMode, scope.Servers, []string{r.Instance}) {
-			prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", r.Instance + " isn't in the servers auto-delete covers (Master switch and scope, at the top)"})
-			continue
+			res.skipped = []DeleteSkip{{r.Title, "", r.Instance + " isn't in the servers auto-delete covers (Master switch and scope, at the top)"}}
+			return
 		}
 		if scope.LibraryMode == "include" || scope.LibraryMode == "exclude" {
 			libs, err := e.st.TitleLibraries(ctx, r)
 			if err != nil {
-				return nil, err
+				res.err = err
+				return
 			}
 			if !scopeAllows(scope.LibraryMode, scope.Libraries, libs) {
 				if len(libs) == 0 {
-					prev.NoLibrary = append(prev.NoLibrary, r.Title)
-					continue
+					res.noLibrary = r.Title
+					return
 				}
-				prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", "Its Plex library (" + strings.Join(libs, ", ") +
-					") isn't in the libraries auto-delete covers (Master switch and scope, at the top)"})
-				continue
+				res.skipped = []DeleteSkip{{r.Title, "", "Its Plex library (" + strings.Join(libs, ", ") +
+					") isn't in the libraries auto-delete covers (Master switch and scope, at the top)"}}
+				return
 			}
 		}
 		a, err := e.arr(r.Instance)
 		if err != nil {
-			prev.Problems = append(prev.Problems, r.Title+": "+r.Instance+" is no longer configured")
-			continue
+			res.problem = r.Title + ": " + r.Instance + " is no longer configured"
+			return
 		}
 		if busy, err := e.st.BeingWatched(ctx, r); err != nil {
-			return nil, err
+			res.err = err
+			return
 		} else if busy {
-			prev.Skipped = append(prev.Skipped, DeleteSkip{r.Title, "", "Someone is playing it right now, so it waits until they stop"})
-			continue
+			res.skipped = []DeleteSkip{{r.Title, "", "Someone is playing it right now, so it waits until they stop"}}
+			return
 		}
 		// Everything watched is gathered, then split by the title's wait, so
 		// the page can also show what is still waiting and let it go early.
@@ -331,8 +348,8 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			found, err = e.movieCandidates(ctx, a, r, now.Unix())
 		}
 		if err != nil {
-			prev.Problems = append(prev.Problems, r.Title+": couldn't read it from "+r.Instance)
-			continue
+			res.problem = r.Title + ": couldn't read it from " + r.Instance
+			return
 		}
 		for i := range found {
 			found[i].Tagged = r.Tagged
@@ -342,12 +359,41 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		for _, c := range ok {
 			if c.LastWatch > cutoff {
 				c.DueAt = c.LastWatch + int64(r.GraceHours)*3600
-				waitingNow = append(waitingNow, c)
+				res.waiting = append(res.waiting, c)
 				continue
 			}
-			out = append(out, c)
+			res.ready = append(res.ready, c)
 		}
-		prev.Skipped = append(prev.Skipped, skipped...)
+		res.skipped = skipped
+		return
+	}
+	results := make([]ruleResult, len(rules))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, previewAtOnce)
+	for i, r := range rules {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int, r store.DeleteRule) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			results[i] = check(r)
+		}(i, r)
+	}
+	wg.Wait()
+	var out, waitingNow []DeleteCandidate
+	for _, res := range results {
+		if res.err != nil {
+			return nil, res.err
+		}
+		out = append(out, res.ready...)
+		waitingNow = append(waitingNow, res.waiting...)
+		prev.Skipped = append(prev.Skipped, res.skipped...)
+		if res.noLibrary != "" {
+			prev.NoLibrary = append(prev.NoLibrary, res.noLibrary)
+		}
+		if res.problem != "" {
+			prev.Problems = append(prev.Problems, res.problem)
+		}
 	}
 	dvr, skipped, problems := e.dvrCandidates(ctx)
 	out = append(out, dvr...)

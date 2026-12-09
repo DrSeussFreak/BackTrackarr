@@ -307,19 +307,22 @@ func (s *Server) plexWebhook(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	user := r.URL.Query().Get("user")
+	tm := newSteps()
 	stats, updating := s.st.StatsNow(r.Context(), user)
+	tm.mark("stats")
 	recent, err := s.st.History(r.Context(), store.HistoryQuery{User: user, Limit: 15})
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	tm.mark("recent")
 	users, _ := s.eng.VisibleUsers(r.Context())
+	tm.mark("users")
 	// What to watch next is one person's: with "All users" it is the main person's.
 	nextFor := user
 	if nextFor == "" {
 		nextFor = s.defaultUser(users)
 	}
-	tm := newSteps()
 	next, err := s.eng.UpNext(r.Context(), nextFor)
 	if err != nil {
 		s.log.Warn("continue watching", "err", err)
