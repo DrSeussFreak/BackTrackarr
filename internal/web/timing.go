@@ -74,6 +74,9 @@ func (s *Server) Warm(ctx context.Context) {
 			_, _ = s.st.ShelfStats(ctx, kind)
 		}
 	}
+	if ctx.Err() == nil {
+		_ = s.eng.DVRShows(ctx) // Auto-delete's recorded-shows list
+	}
 	s.log.Info("slow answers ready", "took", time.Since(start).Round(time.Millisecond).String())
 
 	start = time.Now()

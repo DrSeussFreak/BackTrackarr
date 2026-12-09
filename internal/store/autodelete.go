@@ -724,13 +724,54 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 // key, name and library only. It never opens a show's stored Plex record,
 // which PlexShowsIn does for every show.
 func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]PlexEntry, error) {
+	return s.plexShowNames(ctx, libraries, false)
+}
+
+// PlexShowNamesForPage is PlexShowNamesIn for showing on a page: once the list
+// has been worked out, the page never waits for it again. Deleting uses
+// PlexShowNamesIn, which is never stale.
+func (s *Store) PlexShowNamesForPage(ctx context.Context, libraries []string) ([]PlexEntry, error) {
+	return s.plexShowNames(ctx, libraries, true)
+}
+
+func (s *Store) plexShowNames(ctx context.Context, libraries []string, page bool) ([]PlexEntry, error) {
 	key := strings.Join(libraries, "\x00")
 	showNamesCache.mu.Lock()
-	if c, ok := showNamesCache.m[key]; ok && showNamesCache.of == s && time.Since(c.at) < 5*time.Minute {
+	if c, ok := showNamesCache.m[key]; ok && showNamesCache.of == s {
+		// Working the list out takes seconds on a large library. A remembered
+		// list that has gone stale is still shown, and a fresh one is worked
+		// out behind it for the next visit.
+		if !c.stale && time.Since(c.at) < 5*time.Minute {
+			showNamesCache.mu.Unlock()
+			return c.shows, nil
+		}
+		if !page {
+			showNamesCache.mu.Unlock()
+			return s.plexShowNamesNow(ctx, key, libraries)
+		}
+		if !showNamesCache.busy[key] {
+			if showNamesCache.busy == nil {
+				showNamesCache.busy = map[string]bool{}
+			}
+			showNamesCache.busy[key] = true
+			go func() {
+				bg, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+				defer done()
+				_, _ = s.plexShowNamesNow(bg, key, libraries)
+				showNamesCache.mu.Lock()
+				delete(showNamesCache.busy, key)
+				showNamesCache.mu.Unlock()
+			}()
+		}
 		showNamesCache.mu.Unlock()
 		return c.shows, nil
 	}
 	showNamesCache.mu.Unlock()
+	return s.plexShowNamesNow(ctx, key, libraries)
+}
+
+// plexShowNamesNow works the DVR shows list out and remembers it.
+func (s *Store) plexShowNamesNow(ctx context.Context, key string, libraries []string) ([]PlexEntry, error) {
 	libs, _, err := s.plexLibraries(ctx)
 	if err != nil {
 		return nil, err
@@ -801,20 +842,25 @@ func (s *Store) PlexShowNamesIn(ctx context.Context, libraries []string) ([]Plex
 // changes.
 func ForgetPlexShows() {
 	showNamesCache.mu.Lock()
-	showNamesCache.m = nil
+	for k, c := range showNamesCache.m { // still shown until a fresh list is ready
+		c.stale = true
+		showNamesCache.m[k] = c
+	}
 	showNamesCache.mu.Unlock()
 }
 
 // showNamesCache keeps the DVR shows list for a few minutes: every Auto-delete
 // page load asks, and recordings change far less often than that.
 var showNamesCache struct {
-	mu sync.Mutex
-	of *Store
-	m  map[string]cachedShowNames
+	mu   sync.Mutex
+	of   *Store
+	m    map[string]cachedShowNames
+	busy map[string]bool // lists being worked out in the background
 }
 
 type cachedShowNames struct {
 	at    time.Time
+	stale bool // the Plex archive has run since
 	shows []PlexEntry
 }
 
