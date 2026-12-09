@@ -7,10 +7,12 @@ import WebKit
 /// downloads, file pickers, page dialogs, off-site links in the browser,
 /// and an error screen when the server can't be reached.
 @MainActor
-final class Web: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Web: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     static let shared = Web()
 
     let webView: WKWebView
+    /// A page is loading: the toolbar shows a spinner.
+    @Published var loading = false
     weak var window: NSWindow?
     private var destinations: [ObjectIdentifier: URL] = [:]
     private var showingError = false
@@ -20,12 +22,17 @@ final class Web: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegat
         config.websiteDataStore = .default()
         if #available(macOS 12.3, *) { config.preferences.isElementFullscreenEnabled = true }
         config.applicationNameForUserAgent = "BackTrackarrApp/2.0 Safari/605.1.15"
+        // The app's own top bar has the tabs, search and Admin menu, so the
+        // site's header would only repeat them. The sign-in page keeps it.
+        let css = "header.top{display:none!important}"
+        let js = "if(!location.pathname.startsWith('/login')&&!location.pathname.startsWith('/mfa')){var s=document.createElement('style');s.textContent='\(css)';document.documentElement.appendChild(s);}"
+        config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
-        webView.underPageBackgroundColor = NSColor(calibratedRed: 0.08, green: 0.08, blue: 0.075, alpha: 1)
+        webView.underPageBackgroundColor = Theme.nsBackground
     }
 
     func load(_ path: String) {
@@ -100,11 +107,16 @@ final class Web: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegat
         decisionHandler(disposition.hasPrefix("attachment") || !response.canShowMIMEType ? .download : .allow)
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loading = false
         // Signed in: the login page has moved on to a page of the site.
         let state = AppState.shared
         if state.needsSignIn, let url = webView.url, sameServer(url), !url.path.hasPrefix("/login") {
             state.signedIn()
+        } else if let url = webView.url, sameServer(url) {
+            state.webMoved(to: url.path)
         }
     }
 
@@ -115,6 +127,7 @@ final class Web: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegat
     func webView(_ webView: WKWebView, didFail nav: WKNavigation!, withError error: Error) { handle(error) }
 
     private func handle(_ error: Error) {
+        loading = false
         let e = error as NSError
         // Cancelled loads and pages turned into downloads are not failures.
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }

@@ -175,12 +175,28 @@ struct Rec: Decodable, Hashable, Identifiable {
     let imdbRating: Double?
     let rt: String?
     let provider: String?
+    let imdb: String?
+    let tmdb: Int?
+    let tvdb: Int?
+    /// The Radarr or Sonarr it was added to, if it was.
+    let addedTo: String?
+    let onWatchlist: Bool?
 }
 
 struct RecList: Decodable {
     let user: String?
     let items: [Rec]?
+    /// Radarr and Sonarr instances a card can add to, the default first.
+    let addTo: RecAddTo?
+    /// Whether Seerr is set up, so cards can offer Request.
+    let seerr: Bool?
 }
+
+struct RecAddTo: Decodable {
+    let movie: [String]?
+    let show: [String]?
+}
+
 
 struct CastMember: Decodable, Hashable {
     let name: String
@@ -273,6 +289,15 @@ struct ShowDetail: Decodable {
     let total: Int?
     let plays: Int?
     let last: Int?
+    /// Whether `user` dropped the show. Nil from servers older than Drop show.
+    let dropped: Bool?
+}
+
+/// POST /api/show/drop's answer.
+struct DropReply: Decodable {
+    let ok: Bool?
+    let dropped: Bool
+    let message: String?
 }
 
 /// What Mark as watched would do. Go's field names, no JSON tags.
@@ -310,4 +335,22 @@ struct OKReply: Decodable {
 
 struct ErrorReply: Decodable {
     let error: String
+}
+
+/// What Mark as unwatched would remove (/api/unmark/plan).
+struct UnmarkPlan: Decodable {
+    let title: String?
+    let user: String?
+    let plays: Int?
+    let items: Int?
+    let first: String?
+    let last: String?
+}
+
+/// The answer to rating a title (POST /title/{id}/rate, asking for JSON).
+struct RateReply: Decodable {
+    let ok: Bool?
+    let rating: Double?
+    let sentTo: [String]?
+    let message: String?
 }

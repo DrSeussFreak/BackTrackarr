@@ -14,13 +14,11 @@ struct NowPlayingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageTitle(title: "Now Playing", subtitle: "Updates by itself every 10 seconds") {
+                PageTitle(title: "Now playing", subtitle: "Updates by itself every 10 seconds") {
                     Button { tick += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                         .buttonStyle(GhostButtonStyle())
                 }
-                if let flash {
-                    Text(flash).font(.system(size: 13)).foregroundColor(Theme.ok)
-                }
+                if let flash { FlashLine(text: flash) }
                 if let rows {
                     if rows.isEmpty {
                         Card { EmptyNote(icon: "pause.circle", text: "Nobody is watching anything right now.") }
@@ -35,7 +33,8 @@ struct NowPlayingView: View {
                 }
             }
             .padding(24)
-            .frame(maxWidth: 1000, alignment: .leading)
+            .frame(maxWidth: 1100, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .task(id: "\(state.loadKey)|\(tick)") { await load() }
         .onReceive(timer) { _ in Task { await load() } }
@@ -71,16 +70,30 @@ private struct NowPlayingCard: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon).font(.system(size: 22)).foregroundColor(Theme.accent).frame(width: 28)
                 VStack(alignment: .leading, spacing: 4) {
-                    Button {
-                        if row.media.hasTitlePage, let id = row.media.id { state.open(.title(id)) }
-                    } label: {
-                        Text(row.media.headline).font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.leading)
+                    if row.media.isEpisode, let show = row.media.showTitle, !show.isEmpty {
+                        // Show → show page, S01E02 → season, episode name → episode.
+                        ShowLinks(show: show, font: .system(size: 15, weight: .semibold), showColor: Theme.ink)
+                        HStack(spacing: 0) {
+                            ShowLinks(show: show, season: row.media.season ?? 0, code: row.media.episodeCode, includeShow: false)
+                            Text(" · ").font(.system(size: 12)).foregroundColor(Theme.muted)
+                            Button {
+                                if row.media.hasTitlePage, let id = row.media.id { state.open(.title(id)) }
+                            } label: { Text(row.media.title).font(.system(size: 12)).lineLimit(1) }
+                            .buttonStyle(TextLinkButtonStyle(color: Theme.muted))
+                            .disabled(!row.media.hasTitlePage)
+                        }
+                    } else {
+                        Button {
+                            if row.media.hasTitlePage, let id = row.media.id { state.open(.title(id)) }
+                        } label: {
+                            Text(row.media.headline).font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.leading)
+                        }
+                        .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
+                        .disabled(!row.media.hasTitlePage)
+                        Text(row.media.subline).font(.system(size: 12)).foregroundColor(Theme.muted)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!row.media.hasTitlePage)
-                    Text(row.media.subline).font(.system(size: 12)).foregroundColor(Theme.muted)
                     HStack(spacing: 8) {
-                        Label(row.user, systemImage: "person").font(.system(size: 12))
+                        Text(state.displayName(row.user)).font(.system(size: 12)).foregroundColor(Theme.accent)
                         if let player = row.player, !player.isEmpty {
                             Label(player, systemImage: "display").font(.system(size: 12)).foregroundColor(Theme.muted)
                         }
@@ -153,7 +166,6 @@ private struct EndSessionSheet: View {
         .padding(22)
         .frame(width: 420)
         .background(Theme.bg)
-        .preferredColorScheme(.dark)
     }
 
     private func end() async {

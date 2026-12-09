@@ -7,6 +7,11 @@ enum APIError: LocalizedError {
     case server(String)
     case network(String)
     case badReply
+    /// The server has no such route: it's older than this app.
+    case unsupported
+    /// The page has no app view on this server (HTML or 406): show the web page.
+    case webOnly
+    case notAcceptable
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +20,8 @@ enum APIError: LocalizedError {
         case .server(let m): return m
         case .network(let m): return "Can't reach your BackTrackarr server. " + m
         case .badReply: return "Your server sent something this app doesn't understand. It may need updating."
+        case .unsupported: return "Your server doesn't know this yet. It may need updating."
+        case .webOnly, .notAcceptable: return "This page opens as a web page."
         }
     }
 }
@@ -44,6 +51,39 @@ final class API {
         d.keyDecodingStrategy = .convertFromSnakeCase
         return d
     }()
+
+    /// Page data uses Go's field names (ListID, NextURL) and, inside, some
+    /// snake_case JSON tags: both become Swift names (listID, nextURL, addedTo).
+    static let pageDecoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .custom { path in
+            let raw = path.last!.stringValue
+            return PageKey(stringValue: pageKeyName(raw))!
+        }
+        return d
+    }()
+
+    nonisolated static func pageKeyName(_ raw: String) -> String {
+        if raw.contains("_") {
+            let parts = raw.split(separator: "_", omittingEmptySubsequences: true)
+            guard let first = parts.first else { return raw }
+            return ([first.lowercased()] + parts.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }).joined()
+        }
+        let chars = Array(raw)
+        var n = 0
+        while n < chars.count, chars[n].isUppercase { n += 1 }
+        if n == 0 { return raw }
+        // "ListID" → listID, "IQ" → iq, "NextURL" → nextURL, "TMDBRating" → tmdbRating
+        let cut = (n == chars.count || n == 1) ? n : n - 1
+        return String(chars[..<cut]).lowercased() + String(chars[cut...])
+    }
+
+    struct PageKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
 
     var base: URL? {
         let s = AppState.shared.server
@@ -84,6 +124,21 @@ final class API {
         return try decode(await send(req))
     }
 
+    /// A website page as JSON (the page's own data). Throws .webOnly when
+    /// the server answers with the HTML page (an older server) or 406.
+    func page<T: Decodable>(_ path: String, _ query: [(String, String?)] = []) async throws -> T {
+        guard let url = url(path, query) else { throw APIError.noServer }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        let data: Data
+        do { data = try await send(req) } catch APIError.notAcceptable { throw APIError.webOnly }
+        guard data.first(where: { !($0 == 32 || $0 == 10 || $0 == 13 || $0 == 9) }) == UInt8(ascii: "{") else { throw APIError.webOnly }
+        do { return try Self.pageDecoder.decode(T.self, from: data) } catch {
+            if ProcessInfo.processInfo.environment["BT_DEBUG"] != nil { NSLog("page decode %@ %@", path, String(describing: error)) }
+            throw APIError.badReply
+        }
+    }
+
     func post<T: Decodable>(_ path: String, form: [(String, String)]) async throws -> T {
         guard let url = url(path) else { throw APIError.noServer }
         var req = URLRequest(url: url)
@@ -116,6 +171,8 @@ final class API {
         do {
             (data, response) = try await session.data(for: req)
         } catch {
+            // A page that moved on cancels its request: that's not a failure.
+            if (error as? URLError)?.code == .cancelled || Task.isCancelled { throw CancellationError() }
             throw APIError.network((error as NSError).localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.badReply }
@@ -133,10 +190,14 @@ final class API {
         case 401:
             if !quietAuth { AppState.shared.requireSignIn() }
             throw APIError.signIn
+        case 406:
+            throw APIError.notAcceptable
         case 502...504:
             throw APIError.server("Your BackTrackarr server is restarting or offline. Try again in a moment.")
-        case 404 where (try? decoder.decode(ErrorReply.self, from: data)) == nil:
-            throw APIError.server("Your server doesn't know this yet. It may need updating.")
+        case 404 where (try? decoder.decode(ErrorReply.self, from: data)) == nil,
+             405 where (try? decoder.decode(ErrorReply.self, from: data)) == nil:
+            // An older server: no such route (Go answers 405 when only a GET route matches the path).
+            throw APIError.unsupported
         default:
             if let e = try? decoder.decode(ErrorReply.self, from: data) { throw APIError.server(e.error) }
             let text = String(decoding: data.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)

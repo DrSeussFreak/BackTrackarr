@@ -6,26 +6,71 @@ struct DashboardView: View {
     private struct Data {
         let stats: Stats
         let upNext: UpNext
+        let playing: [NowPlayingRow]
+        let recent: [PlayRow]
     }
 
     var body: some View {
         Loaded(key: "dash|" + state.loadKey) { () -> Data in
-            async let stats: Stats = API.shared.get("/api/stats", [("user", state.userParam(everyone: nil))])
-            async let next: UpNext = API.shared.get("/api/upnext", [("user", state.userParam(everyone: nil))])
-            return try await Data(stats: stats, upNext: next)
+            let user = state.userParam(everyone: nil)
+            async let stats: Stats = API.shared.get("/api/stats", [("user", user)])
+            async let next: UpNext = API.shared.get("/api/upnext", [("user", user)])
+            // These two are extras: the page still shows without them.
+            async let playing: NowPlayingList? = try? API.shared.get("/api/now-playing")
+            async let recent: HistoryPage? = try? API.shared.get("/api/history", [("user", user), ("limit", "8")])
+            return try await Data(stats: stats, upNext: next, playing: (await playing)?.items ?? [], recent: (await recent)?.items ?? [])
         } content: { data, reload in
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    PageTitle(title: "Dashboard", subtitle: "What \(state.viewerLabel == "Everyone" ? "everyone has" : state.viewerLabel + " has") watched") {
+                VStack(alignment: .leading, spacing: 20) {
+                    PageTitle(title: "Home", subtitle: state.viewerLabel == "Everyone" ? "Everyone's watching" : state.viewerLabel + "'s watching") {
                         Button { reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                             .buttonStyle(GhostButtonStyle())
                     }
-                    StatTiles(stats: data.stats)
+                    if !data.playing.isEmpty { NowPlayingPanel(rows: data.playing) }
                     ContinueWatching(next: data.upNext)
+                    StatTiles(stats: data.stats)
+                    ComingSoonPanel(next: data.upNext)
                     TopLists(stats: data.stats)
+                    if !data.recent.isEmpty { RecentPanel(rows: data.recent) }
+                    SequelsPanel(next: data.upNext)
                 }
                 .padding(24)
-                .frame(maxWidth: 1100, alignment: .leading)
+                .frame(maxWidth: 1200, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+/// What's playing now, in short. The full page has the controls.
+private struct NowPlayingPanel: View {
+    @ObservedObject var state = AppState.shared
+    let rows: [NowPlayingRow]
+    var body: some View {
+        Card {
+            SectionTitle(text: "Now playing", more: "Open", action: { state.select(.nowPlaying) })
+            ForEach(rows.prefix(4)) { row in
+                    HStack(spacing: 10) {
+                        Image(systemName: row.state == "pause" ? "pause.circle.fill" : "play.circle.fill")
+                            .foregroundColor(Theme.accent).font(.system(size: 18))
+                        VStack(alignment: .leading, spacing: 1) {
+                            if row.media.isEpisode, let show = row.media.showTitle, !show.isEmpty {
+                                ShowLinks(show: show, font: .system(size: 14, weight: .semibold), showColor: Theme.ink)
+                                ShowLinks(show: show, season: row.media.season ?? 0, code: row.media.episodeCode,
+                                          rest: " · " + row.media.title + " · " + state.displayName(row.user), includeShow: false)
+                            } else {
+                                Text(row.media.headline).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                Text(row.media.subline + " · " + state.displayName(row.user)).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                        Bar(value: (row.progress ?? 0) / 100).frame(width: 140)
+                        Text("\(Int((row.progress ?? 0).rounded()))%").font(.system(size: 12, design: .monospaced)).foregroundColor(Theme.muted)
+                    }
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+                    .rowClick(enabled: row.media.hasTitlePage) {
+                        if let id = row.media.id { state.open(.title(id)) }
+                    }
             }
         }
     }
@@ -35,24 +80,66 @@ private struct StatTiles: View {
     let stats: Stats
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            tile("Plays", Fmt.count(stats.plays), "play.fill")
-            tile("Movies", Fmt.count(stats.movies), "film")
-            tile("Episodes", Fmt.count(stats.episodes), "tv")
-            tile("Shows", Fmt.count(stats.shows), "rectangle.stack")
-            tile("Time watched", Fmt.hours(stats.seconds), "clock")
-            tile("This year", Fmt.count(stats.thisYear), "calendar")
+            tile("Plays", Fmt.count(stats.plays))
+            tile("Movies", Fmt.count(stats.movies))
+            tile("Episodes", Fmt.count(stats.episodes))
+            tile("Shows", Fmt.count(stats.shows))
+            tile("Time watched", Fmt.hours(stats.seconds))
+            tile("This year", Fmt.count(stats.thisYear))
         }
     }
 
-    private func tile(_ label: String, _ value: String, _ icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(label, systemImage: icon).font(.system(size: 12)).foregroundColor(Theme.muted)
-            Text(value).font(.system(size: 24, weight: .bold)).foregroundColor(Theme.ink)
+    // .card .k and .card .v on the site.
+    private func tile(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.system(size: 13)).foregroundColor(Theme.muted)
+            Text(value).font(.system(size: 24, weight: .semibold).monospacedDigit()).foregroundColor(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
         }
-        .padding(14)
+        .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.panel))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.panel).cardShadow())
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
+    }
+}
+
+/// The last few plays, like Recently watched on the site.
+private struct RecentPanel: View {
+    @ObservedObject var state = AppState.shared
+    let rows: [PlayRow]
+    var body: some View {
+        Card {
+            SectionTitle(text: "Recently watched", more: "All history", action: { state.select(.history) })
+            VStack(spacing: 0) {
+                ForEach(rows) { row in
+                    PlayLine(row: row, showPerson: state.viewer == .everyone, showDay: true)
+                        .rowClick(enabled: row.media.hasTitlePage) {
+                            if let id = row.media.id { state.open(.title(id)) }
+                        }
+                }
+            }
+        }
+    }
+}
+
+/// A show's poster, found from its page on the server, and kept.
+@MainActor
+final class ShowPosters {
+    static let shared = ShowPosters()
+    private var known: [String: String] = [:]
+    private var running: [String: Task<String?, Never>] = [:]
+
+    func poster(_ show: String) async -> String? {
+        if let p = known[show] { return p.isEmpty ? nil : p }
+        let task = running[show] ?? Task {
+            let d: ShowDetail? = try? await API.shared.get("/api/show", [("t", show)])
+            return d?.info?.poster
+        }
+        running[show] = task
+        let p = await task.value
+        running[show] = nil
+        known[show] = p ?? ""
+        return p
     }
 }
 
@@ -61,47 +148,93 @@ struct ContinueWatching: View {
     let next: UpNext
 
     var body: some View {
-        let episodes = next.episodes ?? [], movies = next.movies ?? [], soon = next.comingSoon ?? []
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Continue watching",
-                         note: next.user.map { "for " + state.displayName($0) } ?? "")
-            if episodes.isEmpty && movies.isEmpty && soon.isEmpty {
-                Card { EmptyNote(icon: "checkmark.circle", text: "You're caught up, and nothing is due soon.") }
-            }
-            if !episodes.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12) {
-                    ForEach(episodes, id: \.self) { e in
-                        Button { state.open(.season(e.show, e.season)) } label: { NextEpisodeCard(e: e) }
-                            .buttonStyle(RowButtonStyle())
-                            .help("Open \(e.show), \(Fmt.seasonName(e.season))")
-                    }
-                }
-            }
-            if !movies.isEmpty {
-                Card {
-                    Text("Sequels and prequels").font(.system(size: 14, weight: .semibold))
-                    ForEach(movies, id: \.self) { m in
-                        Button { state.open(.history(m.after ?? m.series ?? m.title)) } label: {
-                            HStack {
-                                Image(systemName: "film").foregroundColor(Theme.movie)
-                                Text(m.title + (m.year.map { " (\($0))" } ?? "")).font(.system(size: 13, weight: .medium))
-                                if let kind = m.kind { Tag(text: kind, color: Theme.movie) }
-                                Spacer()
-                                if let after = m.after { Text("after " + after).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1) }
-                            }
-                            .padding(.vertical, 4).padding(.horizontal, 4)
+        let episodes = next.episodes ?? []
+        Card {
+            SectionTitle(text: "Continue watching", note: next.user.map { "for " + state.displayName($0) } ?? "")
+            if episodes.isEmpty {
+                EmptyNote(icon: "checkmark.circle", text: "You're caught up. New episodes of shows you watch appear here.")
+            } else {
+                ScrollView(.horizontal, showsIndicators: true) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(episodes, id: \.self) { e in
+                            NextEpisodeCard(e: e)
+                                .contextMenu {
+                                    Button("Open \(e.show)") { state.open(.show(e.show)) }
+                                    // No JSON route for dropping yet: the site's show page
+                                    // has the Drop button and its confirmation.
+                                    Button("Drop \(e.show)…") {
+                                        var q = [("t", e.show)]
+                                        if let u = next.user, !u.isEmpty { q.append(("user", u)) }
+                                        state.open(.web("/show?" + API.formEncode(q)))
+                                    }
+                                }
                         }
-                        .buttonStyle(RowButtonStyle())
-                        .help("Show plays from this series in History")
                     }
+                    .padding(.vertical, 4).padding(.bottom, 8)
                 }
             }
-            if !soon.isEmpty || next.comingSoonProblem != nil {
-                Card {
-                    Text("Coming soon").font(.system(size: 14, weight: .semibold))
-                    if let problem = next.comingSoonProblem, !problem.isEmpty {
-                        Text(problem).font(.system(size: 12)).foregroundColor(Theme.warn)
-                    }
+        }
+    }
+}
+
+/// A poster card, like .poster-card on the site.
+/// The poster and episode name open the season; the show's name opens the show.
+private struct NextEpisodeCard: View {
+    @ObservedObject var state = AppState.shared
+    let e: NextEpisode
+    @State private var poster: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { state.open(.season(e.show, e.season)) } label: { art }
+                .buttonStyle(LiftButtonStyle())
+                .help("Open \(e.show), \(Fmt.seasonName(e.season)). Right-click to drop the show.")
+            Button { state.open(.show(e.show)) } label: {
+                Text(e.show).font(.system(size: 14, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
+            .help("Open \(e.show): all seasons")
+            Button { state.open(.season(e.show, e.season)) } label: {
+                Text(e.title ?? "").font(.system(size: 12)).lineLimit(1)
+            }
+            .buttonStyle(TextLinkButtonStyle(color: Theme.muted))
+            .help("Open \(e.show), \(Fmt.seasonName(e.season))")
+        }
+        .frame(width: 128, alignment: .leading)
+        .task(id: e.show) { poster = await ShowPosters.shared.poster(e.show) }
+    }
+
+    private var art: some View {
+            ZStack(alignment: .topLeading) {
+                Poster(path: poster, width: 128, initial: initialOf(e.show), tint: Theme.episode)
+                Text(String(format: "S%02dE%02d", e.season, e.episode))
+                    .font(.system(size: 11, weight: .bold)).foregroundColor(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.black.opacity(0.72)))
+                    .padding(6)
+                if let more = e.more, more > 0 {
+                    Text("+\(more)")
+                        .font(.system(size: 11, weight: .bold)).foregroundColor(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(Color.black.opacity(0.72)))
+                        .padding(6)
+                        .frame(width: 128, alignment: .trailing)
+                }
+            }
+    }
+}
+
+private struct ComingSoonPanel: View {
+    @ObservedObject var state = AppState.shared
+    let next: UpNext
+    var body: some View {
+        let soon = next.comingSoon ?? []
+        if !soon.isEmpty || next.comingSoonProblem != nil {
+            Card {
+                SectionTitle(text: "Coming soon", more: "Calendar", action: { state.select(.native("/calendar")) })
+                if let problem = next.comingSoonProblem, !problem.isEmpty {
+                    Text(problem).font(.system(size: 12)).foregroundColor(Theme.warn)
+                }
+                VStack(spacing: 0) {
                     ForEach(soon, id: \.self) { s in
                         Button {
                             if s.kind == "episode" {
@@ -117,29 +250,30 @@ struct ContinueWatching: View {
     }
 }
 
-private struct NextEpisodeCard: View {
-    let e: NextEpisode
+private struct SequelsPanel: View {
+    @ObservedObject var state = AppState.shared
+    let next: UpNext
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: "play.circle.fill").foregroundColor(Theme.accent).font(.system(size: 18))
-                Text(e.show).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Spacer()
-            }
-            Text(String(format: "S%02dE%02d", e.season, e.episode) + (e.title.map { " · " + $0 } ?? ""))
-                .font(.system(size: 12)).foregroundColor(Theme.ink.opacity(0.85)).lineLimit(1)
-            HStack {
-                if let more = e.more, more > 0 { Tag(text: "+\(more) more", color: Theme.episode) }
-                Spacer()
-                if let last = e.lastWatched, last > 0 {
-                    Text("watched " + Fmt.ago(last)).font(.system(size: 11)).foregroundColor(Theme.muted)
+        let movies = next.movies ?? []
+        if !movies.isEmpty {
+            Card {
+                SectionTitle(text: "Sequels and prequels")
+                ForEach(movies, id: \.self) { m in
+                    Button { state.open(.history(m.after ?? m.series ?? m.title)) } label: {
+                        HStack {
+                            Circle().fill(Theme.movie).frame(width: 8, height: 8)
+                            Text(m.title + (m.year.map { " (\($0))" } ?? "")).font(.system(size: 13, weight: .medium))
+                            if let kind = m.kind { Tag(text: kind, color: Theme.movie) }
+                            Spacer()
+                            if let after = m.after { Text("after " + after).font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1) }
+                        }
+                        .padding(.vertical, 4).padding(.horizontal, 6)
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .help("Show plays from this series in History")
                 }
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.panel))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
     }
 }
 
@@ -173,7 +307,7 @@ private struct TopLists: View {
             HStack(alignment: .top, spacing: 12) {
                 if !shows.isEmpty {
                     Card {
-                        Text("Most watched shows").font(.system(size: 14, weight: .semibold))
+                        SectionTitle(text: "Top shows")
                         ForEach(shows.prefix(10), id: \.self) { n in
                             Button { state.open(.show(n.name)) } label: { row(n.name, n.count, "episodes") }
                                 .buttonStyle(RowButtonStyle())
@@ -182,7 +316,7 @@ private struct TopLists: View {
                 }
                 if !movies.isEmpty {
                     Card {
-                        Text("Most watched movies").font(.system(size: 14, weight: .semibold))
+                        SectionTitle(text: "Most-watched movies")
                         ForEach(movies.prefix(10), id: \.self) { n in
                             Button {
                                 // The name ends in the year, which a search of titles won't match.

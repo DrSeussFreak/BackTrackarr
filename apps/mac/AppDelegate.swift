@@ -6,13 +6,9 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var window: NSWindow!
     private var statusItem: NSStatusItem!
-    private var upNext: UpNext?             // the last answer from /api/upnext, for the main person
-    private var upNextNote = "Checking…"    // shown when there is no answer to show
-    private var upNextTimer: Timer?
     private let state = AppState.shared
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        NSApp.appearance = NSAppearance(named: .darkAqua)
         buildMenu()
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
@@ -49,121 +45,156 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
-    // MARK: Continue watching, in the menu bar
+    // MARK: The menu-bar item
 
-    /// A menu-bar item listing what to watch next for the main person. The
-    /// same check feeds the "ready to watch" notifications.
+    /// A menu-bar item with Now playing, Up next, Coming soon (the next two
+    /// days) and totals, for the main person. Feed keeps it fresh, and the
+    /// same data goes to the desktop widgets.
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            if let image = NSImage(systemSymbolName: "play.tv", accessibilityDescription: "BackTrackarr: continue watching") {
-                button.image = image
-            } else {
-                button.title = "BT"
-            }
-            button.toolTip = "BackTrackarr: continue watching"
-        }
+        statusItem.button?.toolTip = "BackTrackarr"
         let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
-        rebuildUpNextMenu()
-        refreshUpNext()
-        upNextTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { _ in
-            Task { @MainActor in (NSApp.delegate as? AppDelegate)?.refreshUpNext() }
-        }
+        Feed.shared.changed = { [weak self] in self?.rebuildStatusMenu() }
+        rebuildStatusMenu()
+        Feed.shared.start()
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === statusItem?.menu else { return }
-        rebuildUpNextMenu()
-        refreshUpNext() // fresh for next time; the menu shows what it has now
+        rebuildStatusMenu()
+        Feed.shared.refresh() // the menu updates itself when the answer comes
     }
 
-    func refreshUpNext() {
-        guard !state.server.isEmpty else {
-            upNextNote = "Enter your server's address in the BackTrackarr window."
-            rebuildUpNextMenu()
-            return
-        }
-        Task {
-            do {
-                let next: UpNext = try await API.shared.get("/api/upnext")
-                upNext = next
-                Notifier.shared.check(next)
-            } catch APIError.signIn {
-                upNextNote = "Open BackTrackarr and sign in."
-            } catch {
-                // A failed refresh keeps the last list; the note shows only when there is none.
-                upNextNote = error.localizedDescription
-            }
-            rebuildUpNextMenu()
-        }
+    /// Kept for callers from before the feed: a full refresh.
+    func refreshUpNext() { Feed.shared.refresh() }
+
+    private func updateStatusButton(_ snap: WidgetSnapshot) {
+        guard let button = statusItem?.button else { return }
+        let playing = snap.playing.filter { !$0.paused }.count
+        let symbol = playing > 0 ? "play.tv.fill" : "play.tv"
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "BackTrackarr")
+        button.imagePosition = .imageLeading
+        button.title = playing > 0 ? " \(playing)" : ""
+        button.toolTip = playing > 0 ? "BackTrackarr: \(playing) playing now" : "BackTrackarr: up next and coming soon"
+        if button.image == nil { button.title = "BT" }
     }
 
-    private func rebuildUpNextMenu() {
+    private func rebuildStatusMenu() {
         guard let menu = statusItem?.menu else { return }
+        let snap = Feed.shared.snapshot
+        updateStatusButton(snap)
         menu.removeAllItems()
-        func heading(_ title: String) {
+
+        func heading(_ title: String, _ symbol: String) {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.isEnabled = false
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.attributedTitle = NSAttributedString(string: title.uppercased(), attributes: [
+                .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor])
             menu.addItem(item)
         }
-        func row(_ title: String, _ note: String, _ route: Route?) {
-            let item = NSMenuItem(title: note.isEmpty ? title : title + "   " + note, action: #selector(openMenuRow(_:)), keyEquivalent: "")
+        func row(_ title: String, _ note: String, _ link: URL?) {
+            let item = NSMenuItem(title: title, action: link == nil ? nil : #selector(openLinkRow(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = route.map { RouteBox($0) }
+            item.representedObject = link
+            item.isEnabled = link != nil
+            let a = NSMutableAttributedString(string: title, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+            if !note.isEmpty {
+                a.append(NSAttributedString(string: "   " + note, attributes: [
+                    .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
+            }
+            item.attributedTitle = a
             menu.addItem(item)
         }
-        if let data = upNext {
-            let episodes = data.episodes ?? [], movies = data.movies ?? [], soon = data.comingSoon ?? []
-            if !episodes.isEmpty {
-                heading("Next episodes")
-                for e in episodes.prefix(10) {
-                    row(e.show + String(format: "  S%02dE%02d", e.season, e.episode), (e.more ?? 0) > 0 ? "+\(e.more ?? 0) more" : "",
-                        .season(e.show, e.season))
-                }
-            }
-            if !movies.isEmpty {
-                heading("Sequels and prequels")
-                for m in movies.prefix(8) {
-                    row(m.title, m.kind ?? "", .history(m.after ?? m.title))
-                }
-            }
-            if !soon.isEmpty {
-                heading("Coming soon")
-                let day = DateFormatter()
-                day.dateFormat = "EEE d MMM"
-                for s in soon.prefix(10) {
-                    let when = day.string(from: Date(timeIntervalSince1970: TimeInterval(s.at)))
-                    let detail = s.detail ?? ""
-                    let route: Route? = s.kind == "episode" ? (s.season.map { .season(s.title, $0) } ?? .show(s.title)) : nil
-                    row(s.title + (detail.isEmpty ? "" : "  " + detail), s.readyToWatch ? "ready to watch" : when, route)
-                }
-            }
-            if episodes.isEmpty && movies.isEmpty && soon.isEmpty {
-                heading("You're caught up, and nothing is due soon.")
-            }
-        } else {
-            heading(upNextNote)
+        func note(_ text: String) {
+            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
         }
+
+        if snap.updated == nil {
+            heading("BackTrackarr", "play.tv")
+            note(snap.problem ?? "Checking…")
+        } else {
+            heading("Now playing", "play.circle")
+            if snap.playing.isEmpty { note("Nobody is watching right now") }
+            for p in snap.playing.prefix(5) {
+                row((p.paused ? "⏸ " : "▶ ") + p.title, "\(p.subtitle) · \(p.user) · \(Int((p.progress * 100).rounded()))%",
+                    p.mediaID.map { AppLink.title($0) } ?? AppLink.nowPlaying)
+            }
+
+            heading("Up next" + (snap.person.isEmpty ? "" : " for " + snap.person), "list.bullet")
+            if snap.upNext.isEmpty { note("You're caught up") }
+            for e in snap.upNext.prefix(8) {
+                row(e.show + "  " + e.code, [e.title, e.more > 0 ? "+\(e.more) more" : ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                    AppLink.season(e.show, e.season))
+            }
+
+            let soon = snap.soonTwoDays
+            heading("Coming soon · next 2 days", "calendar")
+            if soon.isEmpty { note("Nothing due in the next two days") }
+            for s in soon.prefix(8) {
+                row(s.title + (s.detail.isEmpty ? "" : "  " + s.detail), Ago.soon(s),
+                    s.kind == "episode" ? (s.season.map { AppLink.season(s.title, $0) } ?? AppLink.show(s.title)) : AppLink.calendar)
+            }
+
+            if let st = snap.stats {
+                heading("Stats", "chart.bar")
+                row("\(Fmt.count(st.plays)) plays", "\(Fmt.count(st.thisYear)) this year", AppLink.home)
+                row("\(Fmt.count(st.movies)) movies · \(Fmt.count(st.episodes)) episodes", Fmt.hours(st.hours * 3600) + " watched", AppLink.home)
+            }
+
+            menu.addItem(.separator())
+            if let problem = snap.problem {
+                note("⚠︎ " + problem)
+                note("Showing what was there " + Ago.text(snap.updated))
+            } else {
+                note("Updated " + Ago.text(snap.updated))
+            }
+        }
+
         menu.addItem(.separator())
-        let open = NSMenuItem(title: "Open BackTrackarr", action: #selector(openMenuRow(_:)), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open BackTrackarr", action: #selector(openLinkRow(_:)), keyEquivalent: "o")
         open.target = self
         menu.addItem(open)
-        let again = NSMenuItem(title: "Refresh", action: #selector(refreshFromMenu(_:)), keyEquivalent: "")
+        let again = NSMenuItem(title: "Refresh", action: #selector(refreshFromMenu(_:)), keyEquivalent: "r")
         again.target = self
         menu.addItem(again)
     }
 
-    @objc private func refreshFromMenu(_ sender: Any?) { refreshUpNext() }
+    @objc private func refreshFromMenu(_ sender: Any?) { Feed.shared.refresh() }
 
     /// Shows the window and, for a row, the page it points to.
-    @objc private func openMenuRow(_ sender: NSMenuItem) {
+    @objc private func openLinkRow(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { openAppLink(url) } else { showWindow() }
+    }
+
+    // MARK: backtrackarr:// links (widgets and the menu-bar item)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == AppLink.scheme { openAppLink(url) }
+    }
+
+    func openAppLink(_ url: URL) {
         showWindow()
-        if let box = sender.representedObject as? RouteBox, !state.server.isEmpty {
-            state.open(box.route)
+        guard !state.server.isEmpty else { return }
+        let q = Dictionary(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.map { ($0.name, $0.value ?? "") } ?? [],
+                           uniquingKeysWith: { a, _ in a })
+        switch url.host ?? "" {
+        case "now-playing": state.select(.nowPlaying)
+        case "calendar": state.select(.native("/calendar"))
+        case "history": state.select(.history)
+        case "season":
+            if let show = q["show"], let s = q["s"].flatMap(Int.init) { state.select(.dashboard); state.open(.season(show, s)) }
+        case "show":
+            if let show = q["show"] { state.select(.dashboard); state.open(.show(show)) }
+        case "title":
+            if let id = q["id"].flatMap(Int.init) { state.select(.dashboard); state.open(.title(id)) }
+        default: state.select(.dashboard)
         }
     }
 
@@ -196,9 +227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             if let address = Self.normalize(field.stringValue) {
                 state.server = address
-                upNext = nil
-                upNextNote = "Checking…"
                 state.serverChanged()
+                Feed.shared.reset()
                 return
             }
             alert.informativeText = "Enter a full address, such as https://example.com"
@@ -209,6 +239,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func goHistory(_ sender: Any?) { state.select(.history) }
     @objc func goNowPlaying(_ sender: Any?) { state.select(.nowPlaying) }
     @objc func goRecs(_ sender: Any?) { state.select(.recs) }
+    @objc func goWatchlist(_ sender: Any?) { state.select(.native("/watchlist")) }
+    @objc func goCalendar(_ sender: Any?) { state.select(.native("/calendar")) }
+    @objc func goYear(_ sender: Any?) { state.select(.native("/year")) }
+    @objc func findTitle(_ sender: Any?) { showWindow(); state.focusSearch += 1 }
     @objc func reloadPage(_ sender: Any?) { state.reload() }
     @objc func goBackPage(_ sender: Any?) { state.back() }
     @objc func goForwardPage(_ sender: Any?) { if state.showingWeb { Web.shared.webView.goForward() } }
@@ -261,10 +295,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item("Back", #selector(goBackPage(_:)), "["),
             item("Forward", #selector(goForwardPage(_:)), "]"),
             .separator(),
-            item("Dashboard", #selector(goHome(_:)), "1"),
+            item("Home", #selector(goHome(_:)), "1"),
             item("History", #selector(goHistory(_:)), "2"),
-            item("Now Playing", #selector(goNowPlaying(_:)), "3"),
-            item("For You", #selector(goRecs(_:)), "4"),
+            item("Watchlist", #selector(goWatchlist(_:)), "3"),
+            item("Calendar", #selector(goCalendar(_:)), "4"),
+            item("For You", #selector(goRecs(_:)), "5"),
+            item("Now Playing", #selector(goNowPlaying(_:)), "6"),
+            item("Year in Review", #selector(goYear(_:)), "7"),
+            .separator(),
+            item("Search…", #selector(findTitle(_:)), "f"),
         ])
         let windowMenu = add("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
