@@ -241,7 +241,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesTheme(root, admin)
 	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)
-		admin.ServeHTTP(asPageJSON(w, r), r)
+		admin.ServeHTTP(asPageJSON(withThemeUser(w, r), r), r)
 	})))
 	return withNoCSS(root) // ?nocss=1 on any page: no theme or custom CSS
 }

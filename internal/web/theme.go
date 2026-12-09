@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	themeKey           = "appearance.theme"     // Theme as JSON
-	themeSiteCSSKey    = "appearance.css.site"  // custom CSS for everyone
-	themeUserCSSPrefix = "appearance.css.user." // + user name: custom CSS for one person
-	themeVerKey        = "appearance.ver"       // changes on every save, busts the browser cache
+	themeKey           = "appearance.theme"       // Theme as JSON
+	themeSiteCSSKey    = "appearance.css.site"    // custom CSS for everyone
+	themeUserCSSPrefix = "appearance.css.user."   // + user name: custom CSS for one person
+	themeVerKey        = "appearance.ver"         // changes on every save, busts the browser cache
+	themeUserPrefix    = "appearance.theme.user." // + user name: that person's own look, follows their sign-in
 	maxCustomCSS       = 64 << 10
 	defaultCorners     = 14 // --r-l in app.css
 )
@@ -291,6 +292,15 @@ type themeState struct {
 	theme   Theme
 	siteCSS string
 	ver     string
+	users   map[string]*userTheme // each signed-in person's own look, read once
+}
+
+// userTheme is one person's saved look. has is false when they never saved
+// one, and they get the site's look.
+type userTheme struct {
+	has   bool
+	theme Theme
+	ver   string
 }
 
 var themeStates sync.Map // *Server -> *themeState
@@ -323,6 +333,101 @@ func (s *Server) themeNow(ctx context.Context) (Theme, string, string) {
 }
 
 func userCSSKey(user string) string { return themeUserCSSPrefix + user }
+
+// themeFor is the look for one person: their own saved theme, so it follows
+// their sign-in to every browser and device, or the site's when they have
+// none. The version changes when either is saved.
+func (s *Server) themeFor(ctx context.Context, user string) (Theme, string, string) {
+	t, site, ver := s.themeNow(ctx)
+	if user == "" {
+		return t, site, ver
+	}
+	c := s.themeCache()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u := c.users[user]
+	if u == nil {
+		raw, err := s.st.GetKV(ctx, themeUserPrefix+user)
+		if err != nil {
+			return t, site, ver // try again next time
+		}
+		u = &userTheme{}
+		if raw != "" {
+			var data struct {
+				Theme Theme  `json:"theme"`
+				Ver   string `json:"ver"`
+			}
+			if json.Unmarshal([]byte(raw), &data) == nil {
+				u.has, u.theme, u.ver = true, data.Theme.normalize(), data.Ver
+			}
+		}
+		if c.users == nil {
+			c.users = map[string]*userTheme{}
+		}
+		c.users[user] = u
+	}
+	if !u.has {
+		return t, site, ver
+	}
+	return u.theme, site, ver + "." + u.ver
+}
+
+// saveUserTheme keeps t as user's own look.
+func (s *Server) saveUserTheme(ctx context.Context, user string, t Theme) error {
+	t = t.normalize()
+	ver := strconv.FormatInt(time.Now().UnixNano(), 36)
+	raw, err := json.Marshal(map[string]any{"theme": t, "ver": ver})
+	if err != nil {
+		return err
+	}
+	c := s.themeCache()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := s.st.SetKV(ctx, themeUserPrefix+user, string(raw)); err != nil {
+		return err
+	}
+	if c.users == nil {
+		c.users = map[string]*userTheme{}
+	}
+	c.users[user] = &userTheme{has: true, theme: t, ver: ver}
+	return nil
+}
+
+// themeUserWriter carries who is signed in down to render, which only
+// sees the ResponseWriter.
+type themeUserWriter struct {
+	http.ResponseWriter
+	user string
+}
+
+func (t themeUserWriter) Unwrap() http.ResponseWriter { return t.ResponseWriter }
+
+func (t themeUserWriter) Flush() {
+	if f, ok := t.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func withThemeUser(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
+	if u := currentAuth(r).User; u != "" {
+		return themeUserWriter{w, u}
+	}
+	return w
+}
+
+func themeUserOf(w http.ResponseWriter) string {
+	for range 16 {
+		if t, ok := w.(themeUserWriter); ok {
+			return t.user
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return ""
+		}
+		w = u.Unwrap()
+	}
+	return ""
+}
 
 // saveTheme stores the theme and custom CSS. userCSS is skipped when user
 // is "" (nobody known to be signed in).
@@ -405,7 +510,7 @@ func (s *Server) themeLayout(w http.ResponseWriter, data M) {
 		data["NoCSS"] = true
 		return
 	}
-	t, _, ver := s.themeNow(context.Background())
+	t, _, ver := s.themeFor(context.Background(), themeUserOf(w))
 	if ver != "" {
 		data["ThemeCSS"] = "/theme.css?v=" + ver
 	}
@@ -437,8 +542,8 @@ func (s *Server) themeUser(r *http.Request) string {
 
 func (s *Server) themeCSS(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	t, site, ver := s.themeNow(ctx)
 	user := s.themeUser(r)
+	t, site, ver := s.themeFor(ctx, user)
 	userCSS := ""
 	if user != "" {
 		userCSS, _ = s.st.GetKV(ctx, userCSSKey(user))
@@ -503,11 +608,33 @@ func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := currentAuth(r).User
-	if err := s.saveTheme(r.Context(), themeFromForm(r), r.FormValue("css_site"), user, r.FormValue("css_user")); err != nil {
+	ctx := r.Context()
+	t := themeFromForm(r)
+	// With sign-in off there is only one look, so it is everyone's.
+	everyone := user == "" || !s.authEnabled(ctx) || r.FormValue("everyone") != ""
+	site := t
+	if !everyone {
+		site, _, _ = s.themeNow(ctx) // keep the site's look, still save the CSS boxes
+	}
+	if err := s.saveTheme(ctx, site, r.FormValue("css_site"), user, r.FormValue("css_user")); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.flash(w, r, "/appearance", "Saved. Every page now uses this look.")
+	if user != "" {
+		if err := s.saveUserTheme(ctx, user, t); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	msg := "Saved. Your look now follows your sign-in to every browser and device."
+	if !s.authEnabled(ctx) {
+		msg = "Saved. Every page now uses this look."
+	} else if everyone && user != "" {
+		msg = "Saved. Your look follows your sign-in, and it's now the look for everyone else and the sign-in page too."
+	} else if user == "" {
+		msg = "Saved. Every page now uses this look."
+	}
+	s.flash(w, r, "/appearance", msg)
 }
 
 type themeSwatch struct{ Name, Hex string }
@@ -547,8 +674,8 @@ func themeColourFields(t Theme) []themeColourField {
 
 func (s *Server) appearancePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	t, site, _ := s.themeNow(ctx)
 	user := currentAuth(r).User
+	t, site, _ := s.themeFor(ctx, user)
 	userCSS := ""
 	if user != "" {
 		userCSS, _ = s.st.GetKV(ctx, userCSSKey(user))
@@ -556,7 +683,7 @@ func (s *Server) appearancePage(w http.ResponseWriter, r *http.Request) {
 	presets, _ := json.Marshal(themePresets())
 	s.render(w, "appearance", M{"Title": "Appearance", "Nav": "appearance", "Theme": t, "Colours": themeColourFields(t),
 		"Fonts": themeFonts, "Sizes": themeSizes, "Presets": themePresets(), "PresetsJSON": string(presets),
-		"DefaultJSON": mustJSON(defaultTheme()), "SiteCSS": site, "UserCSS": userCSS, "Me": user,
+		"DefaultJSON": mustJSON(defaultTheme()), "SiteCSS": site, "UserCSS": userCSS, "Me": user, "SignIn": user != "" && s.authEnabled(ctx),
 		"Flash": takeFlash(w, r)})
 }
 

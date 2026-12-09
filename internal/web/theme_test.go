@@ -195,3 +195,40 @@ func TestThemeCSSPerPerson(t *testing.T) {
 		t.Fatal("signed out save must be refused")
 	}
 }
+
+// A person's look is saved to their sign-in: a new session on another
+// device gets it, signed-out pages keep the site's look.
+func TestThemeFollowsSignIn(t *testing.T) {
+	h, st := newTestServer(t, "s3cret")
+	phone := newClient(t, h, "10.0.0.21")
+	phone.form("/login", url.Values{"username": {"admin"}, "password": {"s3cret"}})
+	if w := phone.form("/appearance", url.Values{"mode": {"dark"}, "accent": {"custom"}, "accent_custom": {"#123456"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	if raw, _ := st.GetKV(t.Context(), themeUserPrefix+"admin"); !strings.Contains(raw, "#123456") {
+		t.Fatalf("not saved to the sign-in: %q", raw)
+	}
+	// Another device, another session, same person.
+	laptop := newClient(t, h, "10.0.0.22")
+	laptop.form("/login", url.Values{"username": {"admin"}, "password": {"s3cret"}})
+	body := laptop.get("/history").Body.String()
+	m := regexp.MustCompile(`href="(/theme\.css\?v=[^"]+)" id="bt-theme"`).FindStringSubmatch(body)
+	if m == nil || !strings.Contains(body, `data-mode="dark"`) {
+		t.Fatalf("second session lacks the person's look:\n%s", body[:min(len(body), 1200)])
+	}
+	if css := laptop.get(m[1]).Body.String(); !strings.Contains(css, "#123456") {
+		t.Fatalf("theme.css lacks the person's accent: %s", css)
+	}
+	// Signed out: the site's look, which they didn't change.
+	if css := newClient(t, h, "10.0.0.23").get("/theme.css").Body.String(); strings.Contains(css, "#123456") {
+		t.Fatalf("site look changed without asking: %s", css)
+	}
+	// Ticking "everyone" makes it the site's look too.
+	laptop.form("/appearance", url.Values{"accent": {"custom"}, "accent_custom": {"#654321"}, "everyone": {"1"}})
+	if css := newClient(t, h, "10.0.0.24").get("/theme.css").Body.String(); !strings.Contains(css, "#654321") {
+		t.Fatalf("everyone box ignored: %s", css)
+	}
+	if css := phone.get("/theme.css").Body.String(); !strings.Contains(css, "#654321") {
+		t.Fatalf("first device didn't pick up the new look: %s", css)
+	}
+}
