@@ -33,6 +33,11 @@ func (s *Server) routesExtra(admin *http.ServeMux) {
 }
 
 func (s *Server) flash(w http.ResponseWriter, r *http.Request, to, msg string) {
+	if strings.HasPrefix(r.URL.Path, "/api/") { // the apps: the message, no page to go back to
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, M{"ok": true, "message": msg})
+		return
+	}
 	// Encoded, so quotes and accented titles survive the cookie.
 	if len(msg) > 900 {
 		msg = msg[:900] + "…"

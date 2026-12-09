@@ -26,6 +26,12 @@ func (s *Server) routesAppAPI(admin *http.ServeMux) {
 	admin.HandleFunc("GET /api/unmark/plan", s.apiUnmarkPlan)
 	admin.HandleFunc("POST /api/unmark", s.apiUnmark)
 	admin.HandleFunc("POST /api/show/drop", s.apiDropShow)
+	// For you: the website's actions, answering in JSON under /api (see flash).
+	admin.HandleFunc("POST /api/recs/{id}/arr", s.recToArr)
+	admin.HandleFunc("POST /api/recs/{id}/ignore", s.recIgnore)
+	admin.HandleFunc("POST /api/recs/{id}/watched", s.recWatched)
+	admin.HandleFunc("POST /api/recs/{id}/seerr", s.recToSeerr)
+	admin.HandleFunc("POST /api/watchlist/add", s.watchlistAdd)
 }
 
 // apiUnmarkPlan says which plays Mark as unwatched would remove.
@@ -148,15 +154,23 @@ func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.URL.Query().Get("kind")
-	out := []store.Rec{}
+	type apiRec struct {
+		store.Rec
+		OnWatchlist bool `json:"on_watchlist"`
+	}
+	out := []apiRec{}
 	for _, rec := range list {
 		if rec.Seen || (kind != "" && rec.Kind != kind) {
 			continue
 		}
-		out = append(out, rec)
+		out = append(out, apiRec{rec, s.watchingFor(ctx, rec.Kind, rec.Title, rec.Year) != 0})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"user": user, "items": out})
+	// What each card can offer: Add to which Radarr/Sonarr (default first),
+	// and Request when Seerr is set up.
+	writeJSON(w, M{"user": user, "items": out,
+		"add_to": M{"movie": s.eng.ArrFor(ctx, "movie"), "show": s.eng.ArrFor(ctx, "show")},
+		"seerr":  s.cfg.SeerrURL != "" && s.cfg.SeerrKey != ""})
 }
 
 func (s *Server) apiTitle(w http.ResponseWriter, r *http.Request) {
