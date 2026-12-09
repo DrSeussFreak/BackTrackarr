@@ -23,6 +23,7 @@ import (
 type Engine struct {
 	ctx          context.Context // app lifetime, for background jobs
 	aiRefreshing atomic.Bool     // one AI model-list refresh at a time
+	dvrShowsBusy atomic.Bool     // Auto-delete's recorded-shows list is being worked out
 	cfg          *config.Config
 	st           *store.Store
 	plex         *plex.Client

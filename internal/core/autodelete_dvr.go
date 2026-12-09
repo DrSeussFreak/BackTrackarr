@@ -76,6 +76,24 @@ func (e *Engine) SetDVRRules(ctx context.Context, r DVRRules) error {
 	return e.st.SetKV(ctx, dvrRulesKey, string(b))
 }
 
+// DVRShowsReady says whether DVRShows answers at once. When it doesn't, the
+// list is worked out in the background for the next visit.
+func (e *Engine) DVRShowsReady(ctx context.Context) bool {
+	libs := e.DVRRules(ctx).Libraries
+	if len(libs) == 0 || e.st.PlexShowNamesKnown(libs) {
+		return true
+	}
+	if e.dvrShowsBusy.CompareAndSwap(false, true) { // one at a time
+		go func() {
+			defer e.dvrShowsBusy.Store(false)
+			bg, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			defer done()
+			_ = e.DVRShows(bg)
+		}()
+	}
+	return false
+}
+
 // DVRShows lists the shows in the chosen DVR libraries, for the page.
 func (e *Engine) DVRShows(ctx context.Context) []store.PlexEntry {
 	shows, _ := e.st.PlexShowNamesForPage(ctx, e.DVRRules(ctx).Libraries)

@@ -178,7 +178,8 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		Checked             bool
 	}
 	var dvrShows []dvrShow
-	for _, sh := range s.eng.DVRShows(ctx) {
+	dvrReady := s.eng.DVRShowsReady(ctx) // the first time takes seconds: the page doesn't wait
+	for _, sh := range dvrShowsIf(ctx, s, dvrReady) {
 		on := false
 		for _, k := range dvr.Shows {
 			on = on || k == sh.RatingKey
@@ -219,7 +220,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
 		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "Log": log,
 		"Skipped": prev.Skipped, "NoLibrary": prev.NoLibrary, "Waiting": prev.Waiting, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
-		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "HasPlex": s.eng.HasPlex(),
+		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "DVRLoading": !dvrReady, "HasPlex": s.eng.HasPlex(),
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
 		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),
 		"NewWait": opts.NewWaitMinutes(), "State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
@@ -536,4 +537,11 @@ func (s *Server) autoDeleteDVR(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.flash(w, r, "/autodelete#dvr", "Saved. Watched recordings are deleted from Plex after the wait, while the master switch is on.")
 	}
+}
+
+func dvrShowsIf(ctx context.Context, s *Server, ready bool) []store.PlexEntry {
+	if !ready {
+		return nil
+	}
+	return s.eng.DVRShows(ctx)
 }

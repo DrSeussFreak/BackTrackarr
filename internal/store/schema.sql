@@ -146,6 +146,10 @@ CREATE INDEX IF NOT EXISTS plex_items_file    ON plex_items(file) WHERE file IS 
 -- carries its whole Plex record, and deleted_at sits after it.
 DROP INDEX IF EXISTS plex_items_section;
 CREATE INDEX IF NOT EXISTS plex_items_sect ON plex_items(server_id, section_id, type, deleted_at);
+-- Only DVR recordings (.ts episodes): which shows have one, without reading
+-- every episode (PlexShowNamesIn). Must match that query's terms exactly.
+CREATE INDEX IF NOT EXISTS plex_items_ts ON plex_items(server_id, section_id, grandparent_title)
+  WHERE type='episode' AND deleted_at IS NULL AND lower(file) LIKE '%.ts';
 CREATE INDEX IF NOT EXISTS plex_items_title   ON plex_items(title);
 CREATE INDEX IF NOT EXISTS plex_items_show    ON plex_items(grandparent_title, parent_idx, idx) WHERE type = 'episode';
 

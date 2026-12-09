@@ -45,3 +45,24 @@ func TestWaitingFilesOnThePreview(t *testing.T) {
 		t.Error("the title must be escaped inside the confirm script")
 	}
 }
+
+// While the recorded-shows list is still loading, saving the DVR form keeps
+// the shows already ticked.
+func TestDVRFormKeepsShowsWhileLoading(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := &config.Config{AdminUser: "admin", WebhookToken: "hook", SessionTTL: time.Hour, WatchedPercent: 80}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := New(cfg, st, core.New(context.Background(), cfg, st, nil, nil, log), log)
+	w := httptest.NewRecorder()
+	s.render(w, "autodelete", M{"DVR": core.DVRRules{Libraries: []string{"DVR"}, Shows: []string{"20", "31"}}, "DVRLoading": true, "HasPlex": true})
+	page := w.Body.String()
+	for _, want := range []string{"Still loading the recorded shows", `<input type="hidden" name="shows" value="20">`, `<input type="hidden" name="shows" value="31">`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page should contain %q", want)
+		}
+	}
+}

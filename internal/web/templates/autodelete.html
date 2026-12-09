@@ -188,7 +188,7 @@
   <fieldset class="services">
     <legend>Which shows? <span class="muted small">Only shows with .ts recordings are listed.</span></legend>
     <label class="check"><input type="checkbox" name="whole" value="1" {{if .DVR.Whole}}checked{{end}}> <b>Every show in the ticked libraries</b></label>
-    {{range .DVRShows}}<label class="check"><input type="checkbox" name="shows" value="{{.Key}}" {{if .Checked}}checked{{end}}> {{.Title}} <span class="muted small">{{.Library}}</span></label>{{else}}<p class="muted small">No shows found in those libraries yet. Run the Plex archive on the Library page.</p>{{end}}
+    {{if .DVRLoading}}<p class="muted small">Still loading the recorded shows. Reload the page in a minute to see them. Saving now keeps the shows already ticked.</p>{{range .DVR.Shows}}<input type="hidden" name="shows" value="{{.}}">{{end}}{{else}}{{range .DVRShows}}<label class="check"><input type="checkbox" name="shows" value="{{.Key}}" {{if .Checked}}checked{{end}}> {{.Title}} <span class="muted small">{{.Library}}</span></label>{{else}}<p class="muted small">No shows found in those libraries yet. Run the Plex archive on the Library page.</p>{{end}}{{end}}
   </fieldset>
   {{else}}<p class="muted small">Tick a library and save to choose its shows.</p>{{end}}
   <button onclick="return confirm('Save? Watched recordings of the chosen shows will be permanently deleted from Plex after the wait, while the master switch is on.')">Save</button>

@@ -770,6 +770,15 @@ func (s *Store) plexShowNames(ctx context.Context, libraries []string, page bool
 	return s.plexShowNamesNow(ctx, key, libraries)
 }
 
+// PlexShowNamesKnown says whether a DVR shows list for these libraries has
+// been worked out, so a page can show without waiting for it.
+func (s *Store) PlexShowNamesKnown(libraries []string) bool {
+	showNamesCache.mu.Lock()
+	defer showNamesCache.mu.Unlock()
+	_, ok := showNamesCache.m[strings.Join(libraries, "\x00")]
+	return ok && showNamesCache.of == s
+}
+
 // plexShowNamesNow works the DVR shows list out and remembers it.
 func (s *Store) plexShowNamesNow(ctx context.Context, key string, libraries []string) ([]PlexEntry, error) {
 	libs, _, err := s.plexLibraries(ctx)
