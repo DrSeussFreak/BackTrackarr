@@ -237,12 +237,16 @@ func (s *Server) Handler() http.Handler {
 	s.routesWatching(root, admin)
 	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)
-		admin.ServeHTTP(w, r)
+		admin.ServeHTTP(asPageJSON(w, r), r)
 	})))
 	return root
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
+	if _, app := w.(pageJSONWriter); app {
+		renderPageJSON(w, page, data)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" {
 		data["Alerts"] = s.eng.Alerts(context.Background())
