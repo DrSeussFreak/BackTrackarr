@@ -40,10 +40,10 @@ const (
 	deleteScopeKey  = "autodelete|scope"
 	deleteMaxPerRun = 25 // a wrong rule can only do limited damage in one run
 
-	deleteOptionsKey  = "autodelete|options"
-	defaultDeleteTag  = "autodelete"
-	defaultDelayHours = 0 // the old shared wait; each title's own wait replaced it
-	defaultWaitHours  = 24
+	deleteOptionsKey   = "autodelete|options"
+	defaultDeleteTag   = "autodelete"
+	defaultDelayHours  = 0 // the old shared wait; each title's own wait replaced it
+	defaultWaitMinutes = 60
 )
 
 // After a watch, the check waits this long so Plex has marked it watched too
@@ -55,22 +55,30 @@ type DeleteOptions struct {
 	DelayHours int      `json:"delay_hours"` // the old shared wait, folded into each title's own (foldSharedWait)
 	Tag        string   `json:"tag"`         // the Sonarr/Radarr tag that opts a title in
 	TagUsers   []string `json:"tag_users"`   // who must watch a tagged title
-	// WaitHours is the wait a title starts with when it is first ticked, and
-	// the wait for tagged titles. 0 deletes as soon as it has been watched.
+	// WaitMinutes is the wait a title starts with when it is first ticked,
+	// and the wait for tagged titles. 0 deletes as soon as it has been watched.
+	WaitMinutes *int `json:"wait_minutes,omitempty"`
+	// WaitHours and WaitDays are how that was saved before waits were in minutes.
 	WaitHours *int `json:"wait_hours,omitempty"`
-	// WaitDays is how that was saved before waits were in hours.
-	WaitDays *int `json:"wait_days,omitempty"`
+	WaitDays  *int `json:"wait_days,omitempty"`
 }
 
-// NewWaitHours is the wait, in hours, for titles that don't have their own yet.
-func (o DeleteOptions) NewWaitHours() int {
+// NewWaitMinutes is the wait, in minutes, for titles that don't have their own yet.
+func (o DeleteOptions) NewWaitMinutes() int {
 	switch {
+	case o.WaitMinutes != nil && *o.WaitMinutes >= 0:
+		return *o.WaitMinutes
 	case o.WaitHours != nil && *o.WaitHours >= 0:
-		return *o.WaitHours
+		return *o.WaitHours * 60
 	case o.WaitDays != nil && *o.WaitDays >= 0:
-		return *o.WaitDays * 24
+		return *o.WaitDays * 24 * 60
 	}
-	return defaultWaitHours
+	return defaultWaitMinutes
+}
+
+// SetNewWaitMinutes saves the wait for newly ticked titles, in minutes.
+func (o *DeleteOptions) SetNewWaitMinutes(n int) {
+	o.WaitMinutes, o.WaitHours, o.WaitDays = &n, nil, nil
 }
 
 // AutoDeleteOptions returns the saved options, with defaults filled in.
@@ -257,7 +265,7 @@ func (e *Engine) tagRules(ctx context.Context, a arrClient, opts DeleteOptions) 
 		}
 		if len(r.Users) == 0 {
 			r.Users = who
-			r.GraceHours = opts.NewWaitHours() // no rule of its own, so no wait of its own
+			r.GraceMinutes = opts.NewWaitMinutes() // no rule of its own, so no wait of its own
 		}
 		r.Enabled = true
 		out = append(out, r)
@@ -368,7 +376,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		// Everything watched is gathered, then split by the title's wait, so
 		// the page can also show what is still waiting and let it go early.
 		now := time.Now()
-		cutoff := now.Add(-time.Duration(r.GraceHours) * time.Hour).Unix()
+		cutoff := now.Add(-time.Duration(r.GraceMinutes) * time.Minute).Unix()
 		var found []DeleteCandidate
 		if r.Kind == "series" {
 			found, err = e.seriesCandidates(ctx, a, r, now.Unix())
@@ -386,7 +394,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		ok, skipped := e.plexConfirms(ctx, r, found)
 		for _, c := range ok {
 			if c.LastWatch > cutoff {
-				c.DueAt = c.LastWatch + int64(r.GraceHours)*3600
+				c.DueAt = c.LastWatch + int64(r.GraceMinutes)*60
 				res.waiting = append(res.waiting, c)
 				continue
 			}
@@ -710,8 +718,14 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 			_ = e.st.DropPendingDelete(ctx, key)
 		}
 	}
-	// Come back when the next wait ends, not at the next hourly check: a wait
-	// of one hour should mean one hour, not up to two.
+	// Files still inside their title's wait come due too.
+	for _, c := range prev.Waiting {
+		if c.DueAt > now.Unix() && (nextDue == 0 || c.DueAt < nextDue) {
+			nextDue = c.DueAt
+		}
+	}
+	// Come back when the next wait ends, not at the next regular check: a
+	// 5-minute wait should mean 5 minutes, not up to 15.
 	e.autoDeleteWhenDue(nextDue)
 	msg := fmt.Sprintf("deleted %d", deleted)
 	if scheduled > 0 {
@@ -890,26 +904,27 @@ func (e *Engine) autoDeleteSoon(ev model.Event) {
 // wait: a title at 0 with a shared 1 hour becomes 1 hour. The DVR wait and
 // the wait for newly ticked titles get the same. Safe to call repeatedly.
 func (e *Engine) FoldSharedWait(ctx context.Context) error {
+	e.dvrMinutesOnce(ctx)
 	o := e.AutoDeleteOptions(ctx)
 	if o.DelayHours <= 0 {
 		return nil
 	}
-	add := o.DelayHours
+	add := o.DelayHours * 60
 	if err := e.st.AddDeleteWait(ctx, add); err != nil {
 		return err
 	}
-	n := o.NewWaitHours() + add
-	o.WaitHours, o.WaitDays, o.DelayHours = &n, nil, 0
+	o.SetNewWaitMinutes(o.NewWaitMinutes() + add)
+	o.DelayHours = 0
 	if err := e.SetAutoDeleteOptions(ctx, o); err != nil {
 		return err
 	}
 	if d := e.DVRRules(ctx); true {
-		d.GraceHours += add
+		d.GraceMinutes += add
 		if err := e.SetDVRRules(ctx, d); err != nil {
 			return err
 		}
 	}
-	e.log.Info("auto-delete: the shared wait is now part of each title's wait", "hours_added", add)
+	e.log.Info("auto-delete: the shared wait is now part of each title's wait", "minutes_added", add)
 	return nil
 }
 
@@ -949,4 +964,22 @@ func (e *Engine) logDelete(ctx context.Context, r store.DeleteLogRow) {
 		e.Notify(Notice{Event: "delete_failed", Title: r.Title + " " + r.Item, URL: "/autodelete", Dedupe: r.Instance + "|" + r.Title + "|" + r.Item,
 			Fields: [][2]string{{"From", r.Instance}}, Description: "The delete was refused. Details are in Deletion history and the log."})
 	}
+}
+
+// dvrMinutesOnce: when waits moved to minutes, everything ticked was to wait
+// 5 minutes, once (the titles' waits changed in store version 15). The DVR
+// recordings' wait follows if any are ticked. It runs once ever.
+func (e *Engine) dvrMinutesOnce(ctx context.Context) {
+	const done = "autodelete|dvr_minutes_once"
+	if v, _ := e.st.GetKV(ctx, done); v != "" {
+		return
+	}
+	d := e.DVRRules(ctx)
+	if len(d.Libraries) > 0 && (d.Whole || len(d.Shows) > 0) {
+		d.GraceMinutes = 5
+		if err := e.SetDVRRules(ctx, d); err != nil {
+			return
+		}
+	}
+	_ = e.st.SetKV(ctx, done, "1")
 }

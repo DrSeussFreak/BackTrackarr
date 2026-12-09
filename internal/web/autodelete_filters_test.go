@@ -37,9 +37,9 @@ func TestAutoDeleteCatalogFiltersSortsAndSuggests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st.SaveDeleteRule(ctx, "sonarr", 2, []string{"Sam", "Alex"}, true, 7)
-	st.SaveDeleteRule(ctx, "radarr", 4, []string{"Alex"}, true, 2)
-	st.SaveDeleteRule(ctx, "radarr", 6, []string{"Sam"}, false, 30) // has people, but not ticked
+	st.SaveDeleteRule(ctx, "sonarr", 2, []string{"Sam", "Alex"}, true, 420)
+	st.SaveDeleteRule(ctx, "radarr", 4, []string{"Alex"}, true, 120)
+	st.SaveDeleteRule(ctx, "radarr", 6, []string{"Sam"}, false, 1800) // has people, but not ticked
 
 	for _, tc := range []struct{ query, want string }{
 		{"", "100% Wolf,Andor,Bear Country,Heat,The Bear,Zodiac"},

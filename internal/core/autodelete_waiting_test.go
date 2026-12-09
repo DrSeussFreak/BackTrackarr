@@ -23,7 +23,7 @@ func TestWaitingFilesShowAndCanGoEarly(t *testing.T) {
 	st.UpsertMedia(ctx, &m)
 	watched := time.Now().Add(-20 * time.Minute)
 	st.RecordPlay(ctx, m.ID, "Alex", watched, "test", "", false)
-	st.SaveDeleteRule(ctx, "radarr", 7, []string{"Alex"}, true, 1) // a 1 hour wait
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"Alex"}, true, 60) // a 1 hour wait
 
 	prev, err := e.PreviewDeletes(ctx)
 	if err != nil {

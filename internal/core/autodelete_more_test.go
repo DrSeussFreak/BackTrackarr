@@ -35,7 +35,7 @@ func TestAutoDeleteWaitsAndCanBeKept(t *testing.T) {
 	nop := func(string) {}
 	e.SetAutoDeleteOptions(ctx, DeleteOptions{DelayHours: 24, Tag: defaultDeleteTag})
 	e.SetAutoDelete(ctx, true)
-	st.SaveDeleteRule(ctx, "sonarr", 5, []string{"Alex"}, true, 24)
+	st.SaveDeleteRule(ctx, "sonarr", 5, []string{"Alex"}, true, 1440)
 	watch(t, st, "Alex", 1, 72*time.Hour)
 	watch(t, st, "Alex", 2, 72*time.Hour)
 
@@ -95,7 +95,7 @@ func TestAutoDeleteWaitsAndCanBeKept(t *testing.T) {
 	}
 	// The rule is switched off while something waits: it leaves the list.
 	e.RunAutoDeleteOnce(ctx, nop) // scheduled again with the new file
-	st.SaveDeleteRule(ctx, "sonarr", 5, []string{"Alex"}, false, 24)
+	st.SaveDeleteRule(ctx, "sonarr", 5, []string{"Alex"}, false, 1440)
 	e.RunAutoDeleteOnce(ctx, nop)
 	if p, _ := st.PendingDeletes(ctx); len(p) != 0 {
 		t.Fatalf("nothing should be waiting once the rule is off: %+v", p)
@@ -156,7 +156,7 @@ func TestAutoDeleteAsksPlexToo(t *testing.T) {
 	m := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{TMDB: 949}, PlexGUID: "plex://movie/heat"}
 	st.UpsertMedia(ctx, &m)
 	st.RecordPlay(ctx, m.ID, "alice", time.Now().Add(-72*time.Hour), "trakt-import", "", false)
-	st.SaveDeleteRule(ctx, "radarr", 7, []string{"alice"}, true, 24)
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"alice"}, true, 1440)
 
 	// Recorded as watched here, but Plex says it isn't: held back, with the reason.
 	prev, err := e.PreviewDeletes(ctx)
@@ -174,13 +174,13 @@ func TestAutoDeleteAsksPlexToo(t *testing.T) {
 		t.Fatalf("Plex agrees: %+v", prev)
 	}
 	// Someone who isn't a Plex user can't be confirmed.
-	st.SaveDeleteRule(ctx, "radarr", 7, []string{"carol"}, true, 24)
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"carol"}, true, 1440)
 	st.RecordPlay(ctx, m.ID, "carol", time.Now().Add(-72*time.Hour), "trakt-import", "", false)
 	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 0 || len(prev.Skipped) != 1 || !strings.Contains(prev.Skipped[0].Why, "carol isn't a Plex user") {
 		t.Fatalf("not a Plex user: %+v", prev)
 	}
 	// A title Plex doesn't list can't be double-checked either.
-	st.SaveDeleteRule(ctx, "radarr", 7, []string{"alice"}, true, 24)
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"alice"}, true, 1440)
 	st.DB.Exec(`UPDATE plex_items SET deleted_at=1`)
 	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 0 || len(prev.Skipped) != 1 || !strings.Contains(prev.Skipped[0].Why, "Plex doesn't list it") {
 		t.Fatalf("not in Plex: %+v", prev)
@@ -217,11 +217,11 @@ func TestDVRRecordingsAreDeletedFromPlex(t *testing.T) {
 		t.Fatalf("no library is marked as DVR: %+v", prev.Ready)
 	}
 	// The library is chosen but not this show.
-	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"999"}, GraceHours: 24})
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"999"}, GraceMinutes: 1440})
 	if prev, _ := e.PreviewDeletes(ctx); len(prev.Ready) != 0 {
 		t.Fatalf("this show wasn't picked: %+v", prev.Ready)
 	}
-	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"20"}, GraceHours: 24})
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"20"}, GraceMinutes: 1440})
 	prev, err := e.PreviewDeletes(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +292,7 @@ func TestDVRRecordingsAreDeletedFromPlex(t *testing.T) {
 	m4 := model.Media{Kind: model.Episode, ShowTitle: "Jeopardy!", Season: 40, Episode: 4, Title: "x", PlexGUID: "plex://episode/j31", ShowIDs: model.IDs{TVDB: 77}}
 	st.UpsertMedia(ctx, &m4)
 	st.RecordPlay(ctx, m4.ID, "alice", time.Now().Add(-72*time.Hour), "plex-webhook", "", false)
-	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"20"}, GraceHours: 24})
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Users: []string{"alice"}, Shows: []string{"20"}, GraceMinutes: 1440})
 	prev, err = e.PreviewDeletes(ctx)
 	if err != nil {
 		t.Fatal(err)

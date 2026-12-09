@@ -19,8 +19,7 @@ func TestDeleteNowAsksForTickedFiles(t *testing.T) {
 		t.Error("the delete button belongs on the preview, after the list")
 	}
 	// Nothing ready: the preview has no delete button.
-	if p := c.get("/autodelete?preview=1").Body.String(); !strings.Contains(p, "Nothing is ready to delete.") || !strings.Contains(p, "Watched, still waiting") ||
-		!strings.Contains(p, "Nothing is waiting.") || strings.Contains(p, `action="/autodelete/now"`) {
+	if p := c.get("/autodelete?preview=1").Body.String(); !strings.Contains(p, "Nothing is ready to delete.") || strings.Contains(p, `action="/autodelete/now"`) {
 		t.Error("with nothing ready there is nothing to delete now")
 	}
 	// Nothing ticked: nothing happens.

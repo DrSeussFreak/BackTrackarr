@@ -33,35 +33,41 @@ const dvrRulesKey = "autodelete|dvr"
 
 // DVRRules is which recordings may be deleted.
 type DVRRules struct {
-	Libraries  []string `json:"libraries"`   // Plex libraries that hold recordings
-	Users      []string `json:"users"`       // everyone who must watch first
-	Whole      bool     `json:"whole"`       // every show in those libraries
-	Shows      []string `json:"shows"`       // else these, by Plex library key
-	GraceHours int      `json:"grace_hours"` // hours after the last watch
+	Libraries    []string `json:"libraries"`     // Plex libraries that hold recordings
+	Users        []string `json:"users"`         // everyone who must watch first
+	Whole        bool     `json:"whole"`         // every show in those libraries
+	Shows        []string `json:"shows"`         // else these, by Plex library key
+	GraceMinutes int      `json:"grace_minutes"` // minutes after the last watch
 	// NoReplace turns off: once Sonarr has its own copy of an episode, the .ts
 	// recording of it is deleted, watched or not. That is on by default.
 	NoReplace bool `json:"no_replace,omitempty"`
 }
 
 func (e *Engine) DVRRules(ctx context.Context) DVRRules {
-	r := DVRRules{GraceHours: 24}
+	r := DVRRules{GraceMinutes: 24 * 60}
 	if v, _ := e.st.GetKV(ctx, dvrRulesKey); v != "" {
 		_ = json.Unmarshal([]byte(v), &r)
-		// Saved before waits were in hours: the same length, in hours.
+		// Saved before waits were in minutes: the same length, in minutes.
 		var old struct {
-			Days  *int `json:"grace_days"`
-			Hours *int `json:"grace_hours"`
+			Days    *int `json:"grace_days"`
+			Hours   *int `json:"grace_hours"`
+			Minutes *int `json:"grace_minutes"`
 		}
-		if json.Unmarshal([]byte(v), &old) == nil && old.Hours == nil && old.Days != nil {
-			r.GraceHours = *old.Days * 24
+		if json.Unmarshal([]byte(v), &old) == nil && old.Minutes == nil {
+			switch {
+			case old.Hours != nil:
+				r.GraceMinutes = *old.Hours * 60
+			case old.Days != nil:
+				r.GraceMinutes = *old.Days * 24 * 60
+			}
 		}
 	}
 	return r
 }
 
 func (e *Engine) SetDVRRules(ctx context.Context, r DVRRules) error {
-	if r.GraceHours < 0 {
-		r.GraceHours = 0
+	if r.GraceMinutes < 0 {
+		r.GraceMinutes = 0
 	}
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -278,7 +284,7 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 	if err != nil {
 		return nil, nil, []string{"Sonarr's folders couldn't be read, so DVR recordings were skipped"}
 	}
-	cutoff := time.Now().Add(-time.Duration(rules.GraceHours) * time.Hour).Unix()
+	cutoff := time.Now().Add(-time.Duration(rules.GraceMinutes) * time.Minute).Unix()
 	var picked []store.PlexEntry
 	for _, sh := range shows {
 		if rules.Whole || inList(rules.Shows, sh.RatingKey) || chosen[strings.ToLower(sh.Title)] {

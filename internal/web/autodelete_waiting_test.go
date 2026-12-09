@@ -31,15 +31,15 @@ func TestWaitingFilesOnThePreview(t *testing.T) {
 		Instance: "radarr", Kind: "movie", Title: "Jimmy's Heist", Item: "Jimmy's Heist", Key: "arr|radarr|movie|70",
 		Users: []string{"Alex"}, LastWatch: due - 3600, DueAt: due}}, "NoLibrary": []string{"Severance", "The White Lotus"}})
 	page := w.Body.String()
-	for _, want := range []string{"Watched, still waiting", `class="now-tick wait-tick" name="key" value="arr|radarr|movie|70" form="delete-now" aria-label`,
-		`<span class="tag">movie</span>`, ">Delete now</button>", `id="delete-now"`, "Delete the ticked files now", "Nothing is ready to delete.",
+	for _, want := range []string{"whether or not its wait is over", `class="now-tick" name="key" value="arr|radarr|movie|70" form="delete-now" checked aria-label`,
+		"when its wait ends", `id="delete-now"`, "Delete the ticked files now",
 		"2 titles have no Plex play yet, so their libraries aren't known.", "Severance, The White Lotus"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}
 	}
-	if strings.Contains(page, `wait-tick" name="key" value="arr|radarr|movie|70" form="delete-now" checked`) {
-		t.Error("a waiting file must start unticked")
+	if strings.Contains(page, "Nothing is ready to delete.") {
+		t.Error("a file inside its wait is still ready to delete")
 	}
 	if strings.Contains(page, "Permanently delete Jimmy's Heist") {
 		t.Error("the title must be escaped inside the confirm script")

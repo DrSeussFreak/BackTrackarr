@@ -29,7 +29,7 @@ func TestCombiningTwoNamesForOnePerson(t *testing.T) {
 	st.RecordPlay(ctx, heat.ID, "Gwen", at.Add(-2*time.Hour), "plex-webhook", "", false)
 	st.SetRatingFrom(ctx, heat.ID, "gwenfederman", 9, at, "test")
 	st.SaveArrItem(ctx, store.ArrItem{Instance: "radarr", ArrID: 7, Kind: "movie", Title: "Heat", TMDB: 3, Data: []byte(`{}`)})
-	st.SaveDeleteRule(ctx, "radarr", 7, []string{"gwenfederman", "Gwen"}, true, 1)
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"gwenfederman", "Gwen"}, true, 60)
 	st.SetKV(ctx, "people|plex", fmt.Sprintf(`{"names":["Gwen","gwenfederman"],"pairs":[["Gwen","gwenfederman"]],"at":%d}`, time.Now().Unix()))
 	st.SetKV(ctx, "people|settings", `{"recent_days":90,"hide":["gwenfederman"],"names":{"gwenfederman":"Mom"}}`)
 

@@ -69,19 +69,35 @@ func TestAutoDeleteChecksRightAfterAWatch(t *testing.T) {
 	})
 }
 
-func TestNewWaitHoursDefaults(t *testing.T) {
-	if (DeleteOptions{}).NewWaitHours() != 24 {
-		t.Fatal("the wait starts at one day")
+func TestNewWaitMinutesDefaults(t *testing.T) {
+	if (DeleteOptions{}).NewWaitMinutes() != 60 {
+		t.Fatal("the wait starts at 60 minutes")
 	}
-	zero, two := 0, 2
-	if (DeleteOptions{WaitHours: &zero}).NewWaitHours() != 0 {
+	zero, two, five := 0, 2, 5
+	if (DeleteOptions{WaitMinutes: &zero}).NewWaitMinutes() != 0 {
 		t.Fatal("0 must stay 0: it means as soon as it's watched")
 	}
-	// Saved before waits were in hours.
-	if (DeleteOptions{WaitDays: &two}).NewWaitHours() != 48 || (DeleteOptions{WaitDays: &zero}).NewWaitHours() != 0 {
-		t.Fatal("a wait saved in days is the same length in hours")
+	// Saved before waits were in minutes.
+	if (DeleteOptions{WaitHours: &two}).NewWaitMinutes() != 120 || (DeleteOptions{WaitDays: &two}).NewWaitMinutes() != 48*60 {
+		t.Fatal("a wait saved in hours or days is the same length in minutes")
 	}
-	if (DeleteOptions{WaitDays: &two, WaitHours: &zero}).NewWaitHours() != 0 {
-		t.Fatal("hours win once saved")
+	if (DeleteOptions{WaitDays: &two, WaitHours: &zero, WaitMinutes: &five}).NewWaitMinutes() != 5 {
+		t.Fatal("minutes win once saved")
+	}
+}
+
+// Once ever, ticked DVR recordings wait 5 minutes; later changes stay.
+func TestDVRMinutesOnce(t *testing.T) {
+	e, _ := deleteEngine(t, "http://127.0.0.1:1")
+	ctx := context.Background()
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Shows: []string{"20"}, GraceMinutes: 60})
+	e.FoldSharedWait(ctx)
+	if got := e.DVRRules(ctx).GraceMinutes; got != 5 {
+		t.Fatalf("ticked DVR wait after the change: %d", got)
+	}
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}, Shows: []string{"20"}, GraceMinutes: 30})
+	e.FoldSharedWait(ctx)
+	if got := e.DVRRules(ctx).GraceMinutes; got != 30 {
+		t.Fatalf("the one-time change ran again: %d", got)
 	}
 }

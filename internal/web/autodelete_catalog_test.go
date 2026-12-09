@@ -55,7 +55,7 @@ func TestAutoDeleteCatalogHasARulePerTitle(t *testing.T) {
 	rules, _ := st.ActiveDeleteRules(ctx)
 	got := map[string]string{}
 	for _, r := range rules {
-		got[r.Title] = strings.Join(r.Users, "+") + "/" + string(rune('0'+r.GraceHours))
+		got[r.Title] = strings.Join(r.Users, "+") + "/" + string(rune('0'+r.GraceMinutes))
 	}
 	if len(got) != 2 || got["Andor"] != "Alex+Sam/3" || got["Jeopardy!"] != "sam/0" {
 		t.Fatalf("rules: %v", got)

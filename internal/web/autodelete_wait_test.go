@@ -22,10 +22,10 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st.SaveDeleteRule(ctx, "radarr", 8, []string{"sam"}, true, 5) // its own wait, which must not change
+	st.SaveDeleteRule(ctx, "radarr", 8, []string{"sam"}, true, 300) // its own wait, which must not change
 
 	page := c.get("/autodelete").Body.String()
-	for _, want := range []string{`name="default_grace" min="0" value="24"`, `name="grace|sonarr|5" min="0" value="24"`, `name="was|sonarr|5" value="false||24"`, "0 deletes as soon as it has been watched</b>, 3 deletes 3 hours after", "> hours</td>"} {
+	for _, want := range []string{`name="default_grace" min="0" value="60"`, `name="grace|sonarr|5" min="0" value="60"`, `name="was|sonarr|5" value="false||60"`, "0 deletes as soon as it has been watched</b>, 60 deletes an hour after", "> min</td>", "> minutes</label>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}
@@ -33,9 +33,9 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 
 	// Tick Andor with a wait of 0 and make 0 the wait for new titles.
 	w := c.form("/autodelete/rules", url.Values{"row": {"sonarr|5", "radarr|7", "radarr|8"}, "default_people": {"sam"}, "default_grace": {"0"},
-		"was|sonarr|5": {"false||24"}, "on|sonarr|5": {"1"}, "people|sonarr|5": {""}, "grace|sonarr|5": {"0"},
-		"was|radarr|7": {"false||24"}, "people|radarr|7": {""}, "grace|radarr|7": {"24"},
-		"was|radarr|8": {"true|sam|5"}, "on|radarr|8": {"1"}, "people|radarr|8": {"sam"}, "grace|radarr|8": {"5"}})
+		"was|sonarr|5": {"false||60"}, "on|sonarr|5": {"1"}, "people|sonarr|5": {""}, "grace|sonarr|5": {"0"},
+		"was|radarr|7": {"false||60"}, "people|radarr|7": {""}, "grace|radarr|7": {"60"},
+		"was|radarr|8": {"true|sam|300"}, "on|radarr|8": {"1"}, "people|radarr|8": {"sam"}, "grace|radarr|8": {"300"}})
 	if w.Code != 303 {
 		t.Fatalf("save: %d", w.Code)
 	}
@@ -43,7 +43,7 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 	for _, want := range []string{"Saved 1 title.", "1 with a wait of 0 goes as soon as it has been watched.",
 		`name="default_grace" min="0" value="0"`, `name="grace|sonarr|5" min="0" value="0"`,
 		`name="grace|radarr|7" min="0" value="0"`, `name="was|radarr|7" value="false||0"`, // no rule yet: shows the new usual wait
-		`name="grace|radarr|8" min="0" value="5"`} {
+		`name="grace|radarr|8" min="0" value="300"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("after saving, page should contain %q", want)
 		}
@@ -51,9 +51,9 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 	rules, _ := st.ActiveDeleteRules(ctx)
 	got := map[string]int{}
 	for _, r := range rules {
-		got[r.Title] = r.GraceHours
+		got[r.Title] = r.GraceMinutes
 	}
-	if len(got) != 2 || got["Andor"] != 0 || got["Ronin"] != 5 {
+	if len(got) != 2 || got["Andor"] != 0 || got["Ronin"] != 300 {
 		t.Fatalf("rules: %v", got)
 	}
 

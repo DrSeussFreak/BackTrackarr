@@ -24,7 +24,8 @@ import (
 //	8: sessions.player and source (Now Playing), auto-delete tables
 //	13: autodelete_rules.grace_hours: each title's own wait is in hours, not days
 //	14: plays.product and sessions.product: the player app (e.g. Plezy) from Plex sessions
-const schemaVersion = 14
+//	15: autodelete_rules.grace_minutes: waits are in minutes; once, every ticked title's wait became 5 minutes
+const schemaVersion = 15
 
 func hasTable(db *sql.DB, name string) (bool, error) {
 	var n int
@@ -118,6 +119,19 @@ func migrate(db *sql.DB) error {
 		for _, table := range []string{"plays", "sessions"} {
 			if err := addColumn(db, table, "product", "TEXT"); err != nil {
 				return fmt.Errorf("to version 14: %w", err)
+			}
+		}
+	}
+	if ver < 15 {
+		// Waits are in minutes now. Each carries over at the same length,
+		// except that every title ticked at the time was asked to go to 5
+		// minutes, once. Later changes are the user's own.
+		if err := addColumn(db, "autodelete_rules", "grace_minutes", "INTEGER NOT NULL DEFAULT 60"); err != nil {
+			return fmt.Errorf("to version 15: %w", err)
+		}
+		if ok, _ := hasTable(db, "autodelete_rules"); ok {
+			if _, err := db.Exec(`UPDATE autodelete_rules SET grace_minutes = CASE WHEN enabled=1 THEN 5 ELSE grace_hours * 60 END`); err != nil {
+				return fmt.Errorf("to version 15: %w", err)
 			}
 		}
 	}

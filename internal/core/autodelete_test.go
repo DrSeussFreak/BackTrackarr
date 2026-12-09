@@ -118,7 +118,7 @@ func TestAutoDeleteRequiresEveryoneAndTheSwitch(t *testing.T) {
 	if err := e.RunAutoDeleteOnce(ctx, nop); err != nil || len(arr.writes()) != 0 {
 		t.Fatalf("default must delete nothing: %v %v", arr.writes(), err)
 	}
-	if err := st.SaveDeleteRule(ctx, "sonarr", 5, []string{"alex", "SAM"}, true, 24); err != nil {
+	if err := st.SaveDeleteRule(ctx, "sonarr", 5, []string{"alex", "SAM"}, true, 1440); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.RunAutoDeleteOnce(ctx, nop); err != nil || len(arr.writes()) != 0 {
@@ -185,7 +185,7 @@ func TestAutoDeleteGraceAndMovie(t *testing.T) {
 	m := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{TMDB: 949}}
 	st.UpsertMedia(ctx, &m)
 	st.RecordPlay(ctx, m.ID, "Alex", time.Now().Add(-2*time.Hour), "test", "", false)
-	st.SaveDeleteRule(ctx, "radarr", 7, []string{"Alex"}, true, 24)
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"Alex"}, true, 1440)
 	e.RunAutoDeleteOnce(ctx, func(string) {})
 	if len(arr.writes()) != 0 {
 		t.Fatalf("inside the waiting period: %v", arr.writes())
