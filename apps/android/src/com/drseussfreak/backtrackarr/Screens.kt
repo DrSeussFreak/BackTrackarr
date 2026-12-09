@@ -227,7 +227,11 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
                 if (child != null && y + v.height >= child.height - ui.dp(600) && next.isNotEmpty() && !loading) more()
             }
         }
-        column.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        // Pull down from the top to load the newest plays.
+        column.addView(PullRefresh(app, ui) { done ->
+            pullDone = done
+            loadFirst()
+        }.apply { setContent(scroll) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
         loadFirst()
         return column
     }
@@ -270,6 +274,7 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
         Api.async({ Api.json(app, path) }, { d ->
             if (my != gen) return@async
             loading = false
+            pulled()
             next = d.optString("next")
             add(d.list("items"))
             footer.removeAllViews()
@@ -284,6 +289,7 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
         }, { e ->
             if (my != gen) return@async
             loading = false
+            pulled()
             if (count == 0) app.showProblem(footer, e) { loadFirst() }
             else {
                 footer.removeAllViews()
@@ -293,6 +299,12 @@ class HistoryScreen(app: MainActivity) : Screen(app) {
     }
 
     private var group: LinearLayout? = null
+    private var pullDone: (() -> Unit)? = null
+
+    private fun pulled() {
+        pullDone?.invoke()
+        pullDone = null
+    }
 
     private fun add(items: List<JSONObject>) {
         for (p in items) {

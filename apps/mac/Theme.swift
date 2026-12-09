@@ -448,6 +448,54 @@ struct FlashLine: View {
     }
 }
 
+/// Whether a page is reloading, and when it last loaded. Loaded passes it
+/// down so a RefreshButton can show a spinner and "Updated 3:42 PM".
+struct LoadStatus: Equatable {
+    var loading = false
+    var updated: Date?
+}
+
+private struct LoadStatusKey: EnvironmentKey {
+    static let defaultValue = LoadStatus()
+}
+
+extension EnvironmentValues {
+    var loadStatus: LoadStatus {
+        get { self[LoadStatusKey.self] }
+        set { self[LoadStatusKey.self] = newValue }
+    }
+}
+
+/// A plain Refresh button: spins while loading, says when it last loaded,
+/// and answers ⌘R.
+struct RefreshButton: View {
+    let reload: () -> Void
+    @Environment(\.loadStatus) private var status
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let at = status.updated, !status.loading {
+                Text("Updated " + at.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+            }
+            Button { reload() } label: {
+                HStack(spacing: 6) {
+                    if status.loading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Text(status.loading ? "Refreshing…" : "Refresh")
+                }
+            }
+            .buttonStyle(AccentButtonStyle())
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(status.loading)
+            .help("Load the latest (⌘R)")
+        }
+    }
+}
+
 /// Loads something for a page and shows it, a spinner, or what went wrong.
 struct Loaded<T, Content: View>: View {
     let key: String
@@ -458,6 +506,7 @@ struct Loaded<T, Content: View>: View {
     @State private var problem: String?
     @State private var shownKey = ""
     @State private var again = 0
+    @State private var status = LoadStatus()
 
     var body: some View {
         Group {
@@ -469,11 +518,15 @@ struct Loaded<T, Content: View>: View {
                 LoadingView()
             }
         }
+        .environment(\.loadStatus, status)
         .task(id: key + "#\(again)") {
             if shownKey != key { value = nil; shownKey = key }
             problem = nil
+            status.loading = true
+            defer { status.loading = false }
             do {
                 value = try await load()
+                status.updated = Date()
             } catch is CancellationError {
             } catch APIError.signIn {
             } catch {

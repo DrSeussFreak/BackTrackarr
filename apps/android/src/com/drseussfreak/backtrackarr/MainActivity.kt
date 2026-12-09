@@ -51,10 +51,20 @@ abstract class Screen(val app: MainActivity) {
 abstract class DataScreen<T>(app: MainActivity) : Screen(app) {
     protected val box = FrameLayout(app)
     private var gen = 0
+    private var pullDone: (() -> Unit)? = null
 
     override fun build(): View {
         load(false)
-        return box
+        // Pull down from the top to load the page again.
+        return PullRefresh(app, ui) { done ->
+            pullDone = done
+            load(true)
+        }.apply { setContent(box) }
+    }
+
+    private fun pulled() {
+        pullDone?.invoke()
+        pullDone = null
     }
 
     protected abstract fun fetch(): T
@@ -77,8 +87,14 @@ abstract class DataScreen<T>(app: MainActivity) : Screen(app) {
                 val v = render(d)
                 box.addView(v)
                 if (keep && v is ScrollView) v.post { v.scrollTo(0, y) }
+                pulled()
             }
-        }, { e -> if (my == gen) app.showProblem(box, e) { load(false) } })
+        }, { e ->
+            if (my == gen) {
+                pulled()
+                app.showProblem(box, e) { load(false) }
+            }
+        })
     }
 }
 

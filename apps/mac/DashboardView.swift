@@ -23,8 +23,7 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     PageTitle(title: "Home", subtitle: state.viewerLabel == "Everyone" ? "Everyone's watching" : state.viewerLabel + "'s watching") {
-                        Button { reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                            .buttonStyle(GhostButtonStyle())
+                        RefreshButton(reload: reload)
                     }
                     if !data.playing.isEmpty { NowPlayingPanel(rows: data.playing) }
                     ContinueWatching(next: data.upNext)
@@ -37,6 +36,14 @@ struct DashboardView: View {
                 .padding(24)
                 .frame(maxWidth: 1200, alignment: .leading)
                 .frame(maxWidth: .infinity)
+            }
+            // Now playing changes by the minute: refresh on its own while Home is open.
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    if Task.isCancelled { break }
+                    reload()
+                }
             }
         }
     }
