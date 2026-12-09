@@ -21,6 +21,7 @@ type NowPlayingRow struct {
 	Progress  float64     `json:"progress"`
 	UpdatedAt int64       `json:"updated_at"`
 	Player    string      `json:"player,omitempty"`
+	Product   string      `json:"product,omitempty"` // the player app, e.g. "Plezy"
 	Source    string      `json:"source,omitempty"`
 	Media     model.Media `json:"media"`
 	Display   string      `json:"display"`
@@ -33,7 +34,7 @@ type NowPlayingRow struct {
 // NowPlaying lists current sessions. A source can vanish without saying it
 // stopped, so sessions that have gone quiet for too long are left out.
 func (s *Store) NowPlaying(ctx context.Context) ([]NowPlayingRow, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT s.key, s.user, s.state, s.progress, s.updated_at, COALESCE(s.player,''), COALESCE(s.source,''), s.scrobbled, `+mediaCols+`
+	rows, err := s.DB.QueryContext(ctx, `SELECT s.key, s.user, s.state, s.progress, s.updated_at, COALESCE(s.player,''), COALESCE(s.product,''), COALESCE(s.source,''), s.scrobbled, `+mediaCols+`
 		FROM sessions s JOIN media m ON m.id=s.media_id WHERE s.state IN (?,?,?) AND COALESCE(s.source,'')<>'plex-mark' ORDER BY s.updated_at DESC LIMIT 50`,
 		model.ActStart, model.ActPause, model.ActWatched)
 	if err != nil {
@@ -44,7 +45,7 @@ func (s *Store) NowPlaying(ctx context.Context) ([]NowPlayingRow, error) {
 	out := []NowPlayingRow{}
 	for rows.Next() {
 		var r NowPlayingRow
-		dest := append([]any{&r.Key, &r.User, &r.State, &r.Progress, &r.UpdatedAt, &r.Player, &r.Source, &r.Counted}, mediaDest(&r.Media)...)
+		dest := append([]any{&r.Key, &r.User, &r.State, &r.Progress, &r.UpdatedAt, &r.Player, &r.Product, &r.Source, &r.Counted}, mediaDest(&r.Media)...)
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}

@@ -225,6 +225,8 @@ func (e *Engine) ArchivePlex(ctx context.Context, full bool, report func(string)
 	if full {
 		_ = e.st.SetKV(ctx, "plex_archive_full_at", now)
 	}
+	// A playlists backup file beside the database backups, when they changed.
+	e.autoPlaylistBackup(ctx, report)
 	report(fmt.Sprintf("done: %d items checked, %d new or changed, %d marked deleted, %d lists (%d changed)",
 		n.seen, n.changed, n.deleted, n.lists, n.listsChanged))
 	return nil

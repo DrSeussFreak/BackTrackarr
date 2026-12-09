@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -15,6 +17,8 @@ func (s *Server) routesHealth(admin *http.ServeMux) {
 	admin.HandleFunc("POST /health/backups/check", s.healthVerifyBackups)
 	admin.HandleFunc("POST /health/standard", s.healthStandard)
 	admin.HandleFunc("POST /health/backups/compress", s.healthCompressBackups)
+	admin.HandleFunc("POST /health/backups/parts", s.healthBackupParts)
+	admin.HandleFunc("POST /health/backups/restore-parts", s.healthRestoreParts)
 }
 
 func size(n int64) string {
@@ -42,11 +46,17 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 		label := map[string]string{"standard": "Standard (7z, AES-256)", "encrypted": "BackTrackarr only (.btbak)", "plain": "Not encrypted"}[b.Format]
 		rows = append(rows, backupRow{b, size(b.Size), label})
 	}
+	choice := s.st.BackupPartsChoice(ctx)
+	chosen := map[string]bool{}
+	for _, k := range choice {
+		chosen[k] = true
+	}
 	rep := s.eng.LastHealth(ctx)
 	data := M{"Title": "Health", "Nav": "health", "Flash": takeFlash(w, r), "Report": rep, "Backups": rows,
 		"Size": size(stats.Size), "WAL": size(stats.WAL), "Free": size(stats.DiskFree), "Wasted": size(stats.Wasted()), "HasWaste": stats.Wasted() > 16<<20,
 		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
-		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups())}
+		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups()),
+		"Parts": store.BackupParts, "Chosen": chosen, "Everything": len(choice) == 0, "ChoiceText": store.PartsText(choice)}
 	if rep != nil && rep.GrowthDay > 0 {
 		sign := "+"
 		g := rep.Growth
@@ -100,4 +110,50 @@ func (s *Server) healthStandard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, "/health", "Standard backups are on. Press Back up now to make the first one.")
+}
+
+// healthBackupParts saves what new backups hold: everything, or the parts ticked.
+func (s *Server) healthBackupParts(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.fail(w, err)
+		return
+	}
+	var parts []string
+	if r.FormValue("what") == "some" {
+		parts = store.CleanParts(r.Form["part"])
+		if len(parts) == 0 && len(r.Form["part"]) == 0 {
+			s.flash(w, r, "/health", "Tick at least one part, or choose Everything.")
+			return
+		}
+	}
+	if err := s.st.SetBackupPartsChoice(r.Context(), parts); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.flash(w, r, "/health", "New backups will hold: "+store.PartsText(parts)+".")
+}
+
+// healthRestoreParts puts back the parts one backup holds, leaving the rest alone.
+func (s *Server) healthRestoreParts(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(r.FormValue("name"))
+	var found *store.BackupFile
+	for _, b := range s.st.Backups(r.Context()) {
+		if b.Name == name {
+			found = &b
+			break
+		}
+	}
+	if found == nil {
+		s.flash(w, r, "/health", "That backup is no longer kept.")
+		return
+	}
+	path, what := found.Path, found.PartsText()
+	s.eng.Jobs.Start(s.eng.Context(), "restore "+what+" ← "+name, func(ctx context.Context, report func(string)) error {
+		res, err := s.st.RestoreParts(ctx, path, report)
+		if err == nil {
+			report(fmt.Sprintf("put back %s: %d rows. Everything else was left as it was.", store.PartsText(res.Parts), res.Rows))
+		}
+		return err
+	})
+	s.flash(w, r, "/health", "Putting back "+what+" from "+name+". Everything else stays as it is.")
 }

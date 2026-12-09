@@ -1,9 +1,11 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -230,5 +232,206 @@ func TestThemeFollowsSignIn(t *testing.T) {
 	}
 	if css := phone.get("/theme.css").Body.String(); !strings.Contains(css, "#654321") {
 		t.Fatalf("first device didn't pick up the new look: %s", css)
+	}
+}
+
+// Every ready-made theme is already clean, and the ones with their own
+// colours are readable: text on background and cards, the accent on both,
+// and button text on the accent.
+func TestThemePresetsReadable(t *testing.T) {
+	ps := themePresets()
+	if len(ps) < 60 {
+		t.Fatalf("only %d presets", len(ps))
+	}
+	// Every preset shows in exactly one group, in order, and no group is empty.
+	seen := 0
+	for _, sec := range themePresetSections() {
+		if len(sec.Cards) == 0 {
+			t.Errorf("group %q is empty", sec.Name)
+		}
+		for _, c := range sec.Cards {
+			if c.Index != seen || ps[c.Index] != c.Theme {
+				t.Errorf("group %q: card %q has index %d, want %d", sec.Name, c.Name, c.Index, seen)
+			}
+			seen++
+		}
+	}
+	if seen != len(ps) {
+		t.Errorf("groups show %d presets, want all %d", seen, len(ps))
+	}
+	for _, r := range themePresetRows {
+		if !slices.Contains(themePresetGroups, r.group) {
+			t.Errorf("preset %q is in unknown group %q", r.name, r.group)
+		}
+	}
+	names := map[string]bool{}
+	light, dark := 0, 0
+	for _, p := range ps {
+		if p != p.normalize() {
+			t.Errorf("preset %q is not normalized", p.Name)
+		}
+		if p.Name == "" || names[p.Name] {
+			t.Errorf("preset name %q empty or repeated", p.Name)
+		}
+		names[p.Name] = true
+		if p.Title != "" {
+			t.Errorf("preset %q sets a title; trying it would wipe the person's own", p.Name)
+		}
+		if p.Bg == "" {
+			continue // built-in colours, which follow light and dark
+		}
+		if p.Ink == "" || p.Panel == "" || p.Accent == "" {
+			t.Errorf("preset %q sets a background but not all its colours", p.Name)
+			continue
+		}
+		for _, c := range []struct {
+			what, a, b string
+			min        float64
+		}{
+			{"text on background", p.Ink, p.Bg, 4.5},
+			{"text on cards", p.Ink, p.Panel, 4.5},
+			{"accent on background", p.Accent, p.Bg, 4.5},
+			{"accent on cards", p.Accent, p.Panel, 4.5},
+			{"button text", accentInk(p.Accent), p.Accent, 4.5},
+		} {
+			if r := contrast(c.a, c.b); r < c.min {
+				t.Errorf("preset %q: %s contrast %.2f, want at least %.1f", p.Name, c.what, r, c.min)
+			}
+		}
+		isDark := luminance(p.Bg) < 0.4
+		if (p.Mode == "dark") != isDark {
+			t.Errorf("preset %q is %s but its background is not", p.Name, p.Mode)
+		}
+		if isDark {
+			dark++
+		} else {
+			light++
+		}
+	}
+	if light < 4 || dark < 4 {
+		t.Errorf("want a mix of light and dark presets, got %d light, %d dark", light, dark)
+	}
+	if !names["Matrix"] {
+		t.Error("the green-on-black Matrix preset is missing")
+	}
+}
+
+func TestThemeTitleClean(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"", ""},
+		{"   ", ""},
+		{"  Our Shows  ", "Our Shows"},
+		{"Fam\x00ily\n TV\t\x7f", "Family TV"},
+		{"evil‮reversed", "evilreversed"},
+		{strings.Repeat("é", 50), strings.Repeat("é", maxTitle)},
+		{"<b>Tags</b> & stuff", "<b>Tags</b> & stuff"}, // escaped by the templates
+	} {
+		if got := cleanTitle(tc.in); got != tc.want {
+			t.Errorf("cleanTitle(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := (Theme{}).brand(); got != "BackTrackarr" {
+		t.Errorf("empty title brand = %q", got)
+	}
+	if got := (Theme{Title: "\x01 \n"}).brand(); got != "BackTrackarr" {
+		t.Errorf("control-only title brand = %q", got)
+	}
+	if got := (Theme{Title: strings.Repeat("x", 60)}).normalize().Title; len(got) != maxTitle {
+		t.Errorf("normalize kept %d characters of the title", len(got))
+	}
+}
+
+// A theme file, as the page's Download button writes it, loads back with
+// its title; the title survives a save and parse too.
+func TestThemeFileTitleRoundTrip(t *testing.T) {
+	file := `{"backtrackarr_theme":1,"name":"Mine","title":"Family TV","mode":"dark","accent":"#00ff41","background":"#000000","text":"#00ff41","cards":"#031a09","corners":0,"font":"mono","size":"normal","css":"a{}"}`
+	got, err := parseTheme(file)
+	if err != nil || got.Title != "Family TV" || got.Accent != "#00ff41" || got.Mode != "dark" {
+		t.Fatalf("theme file: %+v %v", got, err)
+	}
+	raw, _ := json.Marshal(got)
+	back, err := parseTheme(string(raw))
+	if err != nil || back != got {
+		t.Fatalf("round trip: %+v %v, want %+v", back, err, got)
+	}
+	if long, _ := parseTheme(`{"title":"` + strings.Repeat("y", 99) + `"}`); len(long.Title) != maxTitle {
+		t.Fatalf("imported title kept %d characters", len(long.Title))
+	}
+	// The page's download and load both carry the title.
+	h, _ := newTestServer(t, "")
+	body := newClient(t, h, "10.0.0.30").get("/appearance").Body.String()
+	for _, s := range []string{`class="preset-group">Colourful`, `class="preset-group">High contrast`, `name="title"`, `t.title = d.get("title")`, `f.elements.title.value = t.title`, "Previewing — not saved", `id="theme-discard"`, "beforeunload"} {
+		if !strings.Contains(body, s) {
+			t.Errorf("appearance page lacks %q", s)
+		}
+	}
+}
+
+var brandRe = regexp.MustCompile(`<span class="brand-name">([^<]*)</span>`)
+var tabRe = regexp.MustCompile(`<title>([^<]*)</title>`)
+
+func brandOf(t *testing.T, body string) (header, tab string) {
+	t.Helper()
+	b, tt := brandRe.FindStringSubmatch(body), tabRe.FindStringSubmatch(body)
+	if b == nil || tt == nil {
+		t.Fatalf("no brand or <title> in page:\n%s", body[:min(len(body), 1200)])
+	}
+	return b[1], tt[1]
+}
+
+func TestThemeTitleSiteWide(t *testing.T) {
+	h, st := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.31")
+	if hd, tab := brandOf(t, c.get("/history").Body.String()); hd != "BackTrackarr" || !strings.HasSuffix(tab, " · BackTrackarr") {
+		t.Fatalf("default brand %q / %q", hd, tab)
+	}
+	c.form("/appearance", url.Values{"title": {"  Our <Shows> \x07" + strings.Repeat("!", 50)}})
+	raw, _ := st.GetKV(t.Context(), themeKey)
+	saved, _ := parseTheme(raw)
+	if want := cleanTitle("Our <Shows> " + strings.Repeat("!", 50)); saved.Title != want || len([]rune(want)) != maxTitle {
+		t.Fatalf("saved title %q, want %q", saved.Title, want)
+	}
+	body := c.get("/history").Body.String()
+	hd, tab := brandOf(t, body)
+	if !strings.HasPrefix(hd, "Our &lt;Shows&gt; !") || !strings.HasPrefix(tab, "History · Our &lt;Shows&gt;") || strings.Contains(body, "<Shows>") {
+		t.Fatalf("custom title not shown escaped: %q / %q", hd, tab)
+	}
+	// ?nocss=1 drops styling, not the name.
+	if hd, _ := brandOf(t, c.get("/history?nocss=1").Body.String()); !strings.HasPrefix(hd, "Our") {
+		t.Fatalf("nocss lost the title: %q", hd)
+	}
+	// Blank goes back to BackTrackarr.
+	c.form("/appearance", url.Values{"title": {"   "}})
+	if hd, tab := brandOf(t, c.get("/history").Body.String()); hd != "BackTrackarr" || !strings.HasSuffix(tab, " · BackTrackarr") {
+		t.Fatalf("blank title brand %q / %q", hd, tab)
+	}
+}
+
+// The title is part of a person's look; "everyone" makes it the site's.
+func TestThemeTitlePerSignIn(t *testing.T) {
+	h, st := newTestServer(t, "s3cret")
+	me := newClient(t, h, "10.0.0.41")
+	me.form("/login", url.Values{"username": {"admin"}, "password": {"s3cret"}})
+	me.form("/appearance", url.Values{"title": {"Admin's TV"}})
+	if raw, _ := st.GetKV(t.Context(), themeUserPrefix+"admin"); !strings.Contains(raw, `"title":"Admin's TV"`) {
+		t.Fatalf("title not saved to the sign-in: %q", raw)
+	}
+	if hd, _ := brandOf(t, me.get("/history").Body.String()); hd != "Admin&#39;s TV" {
+		t.Fatalf("own title %q", hd)
+	}
+	// Another device, same person.
+	other := newClient(t, h, "10.0.0.42")
+	other.form("/login", url.Values{"username": {"admin"}, "password": {"s3cret"}})
+	if hd, _ := brandOf(t, other.get("/history").Body.String()); hd != "Admin&#39;s TV" {
+		t.Fatalf("title didn't follow the sign-in: %q", hd)
+	}
+	// Signed out (the sign-in page) keeps the site's name.
+	anon := newClient(t, h, "10.0.0.43")
+	if hd, _ := brandOf(t, anon.get("/login").Body.String()); hd != "BackTrackarr" {
+		t.Fatalf("site title changed without the everyone box: %q", hd)
+	}
+	me.form("/appearance", url.Values{"title": {"Family TV"}, "everyone": {"1"}})
+	if hd, tab := brandOf(t, anon.get("/login").Body.String()); hd != "Family TV" || !strings.HasSuffix(tab, " · Family TV") {
+		t.Fatalf("everyone box ignored for the title: %q / %q", hd, tab)
 	}
 }

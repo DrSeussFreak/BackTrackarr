@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS plays (
   watched_at  INTEGER NOT NULL,
   source      TEXT    NOT NULL,
   player      TEXT,
+  product     TEXT,    -- the player app, e.g. Plezy (live Plex sessions only)
   private     INTEGER NOT NULL DEFAULT 0, -- from a private (e.g. adult) library: kept locally, never sent out
   UNIQUE (media_id, user, watched_at)
 );
@@ -68,7 +69,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   scrobbled   INTEGER NOT NULL DEFAULT 0,
   updated_at  INTEGER NOT NULL,
   player      TEXT,
-  source      TEXT
+  source      TEXT,
+  product     TEXT
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS outbox (

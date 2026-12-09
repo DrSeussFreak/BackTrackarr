@@ -600,6 +600,15 @@ class MainActivity : Activity() {
 
     fun openOutside(target: Uri) {
         val scheme = target.scheme
+        if (isPlezyLink(target)) {
+            // The one custom link allowed: Play in Plezy.
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE))
+            } catch (e: ActivityNotFoundException) {
+                toast("Plezy isn't installed. You can turn off Play in Plezy buttons in Settings.")
+            }
+            return
+        }
         if (!"http".equals(scheme, ignoreCase = true) && !"https".equals(scheme, ignoreCase = true)) {
             return // pages can't launch other apps through custom links
         }

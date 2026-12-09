@@ -55,6 +55,21 @@ type TitleInfo struct {
 	// Built for each page, never cached.
 	Links   []Link         `json:"-"`
 	Library []LibraryEntry `json:"-"`
+	Plex    PlexRef        `json:"-"` // the item on the Plex server, when it is there
+}
+
+// PlexRef names one item on a Plex server: the server's machine identifier
+// and the item's rating key.
+type PlexRef struct {
+	Server string
+	Key    string
+}
+
+func refOf(p *store.PlexEntry) PlexRef {
+	if p == nil {
+		return PlexRef{}
+	}
+	return PlexRef{Server: p.ServerID, Key: p.RatingKey}
 }
 
 func (t TitleInfo) Empty() bool {
@@ -287,6 +302,7 @@ func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
 	info = info.addExtras(t)
 	info.Links = webLinks("movie", info.IDs, info.Homepage)
 	info.Library = e.library(ctx, plexHit, "movie", recs)
+	info.Plex = refOf(plexHit)
 	return info
 }
 
@@ -308,6 +324,7 @@ func (e *Engine) ShowInfo(ctx context.Context, show string, tmdbID int) TitleInf
 	info = info.addExtras(t)
 	info.Links = webLinks("tv", info.IDs, info.Homepage)
 	info.Library = e.library(ctx, plexHit, "series", recs)
+	info.Plex = refOf(plexHit)
 	return info
 }
 
@@ -355,6 +372,7 @@ func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
 	if plexHit != nil {
 		info.Library = append(info.Library, LibraryEntry{Where: "Plex", Note: "This episode", URL: e.plexLink(ctx, plexHit.RatingKey)})
 	}
+	info.Plex = refOf(plexHit)
 	for _, l := range show.Library {
 		if l.Where != "Plex" {
 			info.Library = append(info.Library, l)
@@ -430,4 +448,16 @@ func (e *Engine) fetchTMDBImage(ctx context.Context, name string) ([]byte, error
 		return nil, fmt.Errorf("tmdb image: %s", resp.Status)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+}
+
+// SeasonPlex names a season of a show on the Plex server, found through its
+// archived episodes.
+func (e *Engine) SeasonPlex(ctx context.Context, show string, season int) PlexRef {
+	eps, _ := e.st.PlexEpisodes(ctx, show)
+	for _, p := range eps {
+		if p.Season == season && p.ParentKey != "" {
+			return PlexRef{Server: p.ServerID, Key: p.ParentKey}
+		}
+	}
+	return PlexRef{}
 }

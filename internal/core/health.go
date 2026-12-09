@@ -334,7 +334,7 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 
 func (e *Engine) lastGoodBackup(ctx context.Context) string {
 	for _, b := range e.st.Backups(ctx) {
-		if b.Check != nil && b.Check.OK {
+		if b.Check != nil && b.Check.OK && !b.Partial() { // a partial one can't rebuild the server
 			return b.Name
 		}
 	}

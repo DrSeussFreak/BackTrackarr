@@ -249,7 +249,7 @@ class NowPlayingWidget : BaseWidget() {
             line(text, (if (paused) "❚❚ " else "▶ ") + p.optString("display").ifEmpty { Fmt.mediaMain(m) },
                 String.format(Locale.US, "%.0f%%", p.optDouble("progress", 0.0)), if (paused) C.MUTED else C.OK)
             if (each == 2) {
-                muted(text, listOf(p.optString("user"), p.optString("player")).filter { it.isNotEmpty() }.joinToString(" · "))
+                muted(text, listOf(p.optString("user"), playerLabel(p)).filter { it.isNotEmpty() }.joinToString(" · "))
                 text.append("\n")
             }
         }

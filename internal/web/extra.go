@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ func (s *Server) routesExtra(admin *http.ServeMux) {
 	admin.HandleFunc("POST /library/restore/playlists", s.restorePlaylists)
 	admin.HandleFunc("GET /library/playlists/backup", s.playlistBackup)
 	admin.HandleFunc("POST /library/restore/playlists-file", s.restorePlaylistFile)
+	admin.HandleFunc("POST /library/restore/from-backup", s.restoreFromBackup)
 	admin.HandleFunc("POST /library/restore/fields", s.restoreFields)
 	admin.HandleFunc("GET /api/library/export", s.apiLibraryExport)
 	admin.HandleFunc("GET /comics", s.comicsPage)
@@ -249,8 +251,25 @@ func (s *Server) restorePage(w http.ResponseWriter, r *http.Request) {
 	if len(shown) > 200 {
 		shown = shown[:200]
 	}
+	// The playlists backups kept here, newest first, and the chosen one's playlists by owner.
+	files := s.eng.PlaylistFiles()
+	pb := r.URL.Query().Get("pb")
+	if pb == "" && len(files) > 0 {
+		pb = files[0].Name
+	}
+	var owners []playlistOwner
+	var pbErr, pbMade string
+	if pb != "" {
+		if b, err := s.eng.LoadPlaylistFile(pb); err != nil {
+			pbErr = err.Error()
+		} else {
+			owners = groupByOwner(b)
+			pbMade = b.Created
+		}
+	}
 	s.render(w, "restore", M{"Title": "Restore", "Nav": "library", "Servers": sum.Servers, "Machine": machine, "From": from,
 		"Plan": shown, "PlanCount": len(plan), "PlanErr": planErr, "Writes": s.cfg.PlexAllowWrites,
+		"Files": files, "PB": pb, "Owners": owners, "PBErr": pbErr, "PBMade": pbMade,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }
 
@@ -272,7 +291,55 @@ func (s *Server) playlistBackup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// restorePlaylistFile recreates the playlists in an uploaded backup file.
+// playlistOwner is one person's playlists in a playlists backup.
+type playlistOwner struct {
+	Owner     string
+	Playlists []playlistRow
+	Missing   int // ones that existed when the backup was made
+}
+
+type playlistRow struct {
+	Index       int
+	Title, Type string
+	Smart       bool
+	Items       int
+	DeletedAt   int64
+}
+
+func groupByOwner(b *core.PlaylistBackup) []playlistOwner {
+	var out []playlistOwner
+	at := map[string]int{}
+	for i, p := range b.Playlists {
+		owner := p.Owner
+		if owner == "" {
+			continue // can't be put back for anyone
+		}
+		k := strings.ToLower(owner)
+		n, ok := at[k]
+		if !ok {
+			n = len(out)
+			at[k] = n
+			out = append(out, playlistOwner{Owner: owner})
+		}
+		row := playlistRow{Index: i, Title: p.Title, Type: p.ListType, Smart: p.Smart, Items: len(p.Items), DeletedAt: p.DeletedAt}
+		if p.Smart {
+			row.Items = p.ItemCount
+		}
+		out[n].Playlists = append(out[n].Playlists, row)
+		if p.DeletedAt == 0 {
+			out[n].Missing++
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return strings.ToLower(out[a].Owner) < strings.ToLower(out[b].Owner) })
+	for _, o := range out {
+		sort.SliceStable(o.Playlists, func(a, b int) bool {
+			return strings.ToLower(o.Playlists[a].Title) < strings.ToLower(o.Playlists[b].Title)
+		})
+	}
+	return out
+}
+
+// restorePlaylistFile keeps a loaded playlists backup file and shows its playlists.
 func (s *Server) restorePlaylistFile(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 512<<20)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
@@ -286,15 +353,50 @@ func (s *Server) restorePlaylistFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	b, err := core.ReadPlaylistBackup(f)
+	name, err := s.eng.SavePlaylistUpload(f)
 	if err != nil {
 		s.flash(w, r, "/library/restore", "Couldn't use that file: "+err.Error()+".")
 		return
 	}
-	s.eng.Jobs.Start(s.eng.Context(), fmt.Sprintf("restore %d playlists ← backup file", len(b.Playlists)), func(ctx context.Context, report func(string)) error {
-		return s.eng.RestorePlaylistBackup(ctx, b, report)
+	s.flash(w, r, "/library/restore?pb="+url.QueryEscape(name)+"#playlists", "File loaded. Pick what to put back below.")
+}
+
+// restoreFromBackup recreates one playlist, one person's missing playlists,
+// or everyone's, from a playlists backup kept here. New playlists only.
+func (s *Server) restoreFromBackup(w http.ResponseWriter, r *http.Request) {
+	pb := r.FormValue("pb")
+	to := "/library/restore?pb=" + url.QueryEscape(pb) + "#playlists"
+	if !s.cfg.PlexAllowWrites {
+		s.flash(w, r, to, "Nothing was restored: writing to Plex is off. Set PLEX_ALLOW_WRITES=true and restart, then try again.")
+		return
+	}
+	b, err := s.eng.LoadPlaylistFile(pb)
+	if err != nil {
+		s.flash(w, r, to, "Couldn't open that backup: "+err.Error()+".")
+		return
+	}
+	pick := core.PlaylistPick{Index: -1, Owner: r.FormValue("owner")}
+	what := "all missing playlists"
+	if pick.Owner != "" {
+		what = "missing playlists for " + pick.Owner
+	}
+	if v := r.FormValue("i"); v != "" {
+		i, err := strconv.Atoi(v)
+		if err != nil || i < 0 || i >= len(b.Playlists) {
+			s.flash(w, r, to, "That playlist isn't in this backup.")
+			return
+		}
+		pick = core.PlaylistPick{Index: i}
+		what = fmt.Sprintf("%q for %s", b.Playlists[i].Title, b.Playlists[i].Owner)
+	}
+	s.eng.Jobs.Start(s.eng.Context(), "restore "+what+" → plex", func(ctx context.Context, report func(string)) error {
+		t, err := s.eng.RestoreFromBackup(ctx, b, pick, report)
+		if err == nil {
+			report("done: " + t.String())
+		}
+		return err
 	})
-	back(w, r, "/library/restore")
+	s.flash(w, r, to, "Restoring "+what+". Existing playlists are never changed; ones already there are skipped. Progress is under Jobs.")
 }
 
 func (s *Server) restoreFields(w http.ResponseWriter, r *http.Request) {

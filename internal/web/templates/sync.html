@@ -19,7 +19,7 @@
     <tbody>
     {{range .Sinks}}
       <tr>
-        <td><b>{{.Label}}</b><div class="muted mono small">{{.Name}}</div></td>
+        <td><b>{{.Label}}</b><div class="muted mono small">{{.Name}}</div>{{if eq .Name "trakt"}}<div class="muted small">Using Plezy? Connect Trakt in Plezy or here, not both, or plays are sent to Trakt twice.</div>{{end}}</td>
         <td>
           {{if .Problem}}<span class="bad">● address needs fixing</span><div class="muted small">{{.Problem}}</div>{{else if .Ready}}<span class="ok">● connected</span>{{else}}<span class="warn">● not connected</span>{{end}}
           {{with .Auth}}

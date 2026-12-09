@@ -19,6 +19,8 @@ struct WatchExtras: Decodable {
     let watchYear: Int?
     var lists: [WLList]?
     let checkin: OpenCheckin?
+    /// plezy://play?… when the site shows Play in Plezy for this page.
+    let plezy: String?
 }
 
 @MainActor
@@ -73,6 +75,9 @@ struct WatchControls: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            if let link = model.extras?.plezy {
+                PlezyButton(link: link, onDark: onDark)
+            }
             Button { Task { await toggle() } } label: {
                 Text(onList ? "★ On watchlist" : busy ? "☆ Want to watch…" : "☆ Want to watch").lineLimit(1).fixedSize()
             }
@@ -189,6 +194,43 @@ struct WatchControls: View {
             await model.reload()
             (NSApp.delegate as? AppDelegate)?.refreshUpNext()
             if what == "finish" { state.reloadToken += 1 }
+        }
+    }
+}
+
+/// ▶ Play in Plezy: opens the Plezy app, which starts playing the item from
+/// the Plex server. Shown only when the site says so (the setting is on and
+/// the item is in Plex).
+struct PlezyButton: View {
+    let link: String
+    var onDark = true
+
+    var body: some View {
+        if let url = URL(string: link), Web.isPlezyLink(url) {
+            Button { Web.openOutside(url) } label: { Text("▶ Play in Plezy").lineLimit(1).fixedSize() }
+                .modifier(HeroOrGhost(onDark: onDark, on: false))
+                .help("Opens Plezy and starts playing. Needs the Plezy app on this Mac.")
+        }
+    }
+}
+
+/// The Play in Plezy button for a page that has no WatchControls (a season):
+/// it asks the website's page for the link.
+struct PagePlezyButton: View {
+    let page: String
+    var query: [(String, String?)] = []
+    var onDark = false
+    @State private var link: String?
+
+    private struct Found: Decodable { let plezy: String? }
+
+    var body: some View {
+        Group {
+            if let link { PlezyButton(link: link, onDark: onDark) }
+        }
+        .task {
+            let f: Found? = try? await API.shared.page(page, query)
+            link = f?.plezy
         }
     }
 }

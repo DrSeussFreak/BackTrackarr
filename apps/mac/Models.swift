@@ -128,6 +128,7 @@ struct PlayRow: Decodable, Hashable, Identifiable {
     let user: String
     let source: String?
     let player: String?
+    let product: String?
     let `private`: Bool?
     let media: Media
 }
@@ -144,6 +145,7 @@ struct NowPlayingRow: Decodable, Hashable, Identifiable {
     let progress: Double?
     let updatedAt: Int?
     let player: String?
+    let product: String?
     let source: String?
     let media: Media
     let display: String?
@@ -353,4 +355,12 @@ struct RateReply: Decodable {
     let rating: Double?
     let sentTo: [String]?
     let message: String?
+}
+
+/// "Office TV · Plezy": the device, and the player app when Plex named one
+/// that isn't the device's own name.
+func playerLabel(_ player: String?, _ product: String?) -> String? {
+    let p = player ?? "", app = product ?? ""
+    if app.isEmpty || app.caseInsensitiveCompare(p) == .orderedSame { return p.isEmpty ? nil : p }
+    return p.isEmpty ? app : p + " · " + app
 }

@@ -3,17 +3,50 @@
 <p class="muted">Rebuild a new or reinstalled Plex server from the archive of the old one. First let BackTrackarr archive the new server (Library → Archive changes now) so items can be matched by GUID and file path.</p>
 {{if not .Writes}}<p class="warn">Restoring writes to Plex, so it's off by default. Set <code>PLEX_ALLOW_WRITES=true</code> and restart. You can still preview below.</p>{{end}}
 
-<section class="panel">
-  <h2>Playlists backup file</h2>
-  <p class="small">One file with every user's playlists: smart playlists keep their filter, and each playlist keeps its items and earlier versions. Keep it somewhere safe; it can rebuild the playlists on this or any Plex server.</p>
-  <div class="row">
-    <a class="btn ghost" href="/library/playlists/backup">Download playlists backup</a>
-  </div>
-  <form method="post" action="/library/restore/playlists-file" enctype="multipart/form-data" class="row" onsubmit="return confirm('Recreate the playlists in this file for their owners? Playlists that already exist with the same name are skipped. Nothing is replaced or deleted.')">
-    <input type="file" name="file" accept=".json,application/json" required aria-label="Playlists backup file">
-    <button {{if not .Writes}}disabled{{end}}>Restore from this file</button>
+<section class="panel" id="playlists">
+  <h2>Put back playlists</h2>
+  {{if not .Writes}}<p class="warn">Restore buttons are off because writing to Plex is off. Set <code>PLEX_ALLOW_WRITES=true</code> and restart BackTrackarr to use them.</p>{{end}}
+  <p class="small">BackTrackarr saves every user's playlists (smart ones with their filter) each hour when they change, and keeps the last {{len .Files}} saves. Pick one, then press <b>Restore</b>. Restoring only ever <b>adds</b> playlists: it never changes or deletes one, and skips any that are already there with the same name and items.</p>
+  <form method="get" action="/library/restore#playlists" class="row">
+    <label class="small" for="pb">Backup</label>
+    <select id="pb" name="pb" onchange="this.form.submit()">
+      {{$pb := .PB}}{{range .Files}}<option value="{{.Name}}" {{if eq .Name $pb}}selected{{end}}>{{ts .Made}}{{if .Loaded}} (loaded file){{end}}</option>{{else}}<option value="">No playlists backups yet</option>{{end}}
+    </select>
+    <noscript><button class="ghost">Show</button></noscript>
   </form>
-  <p class="muted small">Each playlist goes back to the user who owned it. Ones deleted before the backup was made are left out. Items are matched by GUID and file path, so a backup from an old server works too.</p>
+  <form method="post" action="/library/restore/playlists-file" enctype="multipart/form-data" class="row">
+    <label class="small">Or load a file: <input type="file" name="file" accept=".json,application/json" required aria-label="Playlists backup file" onchange="this.form.submit()"></label>
+    <noscript><button class="ghost">Load</button></noscript>
+    <a class="small" href="/library/playlists/backup">Download playlists backup</a>
+  </form>
+  {{if .PBErr}}<p class="bad">{{.PBErr}}</p>{{end}}
+  {{if .Owners}}
+  {{$pb := .PB}}{{$w := .Writes}}
+  <form method="post" action="/library/restore/from-backup" class="row" onsubmit="return confirm('Restore every missing playlist, for everyone, from this backup? Existing playlists are not changed.')">
+    <input type="hidden" name="pb" value="{{$pb}}">
+    <button {{if not $w}}disabled{{end}}>Restore all missing</button>
+    <span class="muted small">Everyone's playlists, except ones deleted before this backup was made.</span>
+  </form>
+  {{range .Owners}}
+  <h3>{{.Owner}}</h3>
+  <form method="post" action="/library/restore/from-backup" class="row">
+    <input type="hidden" name="pb" value="{{$pb}}"><input type="hidden" name="owner" value="{{.Owner}}">
+    <button class="ghost" {{if not $w}}disabled{{end}}>Restore all missing for {{.Owner}}</button>
+  </form>
+  <div class="scroll"><table>
+    {{range .Playlists}}
+    <tr>
+      <td>{{.Title}}{{if .Smart}} <span class="tag">smart</span>{{end}}{{if .DeletedAt}} <span class="muted small">deleted from Plex {{ts .DeletedAt}}</span>{{end}}</td>
+      <td class="small muted nowrap">{{if .Smart}}filter{{else}}{{.Items}} item{{if ne .Items 1}}s{{end}}{{end}}</td>
+      <td><form method="post" action="/library/restore/from-backup">
+        <input type="hidden" name="pb" value="{{$pb}}"><input type="hidden" name="i" value="{{.Index}}">
+        <button class="ghost" {{if not $w}}disabled{{end}}>Restore</button></form></td>
+    </tr>
+    {{end}}
+  </table></div>
+  {{end}}
+  {{else if and .PB (not .PBErr)}}<p class="muted">This backup has no playlists.</p>{{end}}
+  <p class="muted small">Items are matched by GUID and file path, so a backup from an old server works too. A playlist whose name is already used by a different playlist comes back as "(from backup <i>date</i>)".</p>
 </section>
 
 <section class="panel">

@@ -115,6 +115,7 @@ type Event struct {
 	User     string          `json:"user"`
 	Owner    bool            `json:"owner"`
 	Player   string          `json:"player,omitempty"`
+	Product  string          `json:"product,omitempty"` // the player app, e.g. "Plezy"; only live Plex sessions say
 	Progress float64         `json:"progress"`
 	Rating   float64         `json:"rating,omitempty"`
 	At       time.Time       `json:"at"`

@@ -350,8 +350,8 @@ header.top nav.watchnav::-webkit-scrollbar { display: none; }
 .adminmenu .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 250px; max-height: calc(100vh - 80px); overflow-y: auto; padding: var(--sp-2); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-pop); }
 .adminmenu .menu h3 { margin: var(--sp-2) var(--sp-2) var(--sp-1); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .adminmenu .menu h3:first-child { margin-top: var(--sp-1); }
-.adminmenu .menu a, .adminmenu .menu button.link { display: flex; justify-content: space-between; width: 100%; padding: 7px 10px; border-radius: var(--r-s); color: var(--ink); font-size: 14px; text-align: left; }
-.adminmenu .menu a small { color: var(--muted); font-size: var(--fs-xs); }
+.adminmenu .menu a, .adminmenu .menu button.link { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); width: 100%; padding: 7px 10px; border-radius: var(--r-s); color: var(--ink); font-size: 14px; text-align: left; }
+.adminmenu .menu a small { min-width: 0; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* a hint never runs into its label or wraps; larger text sizes cut it short instead */
 .adminmenu .menu a:hover, .adminmenu .menu button.link:hover { background: var(--bg); text-decoration: none; color: var(--ink); }
 .adminmenu .menu a.on { background: var(--bg); color: var(--accent); font-weight: 600; }
 .adminmenu .menu hr { border: 0; border-top: 1px solid var(--line); margin: var(--sp-2) 0; }

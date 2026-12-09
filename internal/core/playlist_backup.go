@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -99,11 +97,15 @@ type BackupPlaylist struct {
 // WritePlaylistBackup writes every archived playlist, including deleted ones
 // and earlier versions, as a backup file.
 func (e *Engine) WritePlaylistBackup(ctx context.Context, w io.Writer) error {
+	return e.writePlaylistBackup(ctx, w, time.Now().UTC().Format(time.RFC3339))
+}
+
+func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created string) error {
 	lists, err := e.st.Lists(ctx, "", "playlist", "")
 	if err != nil {
 		return err
 	}
-	b := PlaylistBackup{Format: PlaylistBackupFormat, Version: 1, Created: time.Now().UTC().Format(time.RFC3339),
+	b := PlaylistBackup{Format: PlaylistBackupFormat, Version: 1, Created: created,
 		App: "BackTrackarr " + model.Version, Playlists: []BackupPlaylist{}}
 	for _, short := range lists {
 		l, err := e.st.GetList(ctx, short.ID)
@@ -140,37 +142,10 @@ func ReadPlaylistBackup(r io.Reader) (*PlaylistBackup, error) {
 }
 
 // RestorePlaylistBackup recreates each playlist in a backup file for its
-// owner on the current server, as RestorePlaylists does for the archive.
-// Playlists deleted before the backup was made are left out, and ones that
-// already exist (same owner and title) are skipped. Nothing is replaced.
+// owner on the current server. Playlists deleted before the backup was made
+// are left out, and ones already there with the same name and items are
+// skipped. Nothing is replaced.
 func (e *Engine) RestorePlaylistBackup(ctx context.Context, b *PlaylistBackup, report func(string)) error {
-	if err := e.writesAllowed(); err != nil {
-		return err
-	}
-	made, skipped, failed := 0, 0, 0
-	var problems []string
-	for i := range b.Playlists {
-		l := b.Playlists[i].PlexList
-		if l.DeletedAt != 0 || l.Owner == "" {
-			continue
-		}
-		err := e.copyArchived(ctx, &l, CopyRequest{ToUser: l.Owner}, func(string) {})
-		switch {
-		case err == nil:
-			made++
-		case strings.Contains(err.Error(), "already has a playlist"):
-			skipped++
-		default:
-			failed++
-			if len(problems) < 3 {
-				problems = append(problems, fmt.Sprintf("%s (%s): %v", l.Title, l.Owner, err))
-			}
-			e.log.Warn("restore playlist from file", "title", l.Title, "owner", l.Owner, "err", err)
-		}
-		report(fmt.Sprintf("%d created, %d already there, %d failed", made, skipped, failed))
-	}
-	if failed > 0 {
-		return fmt.Errorf("%d created, %d already there, %d failed: %s", made, skipped, failed, strings.Join(problems, "; "))
-	}
-	return nil
+	_, err := e.RestoreFromBackup(ctx, b, PlaylistPick{Index: -1}, report)
+	return err
 }

@@ -136,6 +136,7 @@ struct SeasonView: View {
                             Button { state.open(.show(show)) } label: { Label("All seasons", systemImage: "rectangle.stack") }
                                 .buttonStyle(GhostButtonStyle())
                             DropShowButton(show: show, known: state.droppedFor(d), changed: reload)
+                            PagePlezyButton(page: "/show", query: [("t", show), ("s", String(season))])
                             if (d.watched ?? 0) > 0 {
                                 Button {
                                     unmarking = MarkTarget(kind: "season", show: show, season: season, label: "\(show), \(Fmt.seasonName(season))")

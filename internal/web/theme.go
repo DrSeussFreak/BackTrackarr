@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -30,13 +32,16 @@ const (
 	themeUserPrefix    = "appearance.theme.user." // + user name: that person's own look, follows their sign-in
 	maxCustomCSS       = 64 << 10
 	defaultCorners     = 14 // --r-l in app.css
+	defaultTitle       = "BackTrackarr"
+	maxTitle           = 40 // characters
 )
 
 // Theme is what the Appearance page saves, and what a theme file holds.
 // An empty colour means "use the built-in colour", which follows light/dark.
 type Theme struct {
 	Name    string `json:"name,omitempty"`
-	Mode    string `json:"mode"` // auto, light or dark
+	Title   string `json:"title,omitempty"` // replaces "BackTrackarr" in the header and tab; "" is BackTrackarr
+	Mode    string `json:"mode"`            // auto, light or dark
 	Accent  string `json:"accent"`
 	Bg      string `json:"background"`
 	Ink     string `json:"text"`
@@ -79,27 +84,170 @@ func defaultTheme() Theme {
 	return Theme{Mode: "auto", Corners: defaultCorners, Font: "system", Size: "normal"}
 }
 
-// themePresets are the ready-made themes on the Appearance page.
-func themePresets() []Theme {
+// themePresetGroups orders the ready-made themes on the Appearance page.
+var themePresetGroups = []string{"Follows your device", "Light", "Dark", "Colourful", "High contrast"}
+
+// themePresetRows are the ready-made themes that set their own colours.
+// Text and the accent stay readable (at least 4.5:1) on the background and
+// the cards, and so does button text on the accent; theme_test checks.
+var themePresetRows = []struct {
+	group, name, mode, bg, panel, ink, accent, font string
+	corners                                         int
+	size                                            string
+}{
+	{"Light", "Forest", "light", "#f1f5ee", "#ffffff", "#1c2a1e", "#15803d", "system", 10, "normal"},
+	{"Light", "Paper", "light", "#f6f1e7", "#fffdf8", "#2b2420", "#9a3412", "serif", 4, "normal"},
+	{"Light", "Sky", "light", "#f0f9ff", "#ffffff", "#0c2a3d", "#0369a1", "clean", 14, "normal"},
+	{"Light", "Mint", "light", "#effaf6", "#ffffff", "#0f2e25", "#0f766e", "system", 18, "normal"},
+	{"Light", "Lavender", "light", "#f5f3ff", "#ffffff", "#2e1065", "#6d28d9", "rounded", 14, "normal"},
+	{"Light", "Sunset", "light", "#fff7ed", "#ffffff", "#3b1d0f", "#be123c", "system", 14, "normal"},
+	{"Light", "Snow", "light", "#ffffff", "#f8fafc", "#0f172a", "#2563eb", "clean", 8, "normal"},
+	{"Light", "Linen", "light", "#faf6f0", "#ffffff", "#3a2e22", "#8a4b16", "serif", 10, "normal"},
+	{"Light", "Sage", "light", "#eef2ec", "#f8faf6", "#22301f", "#3f6212", "system", 12, "normal"},
+	{"Light", "Blush", "light", "#fdf2f4", "#ffffff", "#3b1220", "#be185d", "rounded", 18, "normal"},
+	{"Light", "Butter", "light", "#fefbea", "#ffffff", "#33290a", "#a16207", "system", 14, "normal"},
+	{"Light", "Stone", "light", "#f5f5f4", "#ffffff", "#1c1917", "#57534e", "clean", 6, "normal"},
+	{"Light", "Cloud", "light", "#f1f5f9", "#ffffff", "#1e293b", "#4f46e5", "system", 14, "normal"},
+	{"Light", "Peach", "light", "#fff4ee", "#ffffff", "#3d1f12", "#c2410c", "rounded", 20, "normal"},
+	{"Light", "Seafoam", "light", "#ecfdf8", "#ffffff", "#063b30", "#047857", "system", 14, "normal"},
+	{"Light", "Lilac", "light", "#f8f4fc", "#ffffff", "#2c1a3f", "#8b21a8", "system", 16, "normal"},
+	{"Light", "Newsprint", "light", "#f4f1ea", "#fbfaf6", "#111111", "#b91c1c", "serif", 0, "normal"},
+	{"Light", "Notebook", "light", "#fdfdf7", "#ffffff", "#1f2a44", "#1d4ed8", "mono", 4, "normal"},
+	{"Light", "Sand", "light", "#f7f0e1", "#fffaf0", "#3a2f1c", "#9a5b13", "system", 10, "normal"},
+	{"Light", "Ice", "light", "#eff8fb", "#ffffff", "#0b2530", "#0e7490", "clean", 10, "normal"},
+	{"Dark", "Midnight", "dark", "#0f172a", "#1e293b", "#e2e8f0", "#818cf8", "system", 14, "normal"},
+	{"Dark", "Graphite", "dark", "#18181b", "#232327", "#e4e4e7", "#38bdf8", "clean", 14, "normal"},
+	{"Dark", "Plum", "dark", "#1e1526", "#2a1f35", "#ece4f3", "#d8b4fe", "system", 18, "normal"},
+	{"Dark", "Coffee", "dark", "#1c1512", "#2a201b", "#efe6dc", "#f59e0b", "serif", 14, "normal"},
+	{"Dark", "Deep sea", "dark", "#04202b", "#0b3140", "#e0f2f7", "#22d3ee", "system", 14, "normal"},
+	{"Dark", "Matrix", "dark", "#000000", "#031a09", "#00ff41", "#7dff9b", "mono", 0, "normal"},
+	{"Dark", "Charcoal", "dark", "#161615", "#222220", "#efeee9", "#fb923c", "system", 14, "normal"},
+	{"Dark", "Night forest", "dark", "#0d1a12", "#15261b", "#dcefe1", "#4ade80", "system", 10, "normal"},
+	{"Dark", "Wine", "dark", "#1f0d14", "#2d1520", "#f5e1e8", "#fb7185", "system", 16, "normal"},
+	{"Dark", "Ember", "dark", "#1a0f0a", "#291812", "#f6e4d8", "#fb923c", "system", 12, "normal"},
+	{"Dark", "Steel", "dark", "#111827", "#1f2937", "#e5e7eb", "#60a5fa", "clean", 8, "normal"},
+	{"Dark", "Aubergine", "dark", "#1a1024", "#261734", "#eee5f6", "#c084fc", "rounded", 20, "normal"},
+	{"Dark", "Moss", "dark", "#141a10", "#1e2718", "#e3ecd8", "#a3e635", "system", 10, "normal"},
+	{"Dark", "Ink", "dark", "#0b0d12", "#151923", "#d7dce6", "#93c5fd", "serif", 6, "normal"},
+	{"Dark", "Slate night", "dark", "#0f1417", "#1a2227", "#dde6ea", "#2dd4bf", "system", 14, "normal"},
+	{"Dark", "Dusk", "dark", "#1b1530", "#272042", "#e8e4f7", "#f9a8d4", "rounded", 18, "normal"},
+	{"Dark", "Cocoa", "dark", "#201812", "#2e231b", "#f1e7dc", "#e9b872", "serif", 10, "normal"},
+	{"Dark", "Amber screen", "dark", "#0d0a00", "#1a1400", "#ffbf3f", "#ffd27a", "mono", 0, "normal"},
+	{"Dark", "Arctic night", "dark", "#0a1620", "#122230", "#e1eef7", "#7dd3fc", "clean", 12, "normal"},
+	{"Dark", "Velvet", "dark", "#14070f", "#22101a", "#f3e0ea", "#f472b6", "system", 16, "normal"},
+	{"Dark", "Obsidian", "dark", "#050505", "#121212", "#e8e8e8", "#a78bfa", "clean", 8, "normal"},
+	{"Colourful", "Ocean blue", "dark", "#0b3d91", "#0f4cad", "#ffffff", "#ffd166", "rounded", 16, "normal"},
+	{"Colourful", "Tangerine", "light", "#ffe8d1", "#fff6ec", "#3d1a00", "#b23a00", "rounded", 18, "normal"},
+	{"Colourful", "Lemonade", "light", "#fff7b3", "#fffbe0", "#2f2a00", "#8a4b00", "system", 16, "normal"},
+	{"Colourful", "Bubblegum", "light", "#ffd6ec", "#fff0f8", "#3d0a26", "#a3195b", "rounded", 22, "normal"},
+	{"Colourful", "Lime", "light", "#e3f9c2", "#f4fde6", "#1c2e05", "#3f6212", "system", 14, "normal"},
+	{"Colourful", "Grape", "dark", "#3b0a5c", "#4c1475", "#f6eaff", "#ffd60a", "rounded", 18, "normal"},
+	{"Colourful", "Teal pop", "dark", "#004d4d", "#006060", "#ffffff", "#ffe066", "system", 14, "normal"},
+	{"Colourful", "Cherry", "dark", "#5c0a1e", "#740f28", "#fff0f3", "#ffd166", "system", 12, "normal"},
+	{"Colourful", "Royal", "dark", "#1e1b6b", "#2a2690", "#f0efff", "#fcd34d", "serif", 10, "normal"},
+	{"Colourful", "Jungle", "dark", "#0b3b24", "#0f4d2f", "#ecfff3", "#fde047", "system", 14, "normal"},
+	{"Colourful", "Sunrise", "light", "#ffe4c4", "#fff3e3", "#3b1606", "#b8341b", "system", 16, "normal"},
+	{"Colourful", "Sky blue", "light", "#cfe8ff", "#eaf4ff", "#06223f", "#1d4ed8", "rounded", 18, "normal"},
+	{"Colourful", "Retro", "light", "#f4e3c1", "#fbf1dc", "#2d1b0e", "#963812", "mono", 4, "normal"},
+	{"Colourful", "Neon", "dark", "#0a0014", "#160029", "#f3e8ff", "#22ff88", "mono", 8, "normal"},
+	{"Colourful", "Synthwave", "dark", "#1a0933", "#2a1150", "#fbe7ff", "#ff71ce", "rounded", 14, "normal"},
+	{"Colourful", "Mango", "light", "#ffd98a", "#ffeec4", "#2e1a00", "#8f2d00", "rounded", 20, "normal"},
+	{"Colourful", "Flamingo", "light", "#ffc8d6", "#ffe6ed", "#3a0716", "#9d174d", "system", 18, "normal"},
+	{"Colourful", "Ocean teal", "light", "#bff0ea", "#e3faf7", "#032e2a", "#0f5f58", "system", 14, "normal"},
+	{"High contrast", "High contrast", "light", "#ffffff", "#ffffff", "#000000", "#1d4ed8", "system", 6, "large"},
+	{"High contrast", "High contrast dark", "dark", "#000000", "#121212", "#ffffff", "#facc15", "system", 6, "large"},
+	{"High contrast", "Yellow on black", "dark", "#000000", "#0d0d0d", "#ffff00", "#00ffff", "clean", 4, "large"},
+	{"High contrast", "Black on yellow", "light", "#ffff00", "#fff9a6", "#000000", "#1a1aa6", "clean", 4, "large"},
+	{"High contrast", "White on blue", "dark", "#002b80", "#003399", "#ffffff", "#ffe14d", "clean", 6, "large"},
+}
+
+// themePreset is a ready-made theme and the group it shows in.
+type themePreset struct {
+	Group string
+	Theme Theme
+}
+
+// themePresetList is every ready-made theme, in page order. None sets a
+// title, so trying one keeps the name you typed.
+func themePresetList() []themePreset {
 	d := defaultTheme()
 	mk := func(f func(*Theme)) Theme { t := d; f(&t); return t }
-	return []Theme{
-		mk(func(t *Theme) { t.Name = "Standard" }),
-		mk(func(t *Theme) {
-			t.Name, t.Mode, t.Accent, t.Bg, t.Ink, t.Panel = "Midnight", "dark", "#818cf8", "#0f172a", "#e2e8f0", "#1e293b"
-		}),
-		mk(func(t *Theme) {
-			t.Name, t.Mode, t.Accent, t.Bg, t.Ink, t.Panel, t.Corners = "Forest", "light", "#15803d", "#f1f5ee", "#1c2a1e", "#ffffff", 10
-		}),
-		mk(func(t *Theme) {
-			t.Name, t.Mode, t.Accent, t.Bg, t.Ink, t.Panel, t.Font, t.Corners = "Paper", "light", "#9a3412", "#f6f1e7", "#2b2420", "#fffdf8", "serif", 4
-		}),
-		mk(func(t *Theme) { t.Name, t.Accent = "Ocean", "#0369a1" }),
-		mk(func(t *Theme) { t.Name, t.Accent, t.Font, t.Corners = "Cosy", "#be185d", "rounded", 22 }),
-		mk(func(t *Theme) {
-			t.Name, t.Mode, t.Accent, t.Bg, t.Ink, t.Panel, t.Size, t.Corners = "High contrast", "light", "#1d4ed8", "#ffffff", "#000000", "#ffffff", "large", 6
-		}),
+	auto := themePresetGroups[0]
+	out := []themePreset{
+		{auto, mk(func(t *Theme) { t.Name = "Standard" })},
+		{auto, mk(func(t *Theme) { t.Name, t.Accent = "Ocean", "#0369a1" })},
+		{auto, mk(func(t *Theme) { t.Name, t.Accent, t.Font, t.Corners = "Cosy", "#be185d", "rounded", 22 })},
 	}
+	for _, g := range themePresetGroups[1:] {
+		for _, r := range themePresetRows {
+			if r.group != g {
+				continue
+			}
+			out = append(out, themePreset{g, Theme{Name: r.name, Mode: r.mode, Bg: r.bg, Panel: r.panel, Ink: r.ink, Accent: r.accent,
+				Font: r.font, Corners: r.corners, Size: r.size}})
+		}
+	}
+	return out
+}
+
+// themePresets is just the themes, indexed as the page's buttons are.
+func themePresets() []Theme {
+	list := themePresetList()
+	out := make([]Theme, len(list))
+	for i, p := range list {
+		out[i] = p.Theme
+	}
+	return out
+}
+
+// themePresetCard is one button on the page: Index points into themePresets.
+type themePresetCard struct {
+	Index int
+	Theme
+}
+
+type themePresetSection struct {
+	Name  string
+	Cards []themePresetCard
+}
+
+func themePresetSections() []themePresetSection {
+	var out []themePresetSection
+	for _, g := range themePresetGroups {
+		sec := themePresetSection{Name: g}
+		for i, p := range themePresetList() {
+			if p.Group == g {
+				sec.Cards = append(sec.Cards, themePresetCard{i, p.Theme})
+			}
+		}
+		out = append(out, sec)
+	}
+	return out
+}
+
+// cleanTitle keeps a custom title to maxTitle characters with no control
+// characters (or invisible text-direction overrides). Templates escape it.
+func cleanTitle(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > maxTitle {
+		s = strings.TrimSpace(string([]rune(s)[:maxTitle]))
+	}
+	return s
+}
+
+// brand is the name in the header and the browser tab.
+func (t Theme) brand() string {
+	if b := cleanTitle(t.Title); b != "" {
+		return b
+	}
+	return defaultTitle
 }
 
 var hexColour = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
@@ -140,6 +288,7 @@ func (t Theme) normalize() Theme {
 	d := defaultTheme()
 	out := Theme{
 		Name:   strings.TrimSpace(t.Name),
+		Title:  cleanTitle(t.Title),
 		Mode:   t.Mode,
 		Accent: cleanColour(t.Accent),
 		Bg:     cleanColour(t.Bg),
@@ -214,6 +363,24 @@ func luminance(hex string) float64 {
 	return 0.2126*ch(hex[1:3]) + 0.7152*ch(hex[3:5]) + 0.0722*ch(hex[5:7])
 }
 
+// contrast is the WCAG contrast ratio of two #rrggbb colours, 1 to 21.
+func contrast(a, b string) float64 {
+	x, y := luminance(a), luminance(b)
+	if x < y {
+		x, y = y, x
+	}
+	return (x + 0.05) / (y + 0.05)
+}
+
+// accentInk is the text colour on accent buttons: white or near black,
+// whichever reads better.
+func accentInk(accent string) string {
+	if contrast("#1c1c1a", accent) > contrast("#ffffff", accent) {
+		return "#1c1c1a"
+	}
+	return "#ffffff"
+}
+
 // themeVarsCSS turns a theme into CSS variables. It is empty for the
 // built-in look. The selector outranks app.css's light and dark blocks.
 func themeVarsCSS(t Theme) string {
@@ -222,11 +389,7 @@ func themeVarsCSS(t Theme) string {
 	add := func(k, val string) { v = append(v, k+": "+val+";") }
 	if t.Accent != "" {
 		add("--accent", t.Accent)
-		ink := "#ffffff"
-		if luminance(t.Accent) > 0.45 {
-			ink = "#1c1c1a"
-		}
-		add("--accent-ink", ink)
+		add("--accent-ink", accentInk(t.Accent))
 		add("--heat3", t.Accent)
 	}
 	if t.Bg != "" {
@@ -505,12 +668,14 @@ func noCSSRequested(w http.ResponseWriter) bool {
 
 // themeLayout adds what layout.html needs: the stylesheet link and the
 // forced light/dark mode, or NoCSS for an escaped load.
+// The custom title is kept even then: it is text, not styling.
 func (s *Server) themeLayout(w http.ResponseWriter, data M) {
+	t, _, ver := s.themeFor(context.Background(), themeUserOf(w))
+	data["Brand"] = t.brand()
 	if noCSSRequested(w) {
 		data["NoCSS"] = true
 		return
 	}
-	t, _, ver := s.themeFor(context.Background(), themeUserOf(w))
 	if ver != "" {
 		data["ThemeCSS"] = "/theme.css?v=" + ver
 	}
@@ -574,6 +739,7 @@ func themeFromForm(r *http.Request) Theme {
 	}
 	return Theme{
 		Name:    r.FormValue("name"),
+		Title:   r.FormValue("title"),
 		Mode:    r.FormValue("mode"),
 		Accent:  col("accent"),
 		Bg:      col("background"),
@@ -682,8 +848,9 @@ func (s *Server) appearancePage(w http.ResponseWriter, r *http.Request) {
 	}
 	presets, _ := json.Marshal(themePresets())
 	s.render(w, "appearance", M{"Title": "Appearance", "Nav": "appearance", "Theme": t, "Colours": themeColourFields(t),
-		"Fonts": themeFonts, "Sizes": themeSizes, "Presets": themePresets(), "PresetsJSON": string(presets),
+		"Fonts": themeFonts, "Sizes": themeSizes, "PresetSections": themePresetSections(), "PresetCount": len(themePresets()), "PresetsJSON": string(presets),
 		"DefaultJSON": mustJSON(defaultTheme()), "SiteCSS": site, "UserCSS": userCSS, "Me": user, "SignIn": user != "" && s.authEnabled(ctx),
+		"DefaultTitle": defaultTitle, "MaxTitle": maxTitle,
 		"Flash": takeFlash(w, r)})
 }
 

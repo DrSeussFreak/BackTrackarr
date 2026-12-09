@@ -129,6 +129,8 @@ func (s *Store) FindMovie(ctx context.Context, title string, year int) (model.Me
 // PlexEntry is one item from the archived Plex library.
 type PlexEntry struct {
 	RatingKey string
+	ServerID  string // the Plex server's machine identifier
+	ParentKey string // an episode's season
 	Section   string
 	Title     string
 	Year      int
@@ -140,7 +142,7 @@ type PlexEntry struct {
 
 func (s *Store) plexEntries(ctx context.Context, where string, args ...any) ([]PlexEntry, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT rating_key, COALESCE(section_title,''), COALESCE(title,''), COALESCE(year,0),
-		COALESCE(parent_idx,0), COALESCE(idx,0), data FROM plex_items WHERE deleted_at IS NULL AND `+where, args...)
+		COALESCE(parent_idx,0), COALESCE(idx,0), server_id, COALESCE(parent_key,''), data FROM plex_items WHERE deleted_at IS NULL AND `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func (s *Store) plexEntries(ctx context.Context, where string, args ...any) ([]P
 	for rows.Next() {
 		var p PlexEntry
 		var data []byte
-		if err := rows.Scan(&p.RatingKey, &p.Section, &p.Title, &p.Year, &p.Season, &p.Episode, &data); err != nil {
+		if err := rows.Scan(&p.RatingKey, &p.Section, &p.Title, &p.Year, &p.Season, &p.Episode, &p.ServerID, &p.ParentKey, &data); err != nil {
 			return nil, err
 		}
 		if raw, err := unpack(data); err == nil {

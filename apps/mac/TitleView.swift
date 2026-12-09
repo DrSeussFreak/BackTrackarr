@@ -119,7 +119,7 @@ struct TitleView: View {
                     Spacer()
                     Text(state.displayName(p.user)).font(.system(size: 13)).foregroundColor(Theme.accent)
                     if let s = p.source, !s.isEmpty {
-                        Text(s + (p.player.map { " · " + $0 } ?? "")).font(.system(size: 12)).foregroundColor(Theme.muted)
+                        Text(s + (playerLabel(p.player, p.product).map { " · " + $0 } ?? "")).font(.system(size: 12)).foregroundColor(Theme.muted)
                     }
                 }
                 .padding(.vertical, 2)

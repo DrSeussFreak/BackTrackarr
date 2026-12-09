@@ -1,6 +1,7 @@
 package com.drseussfreak.backtrackarr
 
 import android.app.AlertDialog
+import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -433,14 +434,41 @@ class SetAsideScreen(app: MainActivity, private val user: String, private val do
     }
 }
 
-/** A title's state that only its web page shows yet: watchlist item and open check-in. */
-class PageState(val watchId: Long, val checkinId: Long)
+/** A title's state that only its web page shows yet: watchlist item, open
+ *  check-in, and the Play in Plezy link (only when the site shows that button). */
+class PageState(val watchId: Long, val checkinId: Long, val plezy: String = "")
 
 fun MainActivity.titleState(path: String): PageState {
     val p = Api.page(this, path)
-    p.json?.let { j -> return PageState(j.optLong("WatchID"), j.optJSONObject("Checkin")?.optLong("id") ?: 0L) }
+    p.json?.let { j -> return PageState(j.optLong("WatchID"), j.optJSONObject("Checkin")?.optLong("id") ?: 0L, j.optString("Plezy")) }
     val page = p.html.ifEmpty { Api.html(this, path) }
     return PageState(Html.idAfter(page, "/watchlist/", "/remove"), Html.idAfter(page, "/checkin/", "/finish"))
+}
+
+/** plezy://play?…, the only link to another app the site makes (Play in Plezy). */
+fun isPlezyLink(u: Uri): Boolean = "plezy".equals(u.scheme, ignoreCase = true) && "play".equals(u.host, ignoreCase = true)
+
+/** ▶ Play in Plezy, hidden until [showPlezy] gives it a link. */
+fun MainActivity.plezyButton(hero: Boolean = true): TextView {
+    val b = if (hero) ui.heroButton("▶ Play in Plezy") {} else ui.button("▶ Play in Plezy", false) {}
+    b.visibility = View.GONE
+    return b
+}
+
+/** Shows [b] when the page has a Plezy link; it opens Plezy, which starts playing. */
+fun MainActivity.showPlezy(b: TextView, link: String) {
+    val u = Uri.parse(link)
+    if (link.isEmpty() || !isPlezyLink(u)) {
+        b.visibility = View.GONE
+        return
+    }
+    b.setOnClickListener { openOutside(u) }
+    b.visibility = View.VISIBLE
+}
+
+/** The Play in Plezy button for a page with no other page state to read (a season). */
+fun MainActivity.plezyFor(b: TextView, path: String) {
+    Api.async({ Api.page(this, path).json?.optString("Plezy") ?: "" }, { showPlezy(b, it) }, {})
 }
 
 /** Asks which choice; used where the site has two buttons side by side. */
@@ -455,4 +483,13 @@ fun Ui.rowLink(label: String, color: Int = C.MUTED, go: () -> Unit): TextView = 
     setPadding(dp(10), dp(8), dp(4), dp(8))
     isClickable = true
     setOnClickListener { go() }
+}
+
+/** "Office TV · Plezy": the device, and the player app when Plex named one
+ *  that isn't the device's own name. */
+fun playerLabel(p: JSONObject): String {
+    val player = p.optString("player")
+    val app = p.optString("product")
+    if (app.isEmpty() || app.equals(player, ignoreCase = true)) return player
+    return if (player.isEmpty()) app else "$player · $app"
 }

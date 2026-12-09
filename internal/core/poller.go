@@ -59,6 +59,7 @@ func (e *Engine) RunPoller(ctx context.Context, every time.Duration) {
 				}
 				if md.Player != nil {
 					ev.Player = md.Player.Title
+					ev.Product = md.Player.Product
 				}
 				ps = &pollState{ev: ev}
 				sessions[key] = ps

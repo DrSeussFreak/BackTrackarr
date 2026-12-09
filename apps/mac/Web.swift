@@ -58,8 +58,24 @@ final class Web: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate,
     }
 
     static func openOutside(_ url: URL) {
-        // Pages can't launch other apps through custom links.
-        if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+        // Pages can't launch other apps through custom links, apart from
+        // Plezy's play links (Play in Plezy).
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url); return }
+        if isPlezyLink(url) {
+            if NSWorkspace.shared.urlForApplication(toOpen: url) == nil {
+                let alert = NSAlert()
+                alert.messageText = "Plezy isn't installed"
+                alert.informativeText = "Play in Plezy needs the Plezy app on this Mac. You can turn these buttons off in Settings."
+                alert.runModal()
+                return
+            }
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// plezy://play?…, the only Plezy link the site makes.
+    static func isPlezyLink(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "plezy" && url.host?.lowercased() == "play"
     }
 
     /// A link on the site to a page this app shows natively.

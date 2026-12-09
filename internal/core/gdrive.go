@@ -741,6 +741,7 @@ func (e *Engine) BackupNow(ctx context.Context, report func(string)) error {
 	}
 	e.setAlert(ctx, "backup", "")
 	report("wrote " + filepath.Base(name))
+	e.autoPlaylistBackup(ctx, report) // at least daily, even when Plex can't be reached
 	if err := e.st.SetKV(ctx, backupLastKey, strconv.FormatInt(time.Now().Unix(), 10)); err != nil {
 		e.log.Warn("backup time not saved", "err", err)
 	}

@@ -94,7 +94,7 @@ private struct NowPlayingCard: View {
                     }
                     HStack(spacing: 8) {
                         Text(state.displayName(row.user)).font(.system(size: 12)).foregroundColor(Theme.accent)
-                        if let player = row.player, !player.isEmpty {
+                        if let player = playerLabel(row.player, row.product) {
                             Label(player, systemImage: "display").font(.system(size: 12)).foregroundColor(Theme.muted)
                         }
                         if let source = row.source, !source.isEmpty { Tag(text: source) }

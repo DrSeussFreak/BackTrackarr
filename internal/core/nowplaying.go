@@ -120,6 +120,9 @@ func (e *Engine) countLive(ctx context.Context, r store.PlexSession, md *plex.Me
 	if md.User != nil {
 		ev.Owner = md.User.ID.String() == "1"
 	}
+	if md.Player != nil {
+		ev.Product = md.Player.Product
+	}
 	return e.Ingest(ctx, ev, true)
 }
 

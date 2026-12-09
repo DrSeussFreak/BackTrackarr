@@ -42,6 +42,7 @@ type SessionPlayer struct {
 	Title             string `json:"title"`
 	State             string `json:"state"`
 	MachineIdentifier string `json:"machineIdentifier"`
+	Product           string `json:"product"` // the app playing, e.g. "Plezy" or "Plex for Android (TV)"
 }
 
 // Metadata is the subset of a Plex metadata item we use. The same shape

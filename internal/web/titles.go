@@ -123,7 +123,8 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Now": time.Now().Format("2006-01-02T15:04")}
 	data["Dropped"] = s.st.IsDropped(ctx, user, show)
 	data["Ratings"], _ = s.st.ShowRatings(ctx, show)
-	data["Info"] = s.eng.ShowInfo(ctx, show, 0)
+	info := s.eng.ShowInfo(ctx, show, 0)
+	data["Info"] = info
 	data["WatchID"] = s.watchingFor(ctx, "show", show, 0)
 
 	if sv := r.URL.Query().Get("s"); sv != "" {
@@ -148,6 +149,7 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		data["Season"], data["IsSeason"], data["Episodes"] = season, true, list
 		data["Watched"], data["Total"], data["Plays"] = watched, len(list), plays
 		data["Back"] = showURL(show, season)
+		s.setPlezy(ctx, data, s.eng.SeasonPlex(ctx, show, season))
 		s.render(w, "show", data)
 		return
 	}
@@ -180,6 +182,7 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	data["Title"] = show
 	data["Seasons"], data["Watched"], data["Total"], data["Plays"], data["Last"] = seasons, watched, len(eps), plays, last
 	data["Back"] = showURL(show, -1)
+	s.setPlezy(ctx, data, info.Plex)
 	s.render(w, "show", data)
 }
 
@@ -214,6 +217,7 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 		data["DropShow"], data["Dropped"] = m.ShowTitle, s.st.IsDropped(ctx, user, m.ShowTitle)
 		data["Self"] = r.URL.RequestURI() // Drop and Undrop come back here
 	}
+	s.setPlezy(ctx, data, info.Plex)
 	s.render(w, "title", data)
 }
 

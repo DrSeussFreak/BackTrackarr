@@ -61,6 +61,7 @@ type Config struct {
 	PlexArchiveEvery time.Duration // incremental archive of metadata, playlists, collections
 	PlexWatchScan    time.Duration // detects "mark as watched" presses
 	PlexAllUsers     bool          // also archive and scan shared/managed users
+	PlezyButtons     bool          // show "Play in Plezy" buttons on title pages
 	PlexTVURL        string
 
 	// Libraries (by name) whose plays are stored but never sent anywhere,
@@ -257,6 +258,7 @@ func Load() *Config {
 		PlexArchiveEvery:  time.Duration(envInt("PLEX_ARCHIVE_MINUTES", 60)) * time.Minute,
 		PlexWatchScan:     time.Duration(envInt("PLEX_WATCH_SCAN_SECONDS", 300)) * time.Second,
 		PlexAllUsers:      envBool("PLEX_ALL_USERS", true),
+		PlezyButtons:      envBool("PLEZY_BUTTONS", false),
 		PlexTVURL:         strings.TrimRight(env("PLEXTV_URL", "https://plex.tv"), "/"),
 		PrivateLibraries:  list("PRIVATE_LIBRARIES"),
 		ArrArchiveEvery:   time.Duration(envInt("ARR_ARCHIVE_HOURS", 12)) * time.Hour,

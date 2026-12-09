@@ -81,6 +81,7 @@ type backupManifest struct {
 	Created string           `json:"created"`
 	App     string           `json:"app"`
 	Tables  map[string]int64 `json:"tables"`
+	Parts   []string         `json:"parts,omitempty"` // only these parts; none means everything
 }
 
 type backupExport struct{ name, query string }
@@ -332,7 +333,7 @@ func addStream(w *sevenzip.Writer, name string, mod time.Time, gen func(io.Write
 }
 
 // backupStandard writes one standard backup and checks it before it counts.
-func (s *Store) backupStandard(ctx context.Context, name, password string) (string, error) {
+func (s *Store) backupStandard(ctx context.Context, name, password string, parts []string) (string, error) {
 	work, err := workDir(filepath.Dir(name))
 	if err != nil {
 		return "", err
@@ -352,6 +353,9 @@ func (s *Store) backupStandard(ctx context.Context, name, password string) (stri
 	if err := trimRebuildable(ctx, plain); err != nil {
 		return "", err
 	}
+	if err := shapeSnapshot(ctx, plain, parts); err != nil {
+		return "", err
+	}
 	if err := checkSnapshotKey(ctx, plain, nil); err != nil {
 		return "", fmt.Errorf("backup failed its integrity check: %w", err)
 	}
@@ -361,7 +365,7 @@ func (s *Store) backupStandard(ctx context.Context, name, password string) (stri
 	}
 	defer db.Close()
 	now := time.Now()
-	man := backupManifest{Format: 1, Created: now.UTC().Format(time.RFC3339), App: model.Version}
+	man := backupManifest{Format: 1, Created: now.UTC().Format(time.RFC3339), App: model.Version, Parts: parts}
 	if man.Tables, err = tableCounts(ctx, db); err != nil {
 		return "", err
 	}
@@ -385,7 +389,11 @@ func (s *Store) backupStandard(ctx context.Context, name, password string) (stri
 		}
 	}()
 	add := func() error {
-		if err := w.Add(archiveReadme, now, strings.NewReader(archiveReadmeText), false); err != nil {
+		readme := archiveReadmeText
+		if len(parts) > 0 {
+			readme = "THIS BACKUP HOLDS ONLY SOME PARTS: " + PartsText(parts) + ".\nThe other tables are empty.\n\n" + readme
+		}
+		if err := w.Add(archiveReadme, now, strings.NewReader(readme), false); err != nil {
 			return err
 		}
 		if err := w.Add(archiveKeys, now, strings.NewReader(string(keys)), false); err != nil {
@@ -566,6 +574,7 @@ type BackupFile struct {
 	Made   int64
 	Format string // standard | encrypted | plain
 	Check  *BackupCheck
+	Parts  []string // only these parts (see BackupParts); nil means everything
 }
 
 func backupFormat(name string) string {
@@ -597,7 +606,7 @@ func (s *Store) Backups(ctx context.Context) []BackupFile {
 		if err != nil {
 			continue
 		}
-		b := BackupFile{Name: filepath.Base(p), Path: p, Size: info.Size(), Made: info.ModTime().Unix(), Format: backupFormat(p)}
+		b := BackupFile{Name: filepath.Base(p), Path: p, Size: info.Size(), Made: info.ModTime().Unix(), Format: backupFormat(p), Parts: partsFromName(p)}
 		if v, _ := s.GetKV(ctx, backupCheckPrefix+b.Name); v != "" {
 			var c BackupCheck
 			if json.Unmarshal([]byte(v), &c) == nil {

@@ -177,6 +177,7 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
     private var checkinId = 0L
     private var wantButton: TextView? = null
     private var checkButton: TextView? = null
+    private var plezy: TextView? = null
     private var wantLabel = ""
 
     override fun fetch(): JSONObject = Api.json(app, "/api/title/$id" + Api.query("user" to app.userTitle()))
@@ -201,6 +202,7 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
         val canMark = d.optBoolean("can_mark")
         val actions = ui.flow().apply { setPadding(0, ui.dp(14), 0, 0) }
         val label = if (episode) "$show · $code" else heading
+        if (kind == "movie" || episode) plezy = app.plezyButton().also { actions.addView(it) }
         if (canMark) {
             actions.addView(ui.heroButton(if (plays.isEmpty()) "✓ Mark as watched" else "✓ Watched again", primary = true) {
                 app.push(MarkScreen(app, MarkTarget(kind, id = id, label = label)))
@@ -276,7 +278,7 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
         page.addView(ui.heading("Each time it was watched"))
         if (plays.isEmpty()) page.addView(ui.empty("Not watched yet", "Plays show up here as soon as someone finishes it."))
         else page.addView(ui.list(plays.map { p ->
-            val via = p.optString("player").ifEmpty { p.optString("source") }
+            val via = playerLabel(p).ifEmpty { p.optString("source") }
             val r = ui.row(Fmt.whenText(p.optLong("watched_at")), listOf(app.display(p.optString("user")), via).filter { it.isNotEmpty() }.joinToString(" · "))
             val playId = p.optLong("id")
             if (playId > 0) r.addView(ui.rowLink("Remove") { app.removePlay(playId) { load(true); app.refreshTab(1) } })
@@ -297,11 +299,13 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
     private fun probe() {
         val w = wantButton
         val c = checkButton
-        if (w == null && c == null) return
+        val pz = plezy
+        if (w == null && c == null && pz == null) return
         if (wantLabel.isEmpty()) wantLabel = w?.text?.toString() ?: ""
         Api.async({ app.titleState("/title/$id" + Api.query("user" to app.userOne())) }, { st ->
             watchId = st.watchId
             checkinId = st.checkinId
+            if (pz != null) app.showPlezy(pz, st.plezy)
             if (w != null) heroState(w, watchId > 0, if (watchId > 0) "★ On watchlist" else wantLabel)
             if (c != null) heroState(c, checkinId > 0, if (checkinId > 0) "▶ Watching now · finish or cancel" else "▶ I'm watching this now")
         }, {})
@@ -348,6 +352,8 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
         val (hero, body) = ui.hero(info?.optString("poster") ?: "", "", show)
         heroChips(app, body, "show", info)
         val actions = ui.flow().apply { setPadding(0, ui.dp(14), 0, 0) }
+        val plezy = app.plezyButton()
+        actions.addView(plezy)
         actions.addView(ui.heroButton("✓ Mark the show as watched", primary = true) {
             app.push(MarkScreen(app, MarkTarget("show", show = show, label = show)))
         })
@@ -363,6 +369,7 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
         fun probe() = Api.async({ app.titleState("/show" + Api.query("t" to show, "user" to app.userOne())) }, { st ->
             watchId = st.watchId
             showWatch()
+            app.showPlezy(plezy, st.plezy)
         }, {})
         want.setOnClickListener {
             if (watchId > 0) app.confirm("Take $show off your watchlist?", null, "Remove") {
@@ -455,6 +462,9 @@ class SeasonScreen(app: MainActivity, private val show: String, private val seas
         progress(app, page, d)
         val actions = ui.flow().apply { setPadding(0, ui.dp(14), 0, 0) }
         val target = MarkTarget("season", show = show, season = season, label = "$show · " + Fmt.season(season))
+        val plezy = app.plezyButton(hero = false)
+        actions.addView(plezy)
+        app.plezyFor(plezy, "/show" + Api.query("t" to show, "s" to season.toString()))
         actions.addView(ui.button("✓ Mark ${Fmt.season(season).lowercase(Locale.getDefault())} as watched") { app.push(MarkScreen(app, target)) })
         if (d.optInt("plays") > 0) actions.addView(ui.button("Mark as unwatched…", false) { app.push(UnmarkScreen(app, target)) })
         page.addView(actions)

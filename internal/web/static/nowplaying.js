@@ -35,7 +35,7 @@
     head.append(top, end);
     const meta = document.createElement("div");
     meta.className = "muted small";
-    meta.textContent = [p.user, p.player || p.source].filter(Boolean).join(" · ");
+    meta.textContent = [p.user, p.player || p.source, playerApp(p)].filter(Boolean).join(" · ");
     const bar = document.createElement("span");
     bar.className = "track";
     const fill = document.createElement("span");
@@ -107,6 +107,12 @@
       dialog.showModal();
       if (input) input.focus();
     });
+  }
+
+  // The player app (e.g. Plezy), when Plex names one that isn't the device's own name.
+  function playerApp(p) {
+    const app = p.product || "";
+    return app && app.toLowerCase() !== (p.player || "").toLowerCase() ? app : "";
   }
 
   async function endSession(p, button) {

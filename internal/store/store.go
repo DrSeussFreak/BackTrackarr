@@ -411,6 +411,12 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 // show listed as S2026E00, is watched once a day: however many hours of it
 // are played, and in how many sittings, it counts as one watch that day.
 func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at time.Time, source, player string, private bool) (bool, error) {
+	return s.RecordPlayOn(ctx, mediaID, user, at, source, player, "", private)
+}
+
+// RecordPlayOn is RecordPlay with the player app as well (e.g. "Plezy"), when
+// the source knows it.
+func (s *Store) RecordPlayOn(ctx context.Context, mediaID int64, user string, at time.Time, source, player, product string, private bool) (bool, error) {
 	user = s.canonical(ctx, user) // a name combined into another records as that one
 	ts := at.Unix()
 	from, to := ts-dedupeWindow, ts+dedupeWindow
@@ -431,8 +437,8 @@ func (s *Store) RecordPlay(ctx context.Context, mediaID int64, user string, at t
 	if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	res, err := s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO plays(media_id,user,watched_at,source,player,private) VALUES(?,?,?,?,?,?)`,
-		mediaID, user, ts, source, ns(player), private)
+	res, err := s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO plays(media_id,user,watched_at,source,player,product,private) VALUES(?,?,?,?,?,?,?)`,
+		mediaID, user, ts, source, ns(player), ns(product), private)
 	if err != nil {
 		return false, err
 	}
@@ -460,18 +466,19 @@ type PlayRow struct {
 	User      string      `json:"user"`
 	Source    string      `json:"source"`
 	Player    string      `json:"player,omitempty"`
+	Product   string      `json:"product,omitempty"` // the player app, e.g. "Plezy"
 	Private   bool        `json:"private,omitempty"`
 	Media     model.Media `json:"media"`
 }
 
-const playCols = `p.id, p.watched_at, p.user, p.source, COALESCE(p.player,''), p.private, ` + mediaCols
+const playCols = `p.id, p.watched_at, p.user, p.source, COALESCE(p.player,''), COALESCE(p.product,''), p.private, ` + mediaCols
 
 func scanPlays(rows *sql.Rows) ([]PlayRow, error) {
 	defer rows.Close()
 	var out []PlayRow
 	for rows.Next() {
 		var p PlayRow
-		dest := append([]any{&p.ID, &p.WatchedAt, &p.User, &p.Source, &p.Player, &p.Private}, mediaDest(&p.Media)...)
+		dest := append([]any{&p.ID, &p.WatchedAt, &p.User, &p.Source, &p.Player, &p.Product, &p.Private}, mediaDest(&p.Media)...)
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
@@ -575,7 +582,7 @@ func (s *Store) ExportPlays(ctx context.Context, fn func(PlayRow) error) error {
 	defer rows.Close()
 	for rows.Next() {
 		var p PlayRow
-		dest := append([]any{&p.ID, &p.WatchedAt, &p.User, &p.Source, &p.Player, &p.Private}, mediaDest(&p.Media)...)
+		dest := append([]any{&p.ID, &p.WatchedAt, &p.User, &p.Source, &p.Player, &p.Product, &p.Private}, mediaDest(&p.Media)...)
 		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
@@ -832,6 +839,7 @@ type Session struct {
 	UpdatedAt time.Time
 	Player    string
 	Source    string
+	Product   string // the player app, e.g. "Plezy"
 }
 
 func (s *Store) GetSession(ctx context.Context, key string) (*Session, error) {
@@ -850,11 +858,11 @@ func (s *Store) GetSession(ctx context.Context, key string) (*Session, error) {
 }
 
 func (s *Store) PutSession(ctx context.Context, ss Session) error {
-	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO sessions(key,media_id,user,state,progress,scrobbled,updated_at,player,source) VALUES(?,?,?,?,?,?,?,?,?)
+	_, err := s.q(ctx).ExecContext(ctx, `INSERT INTO sessions(key,media_id,user,state,progress,scrobbled,updated_at,player,source,product) VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(key) DO UPDATE SET media_id=excluded.media_id, user=excluded.user, state=excluded.state,
 		progress=excluded.progress, scrobbled=excluded.scrobbled, updated_at=excluded.updated_at,
-		player=excluded.player, source=excluded.source`,
-		ss.Key, ss.MediaID, ss.User, ss.State, ss.Progress, ss.Scrobbled, time.Now().Unix(), ns(ss.Player), ns(ss.Source))
+		player=excluded.player, source=excluded.source, product=excluded.product`,
+		ss.Key, ss.MediaID, ss.User, ss.State, ss.Progress, ss.Scrobbled, time.Now().Unix(), ns(ss.Player), ns(ss.Source), ns(ss.Product))
 	return err
 }
 
@@ -1064,12 +1072,13 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	name := filepath.Join(dir, "backtrackarr-"+time.Now().Format("20060102-150405")+".db")
+	parts := s.BackupPartsChoice(ctx)
+	name := filepath.Join(dir, "backtrackarr-"+time.Now().Format("20060102-150405")+partsSuffix(parts)+".db")
 	tmp := name + ".partial"
 	os.Remove(tmp)
 	_, _ = s.DB.ExecContext(ctx, `PRAGMA optimize`) // keeps query plans good as tables grow
 	if pw := s.archivePassword(ctx); pw != "" {
-		out, err := s.backupStandard(ctx, strings.TrimSuffix(name, ".db")+".7z", pw)
+		out, err := s.backupStandard(ctx, strings.TrimSuffix(name, ".db")+".7z", pw, parts)
 		if err != nil {
 			return "", err
 		}
@@ -1079,7 +1088,7 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 		return out, nil
 	}
 	if s.enc != nil {
-		out, err := s.backupSealed(ctx, strings.TrimSuffix(name, ".db")+".btbak")
+		out, err := s.backupSealed(ctx, strings.TrimSuffix(name, ".db")+".btbak", parts)
 		if err != nil {
 			return "", err
 		}
@@ -1090,6 +1099,10 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 			return "", errors.New("couldn't write the backup; check free disk space")
 		}
 		if err := trimRebuildable(ctx, tmp); err != nil {
+			removeDBFiles(tmp)
+			return "", err
+		}
+		if err := shapeSnapshot(ctx, tmp, parts); err != nil {
 			removeDBFiles(tmp)
 			return "", err
 		}
@@ -1123,7 +1136,7 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 // backupSealed writes an encrypted backup to name: an ordinary copy of the
 // database is made in a private folder, its rebuildable caches dropped, then
 // compressed and sealed with the data key. The plain copy is wiped after.
-func (s *Store) backupSealed(ctx context.Context, name string) (string, error) {
+func (s *Store) backupSealed(ctx context.Context, name string, parts []string) (string, error) {
 	work, err := workDir(filepath.Dir(name))
 	if err != nil {
 		return "", err
@@ -1143,6 +1156,9 @@ func (s *Store) backupSealed(ctx context.Context, name string) (string, error) {
 	if err := trimRebuildable(ctx, plain); err != nil {
 		return "", err
 	}
+	if err := shapeSnapshot(ctx, plain, parts); err != nil {
+		return "", err
+	}
 	// A damaged snapshot must never rotate a good one out.
 	if err := checkSnapshotKey(ctx, plain, nil); err != nil {
 		return "", fmt.Errorf("backup failed its integrity check: %w", err)
@@ -1160,12 +1176,26 @@ func (s *Store) recordCheck(ctx context.Context, path string, c BackupCheck) {
 }
 
 // rotateBackups keeps the newest `keep` backups, whatever their format.
+// The newest backup of everything is always kept too, so backing up only
+// some parts never leaves the server with nothing to rebuild it from.
 func (s *Store) rotateBackups(ctx context.Context, keep int) {
 	if keep > 0 {
 		files := s.backupPaths()
-		for len(files) > keep {
-			os.Remove(files[0])
-			files = files[1:]
+		newestFull := ""
+		for _, f := range files {
+			if partsFromName(f) == nil {
+				newestFull = f
+			}
+		}
+		extra := len(files) - keep
+		for _, f := range files {
+			if extra <= 0 {
+				break
+			}
+			if f != newestFull && f != files[len(files)-1] {
+				os.Remove(f)
+				extra--
+			}
 		}
 	}
 	s.forgetOldChecks(ctx)

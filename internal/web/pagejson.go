@@ -23,9 +23,9 @@ var pageFields = map[string][]string{
 		"From", "To", "View", "Pages", "MovieTo", "ShowTo", "Problem", "RecMax", "LastCount", "AIIncludeAdult", "MyServices", "NextRun"},
 	"show": {"Title", "Missing", "Show", "User", "Users", "DefaultUser", "Dropped", "Ratings", "Info", "Episodes", "Seasons",
 		"Season", "IsSeason", "Plays", "Watched", "Total", "Last", "WatchID", "Lists", "Checkin", "MyRating", "RateFor", "RateTo",
-		"Jobs", "Refresh"},
+		"Jobs", "Refresh", "Plezy"},
 	"title": {"Title", "Missing", "Media", "Plays", "Ratings", "Info", "User", "Users", "DefaultUser", "CanMark", "DropShow",
-		"Dropped", "WatchID", "WatchKind", "WatchTitle", "WatchYear", "Lists", "Checkin", "MyRating", "RateFor", "RateTo"},
+		"Dropped", "WatchID", "WatchKind", "WatchTitle", "WatchYear", "Lists", "Checkin", "MyRating", "RateFor", "RateTo", "Plezy"},
 }
 
 // pageJSONWriter marks a page request from an app that wants JSON.

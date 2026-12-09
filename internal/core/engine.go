@@ -222,7 +222,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 			e.notifyPlaying(ev)
 		}
 		if err := e.st.PutSession(ctx, store.Session{Key: key, MediaID: ev.Media.ID, User: ev.User,
-			State: shownAs(ev.Action), Progress: ev.Progress, Scrobbled: done, Player: ev.Player, Source: ev.Source}); err != nil {
+			State: shownAs(ev.Action), Progress: ev.Progress, Scrobbled: done, Player: ev.Player, Source: ev.Source, Product: ev.Product}); err != nil {
 			return err
 		}
 		if ev.Action == model.ActStart && ev.Player != "" && strings.HasPrefix(ev.Source, "plex") {
@@ -251,7 +251,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 		// A library scan records a play. Nothing is playing because of it.
 		if ev.Source != plexMarkSource && ev.Source != manualSource {
 			if err := e.st.PutSession(ctx, store.Session{Key: key, MediaID: ev.Media.ID, User: ev.User,
-				State: shownAs(ev.Action), Progress: ev.Progress, Scrobbled: true, Player: ev.Player, Source: ev.Source}); err != nil {
+				State: shownAs(ev.Action), Progress: ev.Progress, Scrobbled: true, Player: ev.Player, Source: ev.Source, Product: ev.Product}); err != nil {
 				return err
 			}
 		}
@@ -267,7 +267,7 @@ func (e *Engine) Ingest(ctx context.Context, ev model.Event, skipRelays bool) er
 	}
 
 	if ev.Action == model.ActWatched {
-		inserted, err := e.st.RecordPlay(ctx, ev.Media.ID, ev.User, ev.At, ev.Source, ev.Player, ev.Private)
+		inserted, err := e.st.RecordPlayOn(ctx, ev.Media.ID, ev.User, ev.At, ev.Source, ev.Player, ev.Product, ev.Private)
 		if err != nil {
 			return err
 		}

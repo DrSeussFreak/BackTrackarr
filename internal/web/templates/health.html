@@ -39,10 +39,14 @@
   <h2>Backups</h2>
   {{if .Backups}}
   <div class="scroll"><table>
-    <tr><th>Backup</th><th>Format</th><th>Size</th><th>Check</th></tr>
+    <tr><th>Backup</th><th>Holds</th><th>Format</th><th>Size</th><th>Check</th></tr>
     {{range .Backups}}
     <tr>
       <td><span class="mono small">{{.Name}}</span><div class="muted small">{{ts .Made}}</div></td>
+      <td class="small">{{if .Partial}}<b>Only:</b> {{.PartsText}}
+        <form method="post" action="/health/backups/restore-parts" onsubmit="return confirm('Put back {{.PartsText}} from this backup?\n\nOnly these parts are replaced with what the backup holds; changes to them since {{ts .Made}} are lost. Everything else stays exactly as it is.')">
+          <input type="hidden" name="name" value="{{.Name}}"><button class="ghost small">Put back these parts</button></form>
+        {{else}}Everything{{end}}</td>
       <td class="small">{{.FormatText}}</td>
       <td class="small nowrap">{{.SizeText}}</td>
       <td class="small">{{with .Check}}{{if .OK}}<span class="ok">✓ Passed</span>{{else}}<span class="bad">✗ Failed</span><div class="bad">{{.Problem}}</div>{{end}}<div class="muted">{{ts .At}}</div>{{else}}<span class="muted">Not checked yet</span>{{end}}</td>
@@ -56,6 +60,18 @@
     {{if .OldBackups}}<form method="post" action="/health/backups/compress"><button class="ghost">Compress {{.OldBackups}} older backup{{if gt .OldBackups 1}}s{{end}}</button></form>{{end}}
     <span class="muted small">Every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}. <a href="/settings">Change</a></span>
   </div>
+  <details{{if not .Everything}} open{{end}}>
+    <summary>What to back up: <b>{{.ChoiceText}}</b></summary>
+    <form method="post" action="/health/backups/parts" style="display:grid;gap:.4em">
+      <label><input type="radio" name="what" value="all" {{if .Everything}}checked{{end}}> Everything <span class="muted small">(recommended)</span></label>
+      <label><input type="radio" name="what" value="some" {{if not .Everything}}checked{{end}}> Only these parts:</label>
+      <div class="row" style="padding-left:1.5em">
+        {{$c := .Chosen}}{{range .Parts}}<label class="small"><input type="checkbox" name="part" value="{{.Key}}" {{if index $c .Key}}checked{{end}} onchange="this.form.what.value='some'"> {{.Name}}</label>{{end}}
+      </div>
+      <div class="row"><button>Save</button>
+        <span class="muted small">Used by scheduled backups and Back up now. A backup of only some parts says so in the list above, and putting it back replaces only those parts. The newest backup of everything is always kept.</span></div>
+    </form>
+  </details>
   <p class="muted small">Each new backup is opened and checked before it is kept: it decrypts, the database passes SQLite's own check, and its row counts match. One that fails is thrown away and never replaces a good one.</p>
 </section>
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · BackTrackarr</title>
+<title>{{.Title}} · {{or .Brand "BackTrackarr"}}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="/static/logo-512.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -16,7 +16,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28">BackTrackarr</a>
+  <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28"><span class="brand-name">{{or .Brand "BackTrackarr"}}</span></a>
   {{if not .Bare}}
   {{$n := .Nav}}
   <nav class="watchnav" aria-label="Watching">
@@ -50,7 +50,7 @@
       <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
       <h3>Preferences</h3>
       <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
-      <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance <small>colours, font, dark mode</small></a>
+      <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance <small>colours and fonts</small></a>
       <a href="/notifications" {{if eq $n "notifications"}}class="on" aria-current="page"{{end}}>Notifications</a>
       <a href="/security" {{if eq $n "security"}}class="on" aria-current="page"{{end}}>Security</a>
       <hr>
@@ -132,7 +132,7 @@
       <td class="nowrap mono">{{ts .WatchedAt}}</td>
       <td><div class="titlecell"><span class="thumb {{.Media.Kind}}" aria-hidden="true">{{initial (or .Media.ShowTitle .Media.Title)}}{{with rowposter .Media}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span><div><span class="tag {{.Media.Kind}}">{{.Media.Kind}}</span>{{if .Private}}<span class="tag private" title="Private library: never sent to other services">private</span>{{end}} {{titlelinks .Media}}</div></div></td>
       <td>{{if .User}}<a href="/?user={{.User}}" title="{{person .User}}: history and totals">{{person .User}}</a>{{else}}<span class="muted">nobody</span>{{end}}</td>
-      <td class="muted">{{.Source}}{{if .Player}} · {{.Player}}{{end}}</td>
+      <td class="muted">{{.Source}}{{if .Player}} · {{.Player}}{{end}}{{if and .Product (ne .Product .Player)}} · {{.Product}}{{end}}</td>
       <td><form method="post" action="/plays/{{.ID}}/delete" onsubmit="return confirm('Remove this play from history? It is also removed from connected services that keep watch history, such as Trakt. Imports won\'t add it back. Plex isn\'t changed.')"><button class="link small" title="Remove this play from history">Remove</button></form></td>
     </tr>
   {{else}}

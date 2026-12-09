@@ -2,20 +2,30 @@
 <div class="head"><h1>Appearance</h1><a class="btn ghost" href="/settings">← Settings</a></div>
 <p class="flash"><b>If the site ever looks broken,</b> add <code>?nocss=1</code> to the end of any page's address, like <a href="/appearance?nocss=1"><code>/appearance?nocss=1</code></a>. That page then opens in the standard look, with no theme and no custom CSS, so you can come back here and fix it.</p>
 
-<form method="post" action="/appearance" id="appearance" class="look" data-presets="{{.PresetsJSON}}" data-default="{{.DefaultJSON}}" enctype="multipart/form-data">
+<form method="post" action="/appearance" id="appearance" class="look" autocomplete="off" data-presets="{{.PresetsJSON}}" data-default="{{.DefaultJSON}}" enctype="multipart/form-data">
 <input type="hidden" name="name" value="{{.Theme.Name}}">
 
 <section class="panel">
-  <h2>Start from a ready-made theme</h2>
-  <p class="muted small">Click one to try it. Nothing changes for good until you press Save.</p>
+  <h2>Site name</h2>
+  <label class="small" for="theme-title">Shown at the top of every page and in the browser tab. Leave it blank for <b>{{.DefaultTitle}}</b>.</label>
+  <input type="text" id="theme-title" name="title" value="{{.Theme.Title}}" maxlength="{{.MaxTitle}}" placeholder="{{.DefaultTitle}}" autocomplete="off" spellcheck="false" class="title-input">
+</section>
+
+<section class="panel">
+  <h2>Start from a ready-made theme <span class="muted small">{{.PresetCount}} to choose from</span></h2>
+  <p class="muted small">Click one to try it on this page. Nothing changes for good until you press Save. Your site name and custom CSS stay as they are.</p>
+  {{range .PresetSections}}
+  <h3 class="preset-group">{{.Name}} <span class="muted small">{{len .Cards}}</span></h3>
   <div class="presets">
-    {{range $i, $p := .Presets}}
-    <button type="button" class="preset" data-preset="{{$i}}">
-      <span class="strip" aria-hidden="true"><i style="background:{{or $p.Bg "#f6f6f4"}}"></i><i style="background:{{or $p.Panel "#ffffff"}}"></i><i style="background:{{or $p.Accent "#c2410c"}}"></i><i style="background:{{or $p.Ink "#1c1c1a"}}"></i></span>
+    {{range $p := .Cards}}
+    <button type="button" class="preset card-preset" data-preset="{{$p.Index}}" aria-pressed="false">
+      <span class="mini" aria-hidden="true" style="background:{{or $p.Bg "#f6f6f4"}}"><span class="mini-card" style="background:{{or $p.Panel "#ffffff"}};color:{{or $p.Ink "#1c1c1a"}}">Aa <i style="background:{{or $p.Accent "#c2410c"}}"></i></span></span>
       <b>{{$p.Name}}</b>
+      <small class="muted">{{if eq $p.Mode "dark"}}Dark{{else if eq $p.Mode "light"}}Light{{else}}Light or dark{{end}}</small>
     </button>
     {{end}}
   </div>
+  {{end}}
 </section>
 
 <section class="panel">
@@ -90,40 +100,99 @@
 
 {{if .SignIn}}<p class="small">Your look is saved to your sign-in, so it follows you to every browser and device you sign in on.</p>
 <label class="small"><input type="checkbox" name="everyone" value="1"> Also make this the look for everyone else and the sign-in page</label>{{end}}
-<div class="savebar">
+<div class="savebar" id="theme-bar">
+  <span class="previewing" id="theme-previewing" hidden><b>Previewing — not saved</b></span>
   <button>Save</button>
+  <button type="button" class="ghost" id="theme-discard" hidden>Discard</button>
   <button type="button" class="ghost" id="theme-reset">Reset to standard</button>
   <span class="status" id="theme-status" role="status" aria-live="polite"></span>
 </div>
 </form>
 
+<style>
+.look .title-input { display: block; width: min(420px, 100%); margin-top: 6px; font-size: var(--fs-m); }
+.card-preset { gap: 4px; }
+.preset-group { margin: 16px 0 8px; font-size: var(--fs-m); }
+.card-preset .mini { display: flex; align-items: center; justify-content: center; height: 56px; border-radius: 6px; border: 1px solid var(--line); }
+.card-preset .mini-card { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.card-preset .mini-card i { display: inline-block; width: 22px; height: 10px; border-radius: 5px; }
+.card-preset[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.savebar.dirty { background: var(--panel); border-top: 3px solid var(--accent); padding: 12px; margin: 0 -12px; box-shadow: 0 -4px 14px rgba(0, 0, 0, .18); }
+.savebar [hidden][hidden] { display: none; }
+.savebar .previewing { display: inline-flex; align-items: center; gap: 8px; }
+.savebar .previewing::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+</style>
 <script>
 (function () {
   var f = document.getElementById("appearance");
   var status = document.getElementById("theme-status");
+  var bar = document.getElementById("theme-bar");
+  var flag = document.getElementById("theme-previewing");
+  var discard = document.getElementById("theme-discard");
   var presets = JSON.parse(f.dataset.presets);
   var std = JSON.parse(f.dataset.default);
   var style = document.createElement("style");
-  var timer, seq = 0;
+  var timer, seq = 0, submitting = false;
+  var root = document.documentElement;
+  var savedMode = root.dataset.mode;
+  var brandEl = document.querySelector(".top .brand-name");
+  var savedBrand = brandEl ? brandEl.textContent : "";
+  var savedTabTitle = document.title;
+  var tabPrefix = (function () { var i = document.title.lastIndexOf(" · "); return i < 0 ? "" : document.title.slice(0, i + 3); })();
+  var fallbackTitle = f.elements.title.placeholder || "BackTrackarr";
+
+  // What is saved, to tell when something changed and to go back to it.
+  function snap() {
+    return Array.prototype.map.call(f.elements, function (e) {
+      if (!e.name || e.type === "file") return "";
+      return (e.type === "radio" || e.type === "checkbox") ? (e.checked ? "1" : "0") : e.value;
+    });
+  }
+  var saved = snap();
+  function isDirty() { return snap().join("\u0001") !== saved.join("\u0001"); }
+
   function say(t) { status.textContent = t; }
+  function showBar() {
+    var d = isDirty();
+    bar.classList.toggle("dirty", d);
+    flag.hidden = !d;
+    discard.hidden = !d;
+    if (!d) say("");
+  }
+  function showTitle() {
+    var t = f.elements.title.value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim() || fallbackTitle;
+    if (brandEl) brandEl.textContent = t;
+    document.title = tabPrefix + t;
+  }
   function run() {
+    clearTimeout(timer);
     var link = document.getElementById("bt-theme");
     if (link) link.disabled = true; // the preview replaces the saved look
     if (!style.isConnected) document.head.appendChild(style);
     var m = f.querySelector("[name=mode]:checked");
-    if (m && m.value !== "auto") document.documentElement.dataset.mode = m.value; else delete document.documentElement.dataset.mode;
+    if (m && m.value !== "auto") root.dataset.mode = m.value; else delete root.dataset.mode;
     var n = ++seq;
     fetch("/appearance/preview", { method: "POST", body: new FormData(f), credentials: "same-origin" })
       .then(function (r) { if (!r.ok) throw new Error(); return r.text(); })
-      .then(function (css) { if (n !== seq) return; style.textContent = css; say("Previewing. Press Save to keep it, or leave the page to forget it."); })
-      .catch(function () { say("The preview didn't load. Save still works."); });
+      .then(function (css) { if (n !== seq) return; style.textContent = css; if (isDirty()) say(""); })
+      .catch(function () { if (n === seq) say("The preview didn't load. Save still works."); });
   }
-  function preview() { clearTimeout(timer); timer = setTimeout(run, 120); }
-  f.addEventListener("input", preview);
-  f.addEventListener("change", preview);
+  // Picks preview at once; typing waits until a quarter second after the last key.
+  function changed(e) {
+    showBar();
+    var el = e && e.target;
+    if (el && el.name === "title") { showTitle(); return; }
+    if (el && el.name === "everyone") return;
+    clearTimeout(timer);
+    if (el && (el.tagName === "TEXTAREA" || el.type === "text")) timer = setTimeout(run, 250);
+    else run();
+  }
+  f.addEventListener("input", changed);
+  f.addEventListener("change", function (e) { if (e.target.type !== "file") changed(e); });
   f.querySelectorAll("input[type=color]").forEach(function (c) {
     c.addEventListener("input", function () { c.parentElement.querySelector("input[type=radio]").checked = true; });
   });
+
   function setRadio(name, value) {
     var hit = null;
     f.querySelectorAll("input[type=radio][name='" + name + "']").forEach(function (r) { if (r.value === value) hit = r; });
@@ -138,28 +207,69 @@
       f.elements[name + "_custom"].value = value;
     }
   }
+  function pressPreset(i) {
+    f.querySelectorAll("[data-preset]").forEach(function (b) { b.setAttribute("aria-pressed", String(+b.dataset.preset === i)); });
+  }
   function fill(t) {
     if (!t || typeof t !== "object") throw new Error("not a theme");
     t = Object.assign({}, std, t);
     f.elements.name.value = typeof t.name === "string" ? t.name : "";
+    if (typeof t.title === "string") f.elements.title.value = t.title.slice(0, +f.elements.title.maxLength || 40);
     setRadio("mode", t.mode) || setRadio("mode", "auto");
     ["accent", "background", "text", "cards"].forEach(function (k) { setColour(k, t[k]); });
     f.elements.corners.value = Number.isFinite(+t.corners) ? +t.corners : std.corners;
     setRadio("font", t.font) || setRadio("font", std.font);
     setRadio("size", t.size) || setRadio("size", std.size);
     if (typeof t.css === "string") f.elements.css_site.value = t.css;
-    preview();
+    showBar();
+    showTitle();
+    run();
   }
   f.querySelectorAll("[data-preset]").forEach(function (b) {
-    b.addEventListener("click", function () { fill(presets[+b.dataset.preset]); });
+    b.addEventListener("click", function () {
+      fill(presets[+b.dataset.preset]);
+      pressPreset(+b.dataset.preset);
+      say("Trying " + b.querySelector("b").textContent + ".");
+    });
   });
   document.getElementById("theme-reset").addEventListener("click", function () {
     fill(std);
-    say("Back to the standard look. Press Save to keep it. Custom CSS is left as it is.");
+    pressPreset(-1);
+    say("Back to the standard look. Your site name and custom CSS are left as they are.");
   });
+
+  // Discard: back to the saved look, no reload.
+  discard.addEventListener("click", function () {
+    var now = Array.prototype.slice.call(f.elements);
+    now.forEach(function (e, i) {
+      if (!e.name || e.type === "file") return;
+      if (e.type === "radio" || e.type === "checkbox") e.checked = saved[i] === "1"; else e.value = saved[i];
+    });
+    clearTimeout(timer);
+    seq++; // ignore a preview still on its way
+    style.textContent = "";
+    if (style.isConnected) style.remove();
+    var link = document.getElementById("bt-theme");
+    if (link) link.disabled = false;
+    if (savedMode) root.dataset.mode = savedMode; else delete root.dataset.mode;
+    if (brandEl) brandEl.textContent = savedBrand;
+    document.title = savedTabTitle;
+    pressPreset(-1);
+    showBar();
+    say("Discarded. This is your saved look.");
+  });
+
+  f.addEventListener("submit", function () { submitting = true; });
+  window.addEventListener("beforeunload", function (e) {
+    if (submitting || !isDirty()) return;
+    e.preventDefault();
+    e.returnValue = ""; // the browser asks "Leave site? Changes you made may not be saved."
+  });
+
   function current() {
     var d = new FormData(f), t = { backtrackarr_theme: 1 };
     t.name = d.get("name") || "My theme";
+    t.title = d.get("title") || "";
     t.mode = d.get("mode") || "auto";
     ["accent", "background", "text", "cards"].forEach(function (k) {
       var v = d.get(k) || "";
@@ -184,7 +294,7 @@
     this.value = "";
     if (!file) return;
     if (file.size > 256 * 1024) { say("That file is too big to be a theme."); return; }
-    file.text().then(function (txt) { fill(JSON.parse(txt)); say("Loaded " + file.name + ". Press Save to keep it."); })
+    file.text().then(function (txt) { fill(JSON.parse(txt)); pressPreset(-1); say("Loaded " + file.name + ". Press Save to keep it."); })
       .catch(function () { say("That file isn't a BackTrackarr theme."); });
   });
 })();
