@@ -123,7 +123,7 @@ func (s *Server) warmHome(ctx context.Context, user, main string) {
 	if user != "" {
 		target = "/?user=" + url.QueryEscape(user)
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	r, err := http.NewRequestWithContext(withoutCards(ctx), http.MethodGet, target, nil) // optional cards wait for a real visit
 	if err != nil {
 		return
 	}

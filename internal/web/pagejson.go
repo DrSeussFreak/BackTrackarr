@@ -10,6 +10,9 @@ import (
 // drawn, but only the fields listed here: page data also carries settings,
 // API keys and webhook addresses that must never leave as JSON.
 var pageFields = map[string][]string{
+	// Home: the layout and the optional cards on it (by card id), plus the
+	// ids still being worked out.
+	"dashboard": {"Title", "User", "Users", "NextFor", "Home", "Cards", "CardsPending"},
 	"watchlist": {"Title", "Missing", "ListID", "List", "Lists", "Items", "Posters", "Counts", "Filter", "User", "Users", "Pager", "Dropped"},
 	"calendar":  {"Title", "View", "Label", "Days", "Shown", "Problem", "NoArr", "MineOnly", "Prev", "Next", "Today", "Month", "Week", "HasFeed"},
 	"year":      {"Title", "Y", "User", "Users"},

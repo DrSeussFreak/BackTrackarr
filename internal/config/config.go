@@ -62,6 +62,7 @@ type Config struct {
 	PlexWatchScan    time.Duration // detects "mark as watched" presses
 	PlexAllUsers     bool          // also archive and scan shared/managed users
 	PlezyButtons     bool          // show "Play in Plezy" buttons on title pages
+	PlexWatchlist    bool          // add watchlist titles to the owner's Plex watchlist (add-only; also needs PlexAllowWrites)
 	PlexTVURL        string
 
 	// Libraries (by name) whose plays are stored but never sent anywhere,
@@ -259,6 +260,7 @@ func Load() *Config {
 		PlexWatchScan:     time.Duration(envInt("PLEX_WATCH_SCAN_SECONDS", 300)) * time.Second,
 		PlexAllUsers:      envBool("PLEX_ALL_USERS", true),
 		PlezyButtons:      envBool("PLEZY_BUTTONS", false),
+		PlexWatchlist:     envBool("PLEX_WATCHLIST_PUSH", false),
 		PlexTVURL:         strings.TrimRight(env("PLEXTV_URL", "https://plex.tv"), "/"),
 		PrivateLibraries:  list("PRIVATE_LIBRARIES"),
 		ArrArchiveEvery:   time.Duration(envInt("ARR_ARCHIVE_HOURS", 12)) * time.Hour,

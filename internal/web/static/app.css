@@ -242,6 +242,17 @@ details.rule form { padding: 10px 0 4px; }
 .home-bar[hidden] { display: none; }
 @media (max-width: 760px) { .home { grid-template-columns: minmax(0, 1fr); } }
 #home-customize[hidden] { display: none; }
+#home-add[hidden] { display: none; }
+.home-gallery { flex: 1 1 100%; max-height: 55vh; overflow: auto; border-top: 1px solid var(--line); padding-top: 10px; }
+.home-gallery[hidden] { display: none; }
+.home-gallery h2 { margin: 0 0 8px; font-size: 15px; }
+.home-gallery ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin: 0; }
+.home-gallery li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-s); }
+.home-item.just-added { outline: 2px solid var(--accent); outline-offset: 3px; }
+.home-card h3 { margin: 10px 0 4px; }
+.home-card .big { font-size: 1.6em; }
+.pick a { display: flex; align-items: center; gap: 12px; color: inherit; margin-bottom: 10px; }
+.pick .thumb { --poster-w: 64px; }
 .dropzone-clear { position: absolute; top: 6px; right: 6px; padding: 2px 8px; font-size: 12px; }
 .dropzone-clear[hidden] { display: none; }
 .dropzone-folder { margin-top: 6px; padding: 4px 10px; font-size: 12px; }

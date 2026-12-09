@@ -5,6 +5,7 @@
     {{template "userpicker" .}}
     {{if .User}}<a class="btn ghost" href="/history?user={{.User}}">{{person .User}}'s history →</a> <a class="btn ghost" href="/">Everyone</a>{{end}}
     <a class="btn ghost" href="/year{{with .User}}?user={{.}}{{end}}" title="Your year: hours, top titles, busiest days">Year in review</a>
+    <button type="button" class="ghost" id="home-add" title="Choose more cards for this page">＋ Add a card</button>
     <button type="button" class="ghost" id="home-customize">Customize</button>
   </div>
 </div>
@@ -19,13 +20,19 @@
 {{if .StatsUpdating}}<p class="muted small">Totals are updating in the background. Refresh in a minute for the latest numbers.</p>{{end}}
 
 <div class="panel home-bar" id="home-bar" hidden>
-  <span class="small">Drag sections, or use the arrows. Hidden sections stay here so you can bring them back.</span>
+  <span class="small">Drag cards, or use the arrows. Remove takes a card off; add it back any time.{{if .HomeOwn}} <span class="muted">This is your own Home: it follows your sign-in, and nobody else's changes.</span>{{end}}</span>
   <span class="row">
     <span class="muted small" id="home-status" role="status"></span>
+    <button type="button" class="ghost" id="home-gallery-open" aria-expanded="false" aria-controls="home-gallery">＋ Add a card</button>
     <button type="button" id="home-save">Save</button>
     <button type="button" class="ghost" id="home-cancel">Cancel</button>
   </span>
-  <form method="post" action="/home/layout/reset" onsubmit="return confirm('Put the home page back to its original layout?')"><button class="ghost">Reset</button></form>
+  <form method="post" action="/home/layout/reset" onsubmit="return confirm({{if .HomeOwn}}'Put your Home back to the site’s layout?'{{else}}'Put the home page back to its original layout?'{{end}})"><button class="ghost">Reset</button></form>
+  <div class="home-gallery" id="home-gallery" hidden>
+    <h2>Add a card</h2>
+    <p class="muted small" data-gallery-empty hidden>Every card is already on your Home.</p>
+    <ul class="plain" data-gallery-list></ul>
+  </div>
 </div>
 
 {{if .NeedsSetup}}<p class="flash"><b>Finish setting up.</b> <a class="btn" href="/setup">Start setup →</a></p>{{end}}
@@ -33,7 +40,8 @@
 
 <div class="home" id="home">
 {{range .Home}}
-<div class="home-item{{if .Wide}} wide{{end}}" data-id="{{.ID}}" data-title="{{.Title}}"{{if .Hidden}} data-hidden="1" hidden{{end}}>
+<div class="home-item{{if .Wide}} wide{{end}}" data-id="{{.ID}}" data-title="{{.Title}}" data-desc="{{.Desc}}"{{if .Hidden}} data-hidden="1" hidden{{end}}>
+{{$c := index $.Cards .ID}}{{$wait := or .Hidden (index $.CardsPending .ID)}}
 {{if eq .ID "now"}}
   <section class="panel" id="now-playing">
     <h2>Now playing</h2>
@@ -152,6 +160,83 @@
     <h2>Recently read and played</h2>
     {{template "shelfevents" $.ShelfRecent}}
   </section>{{else}}<section class="panel home-empty"><h2>Recently read and played</h2>{{template "empty" "list"}}</section>{{end}}
+{{else if eq .ID "pick"}}
+  <section class="panel home-card" id="card-pick">
+    <h2>Watchlist pick{{if $.NextFor}} <span class="muted small">for {{person $.NextFor}}</span>{{end}} <a class="more" href="/watchlist?show=unwatched">watchlist →</a></h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Items}}
+    <ul class="plain" data-pick>{{range $i, $it := .Items}}
+      <li class="pick"{{if $i}} hidden{{end}}><a href="{{.URL}}">
+        <span class="thumb {{.Kind}}" aria-hidden="true">{{initial .Title}}{{with .Poster}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span>
+        <span><b>{{.Title}}</b>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}<br><span class="muted small">{{if eq .Kind "show"}}Show{{else}}Movie{{end}} · added {{day .AddedAt}}</span></span></a></li>{{end}}
+    </ul>
+    <div class="row"><a class="btn ghost" href="/{{with $.User}}?user={{.}}{{end}}" data-another>Another</a> <span class="muted small">{{num (i64 .Total)}} unwatched on the watchlist</span></div>
+    {{else}}<p class="muted small">Nothing unwatched on the watchlist. Add titles from any movie or show page.</p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "week"}}
+  <section class="panel home-card" id="card-week">
+    <h2>Coming up this week{{if $.NextFor}} <span class="muted small">for {{person $.NextFor}}</span>{{end}} <a class="more" href="/calendar?view=week&amp;mine=1">calendar →</a></h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}
+    {{if .NoArr}}<p class="muted small">Connect Sonarr or Radarr to see what's coming up.</p>
+    {{else if .Days}}{{range .Days}}<h3 class="small">{{.Label}}</h3>
+      <ul class="plain">{{range .Items}}<li><span class="mono small nowrap">{{soonwhen .At .DateOnly}}</span> <a href="{{.URL}}"><b>{{.Title}}</b></a> <span class="muted small">{{if .Detail}}{{.Detail}}{{else}}{{.What}}{{end}}</span></li>{{end}}</ul>{{end}}
+    {{else}}<p class="muted small">Nothing of yours is due in the next 7 days.</p>{{end}}
+    {{with .Problem}}<p class="warn small">{{.}}</p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "foryou"}}
+  <section class="panel home-card" id="card-foryou">
+    <h2>For you{{if $.NextFor}} <span class="muted small">{{person $.NextFor}}</span>{{end}} <a class="more" href="/recs">all recommendations →</a></h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Items}}
+    <ol class="rank posters">{{range .Items}}<li><span class="thumb {{.Kind}}" aria-hidden="true">{{initial .Title}}{{with .Poster}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span><span><a class="title" href="{{.URL}}">{{.Title}}</a>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</span><span class="mono muted" title="Rating">{{with .Rating}}{{score .}}{{end}}</span></li>{{end}}</ol>
+    {{else}}<p class="muted small">No recommendations yet. <a href="/recs">Get some →</a></p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "ratings"}}
+  <section class="panel home-card" id="card-ratings">
+    <h2>Recent ratings</h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Items}}
+    <ol class="rank">{{range .Items}}<li><span><a href="/title/{{.MediaID}}">{{.Name}}</a>{{if not $.User}} <span class="muted small">{{person .User}}</span>{{end}}</span><span class="mono muted" title="{{score .Rating}} of 10, {{day .At}}">★ {{score .Rating}}</span></li>{{end}}</ol>
+    {{else}}<p class="muted small">Nothing rated yet. Tap the stars on any movie or episode.</p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "month"}}
+  <section class="panel home-card" id="card-month">
+    {{if $wait}}<h2>This month</h2>{{template "cardwait" .}}{{else}}{{with $c}}
+    <h2>This month <span class="muted small">{{.Month}} so far</span></h2>
+    <div class="cards">
+      <div class="card"><div class="k">Plays</div><div class="v">{{num (i64 .Plays)}}</div><div class="delta {{if gt .Plays .LastPlays}}up{{else if lt .Plays .LastPlays}}down{{end}}">{{if gt .Plays .LastPlays}}▲{{else if lt .Plays .LastPlays}}▼{{else}}={{end}} {{num (i64 .LastPlays)}} by now in {{.LastMonth}}</div></div>
+      <div class="card"><div class="k">Hours</div><div class="v">{{.Hours}}</div><div class="delta {{if gt .Seconds .LastSeconds}}up{{else if lt .Seconds .LastSeconds}}down{{end}}">{{if gt .Seconds .LastSeconds}}▲{{else if lt .Seconds .LastSeconds}}▼{{else}}={{end}} {{.LastHours}} by now in {{.LastMonth}}</div></div>
+    </div>
+    <p class="muted small">{{.LastMonth}} had {{num (i64 .LastTotal)}} play{{if ne .LastTotal 1}}s{{end}} in all.</p>
+    {{else}}<h2>This month</h2>{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "onthisday"}}
+  <section class="panel home-card" id="card-onthisday">
+    <h2>On this day{{with $c}} <span class="muted small">{{.Date}}</span>{{end}}</h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Years}}{{range .Years}}
+    <h3 class="small">{{.Year}} <span class="muted">· {{.Ago}} year{{if ne .Ago 1}}s{{end}} ago</span></h3>
+    <ul class="plain">{{range .Plays}}<li><a href="/title/{{.MediaID}}">{{.Name}}</a>{{if not $.User}} <span class="muted small">{{person .User}}</span>{{end}}</li>{{end}}{{if .More}}<li class="muted small">and {{.More}} more</li>{{end}}</ul>{{end}}
+    {{else}}<p class="muted small">Nothing was watched on {{.Date}} in earlier years.</p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "dropped"}}
+  <section class="panel home-card" id="card-dropped">
+    <h2>Dropped shows{{if $.NextFor}} <span class="muted small">{{person $.NextFor}}</span>{{end}}</h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Count}}
+    <p><b class="big">{{num (i64 .Count)}}</b> show{{if ne .Count 1}}s{{end}} dropped: {{range $i, $t := .Titles}}{{if $i}}, {{end}}{{$t}}{{end}}{{if gt .Count (len .Titles)}} and more{{end}}.</p>
+    <a class="btn ghost" href="/watchlist?user={{.User}}#dropped">See and undrop →</a>
+    {{else}}<p class="muted small">No dropped shows. Drop one from its show page to stop its reminders.</p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
+{{else if eq .ID "added"}}
+  <section class="panel home-card" id="card-added">
+    <h2>Library additions <a class="more" href="/library">library →</a></h2>
+    {{if $wait}}{{template "cardwait" .}}{{else}}{{with $c}}{{if .Items}}
+    <ol class="rank posters">{{range .Items}}<li><span class="thumb {{.Kind}}" aria-hidden="true">{{initial .Title}}{{with .Poster}}<img src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}</span><span><a class="title" href="{{.URL}}">{{.Title}}</a>{{if .Episodes}} <span class="muted small">{{.Episodes}} new episode{{if ne .Episodes 1}}s{{end}}</span>{{else if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</span><span class="muted small nowrap">{{day .AddedAt}}</span></li>{{end}}</ol>
+    {{else}}<p class="muted small">Nothing yet. New titles show here after the library archive runs.</p>{{end}}
+    {{else}}{{template "cardfail"}}{{end}}{{end}}
+  </section>
 {{end}}
 </div>
 {{end}}
@@ -159,3 +244,6 @@
 <script src="{{asset "nowplaying.js"}}" defer></script>
 <script src="{{asset "home.js"}}" defer></script>
 {{end}}
+
+{{define "cardwait"}}{{if .Hidden}}<p class="muted small">{{.Desc}} Save to see it.</p>{{else}}<p class="muted small" role="status">Working it out. Reload in a moment.</p>{{end}}{{end}}
+{{define "cardfail"}}<p class="muted small">Couldn't work this out just now.</p>{{end}}

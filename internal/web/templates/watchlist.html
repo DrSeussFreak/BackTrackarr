@@ -35,6 +35,21 @@
   <p class="small muted">Tip: every movie, show and recommendation has a <b>☆ Want to watch</b> button too. Titles from a Trakt, Simkl or MDBList import show up here on their own.</p>
 </section>
 
+{{with .PlexPush}}
+<section class="panel small" aria-label="Plex watchlist">
+  {{if .Writes}}
+  <div class="row">
+    <span>📺 <b>Also on your Plex watchlist.</b> Titles here are added to Plex's watchlist, so Plex apps and Plezy show them. It only adds: removing a title here leaves it on Plex.</span>
+    <form method="post" action="/watchlist/plex" class="inline"><button class="ghost small" {{if .Running}}disabled{{end}}>{{if .Running}}Adding…{{else}}Add to Plex now{{end}}</button></form>
+  </div>
+  {{with .Last}}<p class="muted">Last run {{ts .At}}: added {{.Added}}, already there {{.Already}}, not found {{.NotFound}}{{if .Failed}}, {{.Failed}} failed{{end}}{{if .Left}}, {{.Left}} still to do (continues shortly){{end}}.{{with .Err}} <span class="warn">{{.}}</span>{{end}}</p>
+  {{if .Missing}}<details><summary>Not found on Plex ({{.NotFound}})</summary><ul class="small">{{range .Missing}}<li>{{.}}</li>{{end}}</ul>{{if gt .NotFound (len .Missing)}}<p class="muted">and {{.NotFound}} in all.</p>{{end}}</details>{{end}}{{end}}
+  {{else}}
+  <p class="warn">“Add my watchlist to Plex's watchlist” is ticked, but changes to Plex are off, so nothing is added. Turn on <b>Allow changes to Plex</b> in <a href="/settings">Settings</a>.</p>
+  {{end}}
+</section>
+{{end}}
+
 <nav class="pills small" aria-label="Show">
   {{$f := .Filter}}{{$self := .Self}}{{$c := .Counts}}
   <a href="{{$self}}" {{if or (eq $f "") (eq $f "all")}}class="on"{{end}}>All <small>{{index $c "all"}}</small></a>

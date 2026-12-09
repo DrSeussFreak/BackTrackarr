@@ -12,11 +12,12 @@ import (
 // These can lock you out, break links in other apps or allow changes to Plex,
 // so they only change when Save and apply is clicked.
 var manualSaveKeys = map[string]bool{
-	"ADMIN_USER":        true,
-	"BASE_URL":          true,
-	"TRUST_PROXY":       true,
-	"WEBHOOK_TOKEN":     true,
-	"PLEX_ALLOW_WRITES": true,
+	"ADMIN_USER":          true,
+	"BASE_URL":            true,
+	"TRUST_PROXY":         true,
+	"WEBHOOK_TOKEN":       true,
+	"PLEX_ALLOW_WRITES":   true,
+	"PLEX_WATCHLIST_PUSH": true,
 }
 
 const autosaveApplyDelay = 6 * time.Second

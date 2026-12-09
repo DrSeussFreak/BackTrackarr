@@ -42,6 +42,7 @@ var settingInfo = map[string]Info{
 	"PLEX_WATCH_SCAN_SECONDS":    {"How often to look for titles marked watched by hand.", "Catching Mark as watched in Plex.", optional},
 	"PLEX_ALL_USERS":             {"Includes shared and managed users.", "Other people's playlists and watch marks. Turn off if it's only you.", optional},
 	"PLEX_ALLOW_WRITES":          {"Allows this app to change Plex.", "Only restoring to a new server and copying playlists. Leave off otherwise.", advanced},
+	"PLEX_WATCHLIST_PUSH":        {"Adds your watchlist's movies and shows to your Plex watchlist.", "Seeing your watchlist in Plex apps and Plezy. Only adds; removing a title here leaves it on Plex. Needs PLEX_ALLOW_WRITES.", optional},
 	"PLEZY_BUTTONS":              {"Shows a Play in Plezy button on title, show, season and episode pages.", "Only useful if Plezy is installed on the device you browse from. Nothing is sent to Plezy.", optional},
 
 	"TRAKT_CLIENT_ID":      {"Identifies this app to Trakt.", "Syncing with Trakt. Skip if you don't use it.", optional},

@@ -233,6 +233,7 @@ func buildSettings() {
 	add(g, "PLEX_WATCH_SCAN_SECONDS", "Check for Mark as watched (seconds)", "number", "300", "0 turns it off.")
 	add(g, "PLEX_ALL_USERS", "Include shared and managed users", "bool", "true", "")
 	add(g, "PLEX_ALLOW_WRITES", "Allow changes to Plex", "bool", "false", "Needed only for restores and copying playlists.")
+	add(g, "PLEX_WATCHLIST_PUSH", "Add my watchlist to Plex's watchlist", "bool", "false", "Adds your watchlist's movies and shows to your Plex watchlist, so Plex apps and Plezy show them. It only adds: nothing is ever removed from Plex. Needs Allow changes to Plex.")
 	add(g, "PLEZY_BUTTONS", "Show Play in Plezy buttons", "bool", "false", "Adds a button on title pages that plays the item in Plezy, a free Plex player app. Leave off if you don't use Plezy.")
 
 	g = "Counts as finished"

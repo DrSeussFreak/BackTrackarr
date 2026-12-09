@@ -30,6 +30,7 @@ func (s *Server) routesWatching(root, admin *http.ServeMux) {
 	admin.HandleFunc("POST /checkin/{id}/cancel", s.checkinCancel)
 	admin.HandleFunc("GET /watchlist", s.watchlistPage)
 	admin.HandleFunc("POST /watchlist/add", s.watchlistAdd)
+	admin.HandleFunc("POST /watchlist/plex", s.watchlistPlexPush)
 	admin.HandleFunc("POST /show/drop", s.showDrop)
 	admin.HandleFunc("POST /watchlist/{id}/remove", s.watchlistRemove)
 	admin.HandleFunc("GET /lists/{id}", s.watchListPage)
@@ -235,7 +236,8 @@ func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID 
 		}
 	}
 	s.render(w, "watchlist", M{"Title": title, "Nav": "watchlist", "ListID": listID, "List": cur, "Lists": lists, "Items": shown,
-		"Posters": posters, "Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager, "Dropped": dropped})
+		"Posters": posters, "Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager, "Dropped": dropped,
+		"PlexPush": s.plexPushView(ctx, listID)})
 }
 
 func (s *Server) watchlistAdd(w http.ResponseWriter, r *http.Request) {

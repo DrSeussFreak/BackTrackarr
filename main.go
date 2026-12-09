@@ -167,6 +167,9 @@ func run() (bool, error) {
 	if px != nil {
 		later(func() { eng.RunRatingSync(ctx) })
 	}
+	if px != nil {
+		later(func() { eng.RunPlexWatchlistPush(ctx) }) // returns at once unless writes and the setting are on
+	}
 	if px != nil && cfg.PlexWatchScan > 0 {
 		later(func() { eng.RunWatchScan(ctx) })
 	}

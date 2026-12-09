@@ -338,8 +338,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		next = nil
 	}
 	tm.mark("next")
+	home := s.homeLayout(r.Context(), s.homeOwner(r))
 	data := M{"Title": "Dashboard", "Nav": "dash", "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
-		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": s.homeLayout(r.Context()),
+		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": home, "HomeOwn": s.homeOwner(r) != "",
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
 	tm.mark("layout")
 	data["Activity"] = s.activity(r.Context(), user)
@@ -359,6 +360,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		data["ShelfRecent"], _ = s.st.RecentShelfEvents(r.Context(), "all", 10)
 	}
 	tm.mark("shelf")
+	data["Cards"], data["CardsPending"] = s.homeCards(r.Context(), home, user, nextFor, tm) // only the cards on this Home
 	tm.header(w)
 	s.render(w, "dashboard", data)
 	tm.logIfSlow(s.log, "home")
