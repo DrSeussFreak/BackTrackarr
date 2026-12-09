@@ -46,6 +46,7 @@ type CopyRequest struct {
 	ToUser   string
 	Title    string // default: the source title
 	AsStatic bool   // copy a smart playlist as a fixed list of its current items
+	Version  int64  // copy this earlier version (its capture time) instead of the latest
 }
 
 func playlistTypeFor(l *store.PlexList) string {
@@ -83,6 +84,20 @@ func (e *Engine) CopyList(ctx context.Context, req CopyRequest, report func(stri
 	}
 	if l == nil {
 		return fmt.Errorf("list %d not found", req.ListID)
+	}
+	if req.Version > 0 {
+		if l, err = e.listAsOf(ctx, l, req.Version); err != nil {
+			return err
+		}
+	}
+	return e.copyArchived(ctx, l, req, report)
+}
+
+// copyArchived creates a playlist for req.ToUser from l, which may come from
+// the archive, an earlier version of it, or a playlists backup file.
+func (e *Engine) copyArchived(ctx context.Context, l *store.PlexList, req CopyRequest, report func(string)) error {
+	if err := e.writesAllowed(); err != nil {
+		return err
 	}
 	machine, err := e.MachineID(ctx)
 	if err != nil {

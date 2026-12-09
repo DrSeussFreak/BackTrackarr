@@ -24,6 +24,8 @@ func (s *Server) routesExtra(admin *http.ServeMux) {
 	admin.HandleFunc("POST /library/lists/{id}/copy-ms", s.copyListMS)
 	admin.HandleFunc("GET /library/restore", s.restorePage)
 	admin.HandleFunc("POST /library/restore/playlists", s.restorePlaylists)
+	admin.HandleFunc("GET /library/playlists/backup", s.playlistBackup)
+	admin.HandleFunc("POST /library/restore/playlists-file", s.restorePlaylistFile)
 	admin.HandleFunc("POST /library/restore/fields", s.restoreFields)
 	admin.HandleFunc("GET /api/library/export", s.apiLibraryExport)
 	admin.HandleFunc("GET /comics", s.comicsPage)
@@ -135,7 +137,20 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	versions, _ := s.st.ItemVersions(ctx, l.Kind, l.ID)
+	versions, _ := s.eng.ListVersions(ctx, l)
+	// ?v= shows an earlier version's items in place of the latest.
+	var showing *core.ListVersion
+	if v, _ := strconv.ParseInt(r.URL.Query().Get("v"), 10, 64); v > 0 {
+		for i := range versions {
+			if versions[i].At == v {
+				showing = &versions[i]
+			}
+		}
+	}
+	items := l.Items
+	if showing != nil {
+		items = showing.Items
+	}
 	var plexUsers []string
 	if s.eng.HasPlex() {
 		if us, err := s.eng.PlexUsers(ctx); err == nil {
@@ -158,7 +173,7 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 		}
 		ms = append(ms, row)
 	}
-	s.render(w, "list", M{"Title": l.Title, "Nav": "library", "L": l, "Versions": len(versions), "PlexUsers": plexUsers,
+	s.render(w, "list", M{"Title": l.Title, "Nav": "library", "L": l, "Versions": len(versions), "VersionList": versions, "Showing": showing, "Items": items, "PlexUsers": plexUsers,
 		"MediaServers": ms, "Writes": s.cfg.PlexAllowWrites, "Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(),
 		"Flash": takeFlash(w, r)})
 }
@@ -194,6 +209,7 @@ func safeName(s string) string {
 func (s *Server) copyList(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	req := core.CopyRequest{ListID: id, ToUser: r.FormValue("user"), Title: r.FormValue("title"), AsStatic: r.FormValue("static") == "1"}
+	req.Version, _ = strconv.ParseInt(r.FormValue("version"), 10, 64)
 	s.eng.Jobs.Start(s.eng.Context(), "copy playlist → "+req.ToUser, func(ctx context.Context, report func(string)) error {
 		return s.eng.CopyList(ctx, req, report)
 	})
@@ -235,7 +251,7 @@ func (s *Server) restorePage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, "restore", M{"Title": "Restore", "Nav": "library", "Servers": sum.Servers, "Machine": machine, "From": from,
 		"Plan": shown, "PlanCount": len(plan), "PlanErr": planErr, "Writes": s.cfg.PlexAllowWrites,
-		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning()})
+		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 }
 
 func (s *Server) restorePlaylists(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +260,41 @@ func (s *Server) restorePlaylists(w http.ResponseWriter, r *http.Request) {
 		return s.eng.RestorePlaylists(ctx, from, report)
 	})
 	back(w, r, "/library/restore?from="+from)
+}
+
+// playlistBackup downloads every user's playlists (smart ones with their
+// filter), each with its items and earlier versions, as one file.
+func (s *Server) playlistBackup(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="backtrackarr-playlists-`+time.Now().Format("20060102")+`.json"`)
+	if err := s.eng.WritePlaylistBackup(r.Context(), w); err != nil {
+		s.log.Error("playlist backup", "err", err)
+	}
+}
+
+// restorePlaylistFile recreates the playlists in an uploaded backup file.
+func (s *Server) restorePlaylistFile(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 512<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		s.flash(w, r, "/library/restore", "Upload failed. Choose a playlists backup file under 512 MB.")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		s.flash(w, r, "/library/restore", "Choose a playlists backup file first.")
+		return
+	}
+	defer f.Close()
+	b, err := core.ReadPlaylistBackup(f)
+	if err != nil {
+		s.flash(w, r, "/library/restore", "Couldn't use that file: "+err.Error()+".")
+		return
+	}
+	s.eng.Jobs.Start(s.eng.Context(), fmt.Sprintf("restore %d playlists ← backup file", len(b.Playlists)), func(ctx context.Context, report func(string)) error {
+		return s.eng.RestorePlaylistBackup(ctx, b, report)
+	})
+	back(w, r, "/library/restore")
 }
 
 func (s *Server) restoreFields(w http.ResponseWriter, r *http.Request) {

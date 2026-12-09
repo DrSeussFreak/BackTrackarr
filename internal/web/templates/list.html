@@ -5,7 +5,7 @@
 </div>
 <p class="muted">{{.Kind}}{{if .ListType}} · {{.ListType}}{{end}}{{if .Owner}} · owned by <b>{{person .Owner}}</b>{{end}}
   {{if .Smart}} · <span class="tag movie">smart</span>{{end}} · {{num (i64 .ItemCount)}} items · server <code>{{.ServerID}}</code>
-  {{if .DeletedAt}} · <span class="bad">deleted in Plex {{ts .DeletedAt}}</span>{{end}} · {{$.Versions}} earlier versions kept</p>
+  {{if .DeletedAt}} · <span class="bad">deleted in Plex {{ts .DeletedAt}}</span>{{end}} · {{if $.Versions}}<a href="#versions">{{$.Versions}} earlier version{{if ne $.Versions 1}}s{{end}} kept</a>{{else}}no earlier versions yet{{end}}</p>
 {{if .Summary}}<p>{{.Summary}}</p>{{end}}
 {{if .Smart}}<p class="muted small">Smart filter: <code>{{.Content}}</code></p>{{end}}
 {{end}}
@@ -17,6 +17,7 @@
     <form method="post" action="/library/lists/{{.L.ID}}/copy" class="row">
       <select name="user" required>{{range .PlexUsers}}<option>{{.}}</option>{{end}}</select>
       <input name="title" placeholder="{{.L.Title}}" title="New playlist name">
+      {{with $.Showing}}<input type="hidden" name="version" value="{{.At}}">{{end}}
       {{if and .L.Smart (eq .L.Kind "playlist")}}<label class="small"><input type="checkbox" name="static" value="1"> copy current items instead of the smart filter</label>{{end}}
       <button {{if not .Writes}}disabled{{end}}>Copy</button>
     </form>
@@ -41,15 +42,30 @@
 </div>
 
 <section class="panel">
-  <h2>Items</h2>
+  <h2>Items{{with .Showing}} in the version from {{ts .At}}{{end}}</h2>
+  {{with .Showing}}<p class="warn small">You're looking at an earlier version{{if ne .Title $.L.Title}}, named <b>{{.Title}}</b>{{end}}. Copy to a Plex user above puts this version back as a new playlist. <a href="/library/lists/{{$.L.ID}}">Show the latest</a></p>
+  {{if .Smart}}<p class="muted small">Smart filter then: <code>{{.Content}}</code></p>{{end}}{{end}}
   <table>
     <thead><tr><th>#</th><th>Title</th><th>File</th></tr></thead>
     <tbody>
-    {{range .L.Items}}<tr><td class="mono muted">{{inc .Position}}</td><td><span class="tag">{{.Type}}</span><a class="title" href="{{kindurl .Type .Title 0}}">{{.Title}}</a></td><td class="mono small muted">{{.File}}</td></tr>
+    {{range .Items}}<tr><td class="mono muted">{{inc .Position}}</td><td><span class="tag">{{.Type}}</span><a class="title" href="{{kindurl .Type .Title 0}}">{{.Title}}</a></td><td class="mono small muted">{{.File}}</td></tr>
     {{else}}<tr><td colspan="3" class="muted">Empty.</td></tr>{{end}}
     </tbody>
   </table>
 </section>
+
+{{if .VersionList}}
+<section class="panel" id="versions">
+  <h2>Earlier versions</h2>
+  <p class="small">Each time this {{.L.Kind}} changed in Plex, the version before was kept. Open one to see its items, then copy it to a Plex user to put it back as a new playlist.</p>
+  <table>
+    <thead><tr><th>Until</th><th>Name</th><th>Items</th><th></th></tr></thead>
+    <tbody>{{range .VersionList}}<tr{{if and $.Showing (eq .At $.Showing.At)}} class="on"{{end}}><td class="mono small nowrap">{{ts .At}}</td>
+      <td>{{.Title}}{{if .Smart}} <span class="tag movie">smart</span>{{end}}</td><td class="mono">{{num (i64 (len .Items))}}</td>
+      <td><a href="/library/lists/{{$.L.ID}}?v={{.At}}#versions">Open</a></td></tr>{{end}}</tbody>
+  </table>
+</section>
+{{end}}
 
 {{template "jobs" .Jobs}}
 {{end}}

@@ -4,6 +4,19 @@
 {{if not .Writes}}<p class="warn">Restoring writes to Plex, so it's off by default. Set <code>PLEX_ALLOW_WRITES=true</code> and restart. You can still preview below.</p>{{end}}
 
 <section class="panel">
+  <h2>Playlists backup file</h2>
+  <p class="small">One file with every user's playlists: smart playlists keep their filter, and each playlist keeps its items and earlier versions. Keep it somewhere safe; it can rebuild the playlists on this or any Plex server.</p>
+  <div class="row">
+    <a class="btn ghost" href="/library/playlists/backup">Download playlists backup</a>
+  </div>
+  <form method="post" action="/library/restore/playlists-file" enctype="multipart/form-data" class="row" onsubmit="return confirm('Recreate the playlists in this file for their owners? Playlists that already exist with the same name are skipped. Nothing is replaced or deleted.')">
+    <input type="file" name="file" accept=".json,application/json" required aria-label="Playlists backup file">
+    <button {{if not .Writes}}disabled{{end}}>Restore from this file</button>
+  </form>
+  <p class="muted small">Each playlist goes back to the user who owned it. Ones deleted before the backup was made are left out. Items are matched by GUID and file path, so a backup from an old server works too.</p>
+</section>
+
+<section class="panel">
   <h2>1. Choose the old server</h2>
   <form method="get" class="row">
     <select name="from" required>

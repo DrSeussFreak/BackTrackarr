@@ -1,0 +1,176 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// Playlist backups. The Library archive already keeps every user's
+// playlists (smart ones with their filter) and an earlier version each time
+// one changes. This file lets a person see and put back an earlier version,
+// and save every playlist to a file that can rebuild them on any server.
+
+// ListVersion is one earlier state of an archived playlist or collection.
+type ListVersion struct {
+	At      int64            `json:"at"`
+	Title   string           `json:"title"`
+	Smart   bool             `json:"smart"`
+	Content string           `json:"content,omitempty"` // smart filter
+	Items   []store.ListItem `json:"items"`
+}
+
+// ListVersions returns the earlier versions of an archived list, newest first.
+func (e *Engine) ListVersions(ctx context.Context, l *store.PlexList) ([]ListVersion, error) {
+	vs, err := e.st.ItemVersions(ctx, l.Kind, l.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ListVersion, 0, len(vs))
+	for _, v := range vs {
+		var snap struct {
+			List  json.RawMessage  `json:"list"`
+			Items []store.ListItem `json:"items"`
+		}
+		if json.Unmarshal(v.Data, &snap) != nil {
+			continue
+		}
+		lv := ListVersion{At: v.CapturedAt, Title: l.Title, Smart: l.Smart, Content: l.Content, Items: snap.Items}
+		if len(snap.List) > 0 && string(snap.List) != "null" {
+			if it, err := plex.ParseLibItem(snap.List); err == nil {
+				if it.Title != "" {
+					lv.Title = it.Title
+				}
+				lv.Smart = it.IsSmart()
+				lv.Content = it.Content
+			}
+		}
+		if lv.Items == nil {
+			lv.Items = []store.ListItem{}
+		}
+		out = append(out, lv)
+	}
+	return out, nil
+}
+
+// listAsOf is l as it was in the earlier version captured at `at`.
+func (e *Engine) listAsOf(ctx context.Context, l *store.PlexList, at int64) (*store.PlexList, error) {
+	vs, err := e.ListVersions(ctx, l)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vs {
+		if v.At == at {
+			old := *l
+			old.Title, old.Smart, old.Content, old.Items, old.ItemCount = v.Title, v.Smart, v.Content, v.Items, len(v.Items)
+			return &old, nil
+		}
+	}
+	return nil, errors.New("that earlier version is no longer kept")
+}
+
+// PlaylistBackupFormat marks a playlists backup file.
+const PlaylistBackupFormat = "backtrackarr-playlists"
+
+// PlaylistBackup is the playlists backup file: every user's playlists, smart
+// ones with their filter, each with its items and earlier versions.
+type PlaylistBackup struct {
+	Format    string           `json:"format"`
+	Version   int              `json:"version"`
+	Created   string           `json:"created"`
+	App       string           `json:"app"`
+	Playlists []BackupPlaylist `json:"playlists"`
+}
+
+// BackupPlaylist is one playlist in a backup file.
+type BackupPlaylist struct {
+	store.PlexList
+	Versions []ListVersion `json:"versions,omitempty"`
+}
+
+// WritePlaylistBackup writes every archived playlist, including deleted ones
+// and earlier versions, as a backup file.
+func (e *Engine) WritePlaylistBackup(ctx context.Context, w io.Writer) error {
+	lists, err := e.st.Lists(ctx, "", "playlist", "")
+	if err != nil {
+		return err
+	}
+	b := PlaylistBackup{Format: PlaylistBackupFormat, Version: 1, Created: time.Now().UTC().Format(time.RFC3339),
+		App: "BackTrackarr " + model.Version, Playlists: []BackupPlaylist{}}
+	for _, short := range lists {
+		l, err := e.st.GetList(ctx, short.ID)
+		if err != nil {
+			return err
+		}
+		if l == nil {
+			continue
+		}
+		vs, err := e.ListVersions(ctx, l)
+		if err != nil {
+			return err
+		}
+		if l.Items == nil {
+			l.Items = []store.ListItem{}
+		}
+		b.Playlists = append(b.Playlists, BackupPlaylist{PlexList: *l, Versions: vs})
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", " ")
+	return enc.Encode(b)
+}
+
+// ReadPlaylistBackup reads a playlists backup file.
+func ReadPlaylistBackup(r io.Reader) (*PlaylistBackup, error) {
+	var b PlaylistBackup
+	if err := json.NewDecoder(r).Decode(&b); err != nil || b.Format != PlaylistBackupFormat {
+		return nil, errors.New("this isn't a BackTrackarr playlists backup file")
+	}
+	if b.Version > 1 {
+		return nil, errors.New("this backup was made by a newer BackTrackarr; update this server first")
+	}
+	return &b, nil
+}
+
+// RestorePlaylistBackup recreates each playlist in a backup file for its
+// owner on the current server, as RestorePlaylists does for the archive.
+// Playlists deleted before the backup was made are left out, and ones that
+// already exist (same owner and title) are skipped. Nothing is replaced.
+func (e *Engine) RestorePlaylistBackup(ctx context.Context, b *PlaylistBackup, report func(string)) error {
+	if err := e.writesAllowed(); err != nil {
+		return err
+	}
+	made, skipped, failed := 0, 0, 0
+	var problems []string
+	for i := range b.Playlists {
+		l := b.Playlists[i].PlexList
+		if l.DeletedAt != 0 || l.Owner == "" {
+			continue
+		}
+		err := e.copyArchived(ctx, &l, CopyRequest{ToUser: l.Owner}, func(string) {})
+		switch {
+		case err == nil:
+			made++
+		case strings.Contains(err.Error(), "already has a playlist"):
+			skipped++
+		default:
+			failed++
+			if len(problems) < 3 {
+				problems = append(problems, fmt.Sprintf("%s (%s): %v", l.Title, l.Owner, err))
+			}
+			e.log.Warn("restore playlist from file", "title", l.Title, "owner", l.Owner, "err", err)
+		}
+		report(fmt.Sprintf("%d created, %d already there, %d failed", made, skipped, failed))
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d created, %d already there, %d failed: %s", made, skipped, failed, strings.Join(problems, "; "))
+	}
+	return nil
+}
