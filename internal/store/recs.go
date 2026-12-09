@@ -214,7 +214,7 @@ func insertRec(ctx context.Context, tx execer, runID int64, c *Rec) error {
 
 // AddRecs appends more recommendations to a run that's already saved.
 func (s *Store) AddRecs(ctx context.Context, runID int64, recs []Rec) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func (s *Store) AddRecs(ctx context.Context, runID int64, recs []Rec) error {
 }
 
 func (s *Store) SaveRecRun(ctx context.Context, r *RecRun) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return err
 	}

@@ -133,6 +133,10 @@ func (j *Jobs) callJob(name string, fn func() error) (err error) {
 
 // Start runs fn in the background unless a job with that name is active. These
 // jobs can be stopped, but they aren't saved across a restart.
+// jobBusyRetry is how long a job that found the database busy waits before
+// its one more try.
+var jobBusyRetry = time.Minute
+
 func (j *Jobs) Start(ctx context.Context, name string, fn func(ctx context.Context, report func(string)) error) bool {
 	j.mu.Lock()
 	for id, x := range j.m {
@@ -155,9 +159,23 @@ func (j *Jobs) Start(ctx context.Context, name string, fn func(ctx context.Conte
 	go func() {
 		defer j.wg.Done()
 		defer cancel(nil)
-		err := j.callJob(name, func() error {
-			return fn(runCtx, func(msg string) { j.report(x, msg) })
-		})
+		run := func() error {
+			return j.callJob(name, func() error {
+				return fn(runCtx, func(msg string) { j.report(x, msg) })
+			})
+		}
+		err := run()
+		// Another writer held the database past every wait (a big one-off
+		// at start, say): the work was all-or-nothing per batch, so it is
+		// tried once more a minute later instead of failing outright.
+		if err != nil && store.IsBusy(err) && runCtx.Err() == nil {
+			j.report(x, "The database was busy. Trying again in a minute.")
+			select {
+			case <-runCtx.Done():
+			case <-time.After(jobBusyRetry):
+				err = run()
+			}
+		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
 		x.Running, x.Stopping = false, false

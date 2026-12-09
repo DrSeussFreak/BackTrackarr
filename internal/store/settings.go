@@ -26,7 +26,7 @@ func (s *Store) Settings(ctx context.Context) (map[string]string, error) {
 // SaveSettings applies changes all together, or not at all. Keys in remove
 // go back to their environment value or default.
 func (s *Store) SaveSettings(ctx context.Context, set map[string]string, remove []string) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return err
 	}

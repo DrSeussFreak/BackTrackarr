@@ -143,7 +143,7 @@ func (s *Store) DeleteTOTP(ctx context.Context, user string) error {
 // ---------- recovery codes ----------
 
 func (s *Store) SetRecoveryCodes(ctx context.Context, user string, hashes []string) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return err
 	}

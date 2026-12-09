@@ -142,7 +142,7 @@ func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return false, err
 	}
@@ -195,7 +195,7 @@ func (s *Store) TouchItems(ctx context.Context, serverID string, keys []string) 
 		return nil
 	}
 	now := time.Now().Unix()
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return err
 	}
@@ -408,7 +408,7 @@ func (s *Store) SaveList(ctx context.Context, l *PlexList) (bool, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	tx, err := s.DB.BeginTx(ctx, nil)
+	tx, err := s.begin(ctx) // waits its turn behind a long writer
 	if err != nil {
 		return false, err
 	}

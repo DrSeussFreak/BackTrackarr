@@ -63,6 +63,13 @@ func (s *Store) MoveImportedWatchToIgnored(ctx context.Context, source string, u
 			return moved, err
 		}
 		moved += len(part)
+		// A gap between batches, so a waiting writer (a Plex scan, a new
+		// play) gets the lock instead of queueing behind every batch.
+		select {
+		case <-ctx.Done():
+			return moved, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	_, err = s.DB.ExecContext(ctx, `DELETE FROM watch_lists WHERE source = ?
 		AND NOT EXISTS (SELECT 1 FROM watch_items w WHERE w.list_id = watch_lists.id AND w.removed_at IS NULL)`, source)
