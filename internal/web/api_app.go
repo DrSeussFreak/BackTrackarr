@@ -25,6 +25,7 @@ func (s *Server) routesAppAPI(admin *http.ServeMux) {
 	admin.HandleFunc("POST /api/mark", s.apiMark)
 	admin.HandleFunc("GET /api/unmark/plan", s.apiUnmarkPlan)
 	admin.HandleFunc("POST /api/unmark", s.apiUnmark)
+	admin.HandleFunc("POST /api/show/drop", s.apiDropShow)
 }
 
 // apiUnmarkPlan says which plays Mark as unwatched would remove.
@@ -46,6 +47,38 @@ func (s *Server) apiUnmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, M{"ok": true, "message": msg})
+}
+
+// apiDropShow drops a show for one person, so it stops being suggested and
+// announced, or with undo=1 brings it back. Plays are still recorded.
+func (s *Server) apiDropShow(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	title := strings.TrimSpace(r.FormValue("title"))
+	if title == "" {
+		jsonError(w, http.StatusBadRequest, "Which show? Send its title.")
+		return
+	}
+	_, def := s.people(ctx)
+	user := strings.TrimSpace(r.FormValue("user"))
+	if user == "" {
+		user = def
+	}
+	undo := r.FormValue("undo") == "1"
+	var err error
+	if undo {
+		err = s.st.UndropShow(ctx, user, title)
+	} else {
+		err = s.st.DropShow(ctx, user, title)
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	msg := personName(user) + " dropped " + title + ". It won't be suggested or announced; anything watched is still recorded."
+	if undo {
+		msg = title + " is back for " + personName(user) + "."
+	}
+	writeJSON(w, M{"ok": true, "dropped": !undo, "message": msg})
 }
 
 type apiPerson struct {
@@ -195,7 +228,7 @@ func (s *Server) apiShow(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("s"); v != "" {
 		season, _ = strconv.Atoi(v)
 	}
-	out := M{"show": show, "user": user}
+	out := M{"show": show, "user": user, "dropped": s.st.IsDropped(ctx, user, show)}
 	episodes := []apiEpisode{}
 	bySeason := map[int]*apiSeason{}
 	var order []int

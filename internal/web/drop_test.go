@@ -71,3 +71,36 @@ func TestDropAndUndropAShow(t *testing.T) {
 		t.Error("nothing dropped: no Dropped shows section")
 	}
 }
+
+// The apps drop and undrop through the API, and the show API says which.
+func TestDropShowAPI(t *testing.T) {
+	ctx := context.Background()
+	h, st := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.7")
+	m := model.Media{Kind: model.Episode, Title: "Pilot", ShowTitle: "Bad Monkey", Season: 2, Episode: 1}
+	if err := st.UpsertMedia(ctx, &m); err != nil {
+		t.Fatal(err)
+	}
+	st.RecordPlay(ctx, m.ID, "sam", time.Now().Add(-time.Hour), "test", "", false)
+
+	if b := c.get("/api/show?t=Bad+Monkey&s=2&user=sam").Body.String(); !strings.Contains(b, `"dropped":false`) {
+		t.Fatalf("show API before: %s", b)
+	}
+	w := c.form("/api/show/drop", url.Values{"title": {"Bad Monkey"}, "user": {"sam"}})
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"dropped":true`) {
+		t.Fatalf("drop: %d %s", w.Code, w.Body.String())
+	}
+	if !st.IsDropped(ctx, "sam", "Bad Monkey") {
+		t.Fatal("not dropped")
+	}
+	if b := c.get("/api/show?t=Bad+Monkey&s=2&user=sam").Body.String(); !strings.Contains(b, `"dropped":true`) {
+		t.Fatalf("show API after: %s", b)
+	}
+	w = c.form("/api/show/drop", url.Values{"title": {"Bad Monkey"}, "user": {"sam"}, "undo": {"1"}})
+	if w.Code != 200 || st.IsDropped(ctx, "sam", "Bad Monkey") {
+		t.Fatalf("undrop: %d %s", w.Code, w.Body.String())
+	}
+	if w := c.form("/api/show/drop", url.Values{"user": {"sam"}}); w.Code != 400 {
+		t.Fatalf("no title: %d", w.Code)
+	}
+}
