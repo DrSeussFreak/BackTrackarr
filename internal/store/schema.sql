@@ -515,6 +515,12 @@ CREATE TABLE IF NOT EXISTS watch_items (
 );
 CREATE INDEX IF NOT EXISTS watch_items_list ON watch_items(list_id, removed_at, added_at);
 CREATE UNIQUE INDEX IF NOT EXISTS watch_items_ext ON watch_items(ext_hash) WHERE ext_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS watch_items_norm ON watch_items(kind, norm); -- a title on any list
+-- Imported watchlist records already looked at that added nothing (a
+-- duplicate, or a title someone removed), so they aren't read again.
+CREATE TABLE IF NOT EXISTS watch_import_seen (
+  hash        TEXT PRIMARY KEY
+) WITHOUT ROWID;
 
 -- "I'm watching this now": open until finished, cancelled, or its running
 -- time has passed, when it is recorded as a play.

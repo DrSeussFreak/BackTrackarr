@@ -77,6 +77,7 @@ type Store struct {
 	watchMu     sync.Mutex
 	watchGen    int64
 	watchSynced bool
+	watchRun    sync.Mutex // one SyncWatchImports at a time
 	// Who has plays and how many, and how many plays came from each source:
 	// asked on many pages, and each reads every play (gencache.go).
 	usersC genCache[[]NameCount]

@@ -124,10 +124,48 @@ func (s *Store) WatchItems(ctx context.Context, listID int64, user string) ([]Wa
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(out) <= fewWatchItems {
+		s.fillWatchedFew(ctx, out, user)
+		return out, nil
+	}
 	if err := s.fillWatchedAll(ctx, out, user); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// fewWatchItems is how many titles are cheaper to look up one at a time
+// than by reading every movie and play.
+const fewWatchItems = 300
+
+// fillWatchedFew does what fillWatchedAll does, a title at a time, using
+// indexes: a short list on a big library shouldn't read the whole history.
+func (s *Store) fillWatchedFew(ctx context.Context, items []WatchItem, user string) {
+	user = s.canonical(ctx, user)
+	for i := range items {
+		w := &items[i]
+		w.MediaID, w.Plays = 0, 0
+		if w.Kind == "movie" {
+			if w.IMDB != "" {
+				_ = s.DB.QueryRowContext(ctx, `SELECT id FROM media WHERE kind='movie' AND imdb=? ORDER BY title, year, id LIMIT 1`, w.IMDB).Scan(&w.MediaID)
+			}
+			if w.MediaID == 0 && w.TMDB != 0 {
+				_ = s.DB.QueryRowContext(ctx, `SELECT id FROM media WHERE kind='movie' AND tmdb=? ORDER BY title, year, id LIMIT 1`, w.TMDB).Scan(&w.MediaID)
+			}
+			if w.MediaID == 0 {
+				_ = s.DB.QueryRowContext(ctx, `SELECT id FROM media WHERE kind='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2)) ORDER BY year, id LIMIT 1`,
+					w.Title, w.Year).Scan(&w.MediaID)
+			}
+			if w.MediaID != 0 {
+				_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plays WHERE media_id=?1 AND (?2='' OR user=?2)`, w.MediaID, user).Scan(&w.Plays)
+			}
+			continue
+		}
+		_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plays p WHERE p.media_id IN (
+				SELECT id FROM media WHERE kind='episode' AND show_title=?1
+				UNION SELECT id FROM media WHERE kind='episode' AND ?2<>0 AND show_tvdb=?2)
+			AND (?3='' OR p.user=?3)`, w.Title, w.TVDB, user).Scan(&w.Plays)
+	}
 }
 
 // fillWatchedAll does fillWatched for a whole list with three queries in all,
@@ -343,7 +381,10 @@ func (s *Store) DeleteWatchList(ctx context.Context, id int64) error {
 
 // SyncWatchImports copies watchlist and list records kept from imports (a
 // Trakt or Simkl export, MDBList, a CSV) onto the watchlist and lists. Each
-// record is copied once; one someone removed stays removed.
+// record is looked at once: one that adds nothing (a duplicate, or a title
+// someone removed) is noted in watch_import_seen so it isn't read again. A
+// title removed from that source's lists stays removed, and doesn't bring
+// back a list that was deleted. Only one sync runs at a time.
 func (s *Store) SyncWatchImports(ctx context.Context) (int, error) {
 	gen := s.extrasGen.Load()
 	s.watchMu.Lock()
@@ -352,8 +393,11 @@ func (s *Store) SyncWatchImports(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	s.watchMu.Unlock()
+	s.watchRun.Lock()
+	defer s.watchRun.Unlock()
 	rows, err := s.DB.QueryContext(ctx, `SELECT e.hash, e.source, e.kind, COALESCE(e.title,''), e.raw, e.imported_at FROM import_extras e
-		WHERE e.kind IN ('watchlist','list') AND NOT EXISTS (SELECT 1 FROM watch_items w WHERE w.ext_hash=e.hash)`)
+		WHERE e.kind IN ('watchlist','list') AND NOT EXISTS (SELECT 1 FROM watch_items w WHERE w.ext_hash=e.hash)
+		AND NOT EXISTS (SELECT 1 FROM watch_import_seen d WHERE d.hash=e.hash)`)
 	if err != nil {
 		return 0, err
 	}
@@ -376,48 +420,79 @@ func (s *Store) SyncWatchImports(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	added := 0
-	err = s.InTx(ctx, func(ctx context.Context) error {
-		for _, r := range recs {
-			raw, _ := unpack(r.raw)
-			it, list, ok := ParseWatchRecord(r.title, raw)
-			if !ok {
-				continue
-			}
-			if r.kind == "list" {
-				if list == "" {
-					list = "Imported list"
+	seen := func(ctx context.Context, hash string) error {
+		_, err := s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO watch_import_seen(hash) VALUES(?)`, hash)
+		return err
+	}
+	// In batches, each its own write: a big import never holds the write
+	// lock for long, and what's done is kept if a later batch fails.
+	const batch = 500
+	for from := 0; from < len(recs); from += batch {
+		part := recs[from:min(from+batch, len(recs))]
+		n := 0
+		err := s.InTx(ctx, func(ctx context.Context) error {
+			for _, r := range part {
+				raw, _ := unpack(r.raw)
+				it, list, ok := ParseWatchRecord(r.title, raw)
+				if !ok {
+					if err := seen(ctx, r.hash); err != nil {
+						return err
+					}
+					continue
 				}
-				id, err := s.CreateWatchList(ctx, list, strings.TrimSuffix(r.source, "-import"))
+				it.Source, it.AddedAt = strings.TrimSuffix(r.source, "-import"), r.at
+				norm := NormTitle(it.Title)
+				if r.kind == "list" {
+					if list == "" {
+						list = "Imported list"
+					}
+					// A list that was deleted after someone took its titles off
+					// doesn't come back for a leftover record of one of them.
+					var have, gone int
+					_ = s.q(ctx).QueryRowContext(ctx, `SELECT 1 FROM watch_lists WHERE name=? COLLATE NOCASE`, strings.Join(strings.Fields(list), " ")).Scan(&have)
+					if have == 0 {
+						_ = s.q(ctx).QueryRowContext(ctx, `SELECT 1 FROM watch_items WHERE source=?1 AND kind=?2 AND norm=?3 AND year=?4 AND removed_at IS NOT NULL LIMIT 1`,
+							it.Source, it.Kind, norm, it.Year).Scan(&gone)
+					}
+					if gone == 1 {
+						if err := seen(ctx, r.hash); err != nil {
+							return err
+						}
+						continue
+					}
+					id, err := s.CreateWatchList(ctx, list, it.Source)
+					if err != nil {
+						return err
+					}
+					it.ListID = id
+				}
+				// Known already (added by hand, or from another import): only note
+				// the record, so it isn't looked at again.
+				res, err := s.q(ctx).ExecContext(ctx, `UPDATE watch_items SET ext_hash=?1 WHERE list_id=?2 AND kind=?3 AND norm=?4 AND year=?5 AND ext_hash IS NULL`,
+					r.hash, it.ListID, it.Kind, norm, it.Year)
 				if err != nil {
 					return err
 				}
-				it.ListID = id
+				if c, _ := res.RowsAffected(); c > 0 {
+					continue
+				}
+				res, err = s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO watch_items(list_id,kind,title,norm,year,imdb,tmdb,tvdb,source,ext_hash,added_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+					it.ListID, it.Kind, it.Title, norm, it.Year, ns(it.IMDB), ni(it.TMDB), ni(it.TVDB), it.Source, r.hash, it.AddedAt)
+				if err != nil {
+					return err
+				}
+				if c, _ := res.RowsAffected(); c > 0 {
+					n++
+				} else if err := seen(ctx, r.hash); err != nil {
+					return err
+				}
 			}
-			it.Source, it.AddedAt = strings.TrimSuffix(r.source, "-import"), r.at
-			norm := NormTitle(it.Title)
-			// Known already (added by hand, or from another import): only note
-			// the record, so it isn't looked at again.
-			res, err := s.q(ctx).ExecContext(ctx, `UPDATE watch_items SET ext_hash=?1 WHERE list_id=?2 AND kind=?3 AND norm=?4 AND year=?5 AND ext_hash IS NULL`,
-				r.hash, it.ListID, it.Kind, norm, it.Year)
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n > 0 {
-				continue
-			}
-			res, err = s.q(ctx).ExecContext(ctx, `INSERT OR IGNORE INTO watch_items(list_id,kind,title,norm,year,imdb,tmdb,tvdb,source,ext_hash,added_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				it.ListID, it.Kind, it.Title, norm, it.Year, ns(it.IMDB), ni(it.TMDB), ni(it.TVDB), it.Source, r.hash, it.AddedAt)
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n > 0 {
-				added++
-			}
+			return nil
+		})
+		if err != nil {
+			return added, err
 		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
+		added += n
 	}
 	s.watchMu.Lock()
 	s.watchSynced, s.watchGen = true, gen

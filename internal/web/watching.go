@@ -182,13 +182,34 @@ func (s *Server) watchListPage(w http.ResponseWriter, r *http.Request) {
 	s.renderWatchList(w, r, id)
 }
 
+// syncWatchImports brings newly imported watchlist records onto the lists.
+// A big import can take a while: the page waits up to two seconds, then
+// shows what's there while the rest carries on.
+func (s *Server) syncWatchImports(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+		defer cancel()
+		start := time.Now()
+		n, err := s.st.SyncWatchImports(bg)
+		switch {
+		case err != nil:
+			s.log.Warn("watchlist: imported records", "err", err, "took", time.Since(start).Round(time.Millisecond))
+		case n > 0:
+			s.log.Info("watchlist: added imported titles", "count", n, "took", time.Since(start).Round(time.Millisecond))
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	case <-ctx.Done():
+	}
+}
+
 func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID int64) {
 	ctx := r.Context()
-	if n, err := s.st.SyncWatchImports(ctx); err != nil {
-		s.log.Warn("watchlist: imported records", "err", err)
-	} else if n > 0 {
-		s.log.Info("watchlist: added imported titles", "count", n)
-	}
+	s.syncWatchImports(ctx)
 	users, _ := s.eng.VisibleUsers(ctx)
 	user := s.whoFor(ctx, r.URL.Query().Get("user"))
 	lists, err := s.st.WatchLists(ctx)
