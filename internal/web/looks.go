@@ -45,9 +45,16 @@ func (s *Server) posterURL(kind, name string) string {
 	posterCache.Lock()
 	hit, ok := posterCache.m[key]
 	posterCache.Unlock()
-	if ok && time.Since(hit.at) < posterKeep {
+	if ok {
+		if time.Since(hit.at) >= posterKeep {
+			s.queuePoster(posterJob{s, key, kind, name}) // looked up again behind the page
+		}
 		return hit.url
 	}
+	return s.lookupPoster(key, kind, name)
+}
+
+func (s *Server) lookupPoster(key, kind, name string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	u := ""
@@ -73,6 +80,53 @@ func (s *Server) posterURL(kind, name string) string {
 	posterCache.m[key] = posterHit{u, time.Now()}
 	posterCache.Unlock()
 	return u
+}
+
+// posterJob is a poster to look up again because the one held is old.
+type posterJob struct {
+	s               *Server
+	key, kind, name string
+}
+
+// posterQueue holds posters waiting to be looked up again. One goroutine
+// works through it, so a page full of old posters doesn't start dozens of
+// lookups at once, and no page waits on them: before, a page with forty
+// posters made forty lookups every ten minutes while the visitor waited.
+var posterQueue = struct {
+	sync.Mutex
+	want    map[string]posterJob
+	running bool
+}{want: map[string]posterJob{}}
+
+func (s *Server) queuePoster(j posterJob) {
+	posterQueue.Lock()
+	defer posterQueue.Unlock()
+	if len(posterQueue.want) < 5000 {
+		posterQueue.want[j.key] = j
+	}
+	if posterQueue.running {
+		return
+	}
+	posterQueue.running = true
+	go func() {
+		for {
+			posterQueue.Lock()
+			var next posterJob
+			found := false
+			for k, j := range posterQueue.want {
+				next, found = j, true
+				delete(posterQueue.want, k)
+				break
+			}
+			if !found {
+				posterQueue.running = false
+				posterQueue.Unlock()
+				return
+			}
+			posterQueue.Unlock()
+			next.s.lookupPoster(next.key, next.kind, next.name)
+		}
+	}()
 }
 
 // rowPoster is the picture for one play: the show's poster for an episode
@@ -134,6 +188,7 @@ type Activity struct {
 	SparkArea  string // the same line closed along the bottom
 	ThisWeek   int
 	LastWeek   int
+	Pending    bool // being counted for the first time; nothing to show yet
 }
 
 const (
@@ -144,23 +199,72 @@ const (
 
 var activityCache = struct {
 	sync.Mutex
-	m map[string]activityHit
-}{m: map[string]activityHit{}}
+	m    map[string]activityHit
+	busy map[string]chan struct{} // being worked out behind a page; closed when done
+}{m: map[string]activityHit{}, busy: map[string]chan struct{}{}}
+
+// activityKeep is how long a heatmap is shown before it is worked out again.
+const activityKeep = 2 * time.Minute
+
+// homeWait is the most the home page waits for a section being worked out
+// for the first time. After that the section says it is on its way, and the
+// work carries on behind the page.
+const homeWait = 300 * time.Millisecond
 
 type activityHit struct {
 	a  *Activity
 	at time.Time
 }
 
-// activity counts movie and episode plays per day for the last 53 weeks.
+// activity counts movie and episode plays per day for the last 53 weeks. A
+// heatmap already worked out is shown at once; once it is older than
+// activityKeep it is worked out again behind the page. The first one for a
+// person is waited for at most homeWait; after that the page gets a Pending
+// heatmap and the count carries on behind it. Reading a year of plays on a
+// long history kept the home page waiting.
 func (s *Server) activity(ctx context.Context, user string) *Activity {
 	key := fmt.Sprintf("%p|%s", s.st, user)
 	activityCache.Lock()
 	hit, ok := activityCache.m[key]
+	var done chan struct{}
+	if !ok || time.Since(hit.at) >= activityKeep {
+		done = activityCache.busy[key]
+		if done == nil {
+			done = make(chan struct{})
+			activityCache.busy[key] = done
+			go func() {
+				bctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cancel()
+				s.fillActivity(bctx, key, user)
+				activityCache.Lock()
+				delete(activityCache.busy, key)
+				activityCache.Unlock()
+				close(done)
+			}()
+		}
+	}
 	activityCache.Unlock()
-	if ok && time.Since(hit.at) < 2*time.Minute {
+	if ok {
 		return hit.a
 	}
+	timer := time.NewTimer(homeWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+		activityCache.Lock()
+		hit, ok = activityCache.m[key]
+		activityCache.Unlock()
+		if ok {
+			return hit.a
+		}
+		return nil // couldn't be counted
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return &Activity{Pending: true}
+}
+
+func (s *Server) fillActivity(ctx context.Context, key, user string) *Activity {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	start := today.AddDate(0, 0, -7*52-int(today.Weekday())) // a Sunday, 53 columns back

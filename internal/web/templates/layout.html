@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="en">
+<html lang="en"{{with .ThemeMode}} data-mode="{{.}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +11,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#222220" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="{{asset "app.css"}}">
+{{with .ThemeCSS}}<link rel="stylesheet" href="{{.}}" id="bt-theme">{{end}}
 {{if .Refresh}}<meta name="bt-refresh" content="4"><noscript><meta http-equiv="refresh" content="4"></noscript>{{end}}
 </head>
 <body>
@@ -30,7 +31,7 @@
     <a href="/games" {{if eq $n "games"}}class="on" aria-current="page"{{end}}>Games</a>
     <a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>
   </nav>
-  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security")}}
+  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security") (eq $n "appearance")}}
   <form class="navsearch suggest" action="/search" method="get" role="search">
     <input type="search" name="q" id="navsearch" placeholder="Search" aria-label="Search titles (shortcut: /)" autocomplete="off" aria-autocomplete="list" aria-controls="navsearch-list" aria-expanded="false">
     <ul class="suggest-list" id="navsearch-list" role="listbox" hidden></ul>
@@ -49,6 +50,7 @@
       <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
       <h3>Preferences</h3>
       <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
+      <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance <small>colours, font, dark mode</small></a>
       <a href="/notifications" {{if eq $n "notifications"}}class="on" aria-current="page"{{end}}>Notifications</a>
       <a href="/security" {{if eq $n "security"}}class="on" aria-current="page"{{end}}>Security</a>
       <hr>
@@ -59,6 +61,7 @@
   {{end}}
 </header>
 <main>
+{{if .NoCSS}}<p class="flash">The theme and custom CSS are off for this page, because its address ends in <code>?nocss=1</code>. <a href="/appearance?nocss=1">Fix the look on Appearance</a></p>{{end}}
 {{range .Alerts}}<p class="flash alert" role="alert">{{.}} <a href="/health">Open Health</a></p>{{end}}
 {{with .Flash}}<p class="flash">{{.}}</p>{{end}}
 {{template "content" .}}

@@ -35,6 +35,7 @@ func (s *Server) routesWatching(root, admin *http.ServeMux) {
 	admin.HandleFunc("GET /lists/{id}", s.watchListPage)
 	admin.HandleFunc("POST /lists", s.listCreate)
 	admin.HandleFunc("POST /lists/{id}/delete", s.listDelete)
+	admin.HandleFunc("POST /lists/{id}/rename", s.listRename)
 	admin.HandleFunc("GET /calendar", s.calendarPage)
 	admin.HandleFunc("POST /calendar/link", s.calendarLink)
 	admin.HandleFunc("POST /calendar/link/off", s.calendarLinkOff)
@@ -224,8 +225,17 @@ func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID 
 	if listID == 0 && user != "" {
 		dropped, _ = s.st.DroppedShows(ctx, user)
 	}
+	var posters map[int64]string
+	if _, app := w.(pageJSONWriter); app { // the website draws its own through the poster template func
+		posters = map[int64]string{}
+		for _, it := range shown {
+			if u := s.posterURL(it.Kind, it.Title+yearSuffix(it.Year)); u != "" {
+				posters[it.ID] = u
+			}
+		}
+	}
 	s.render(w, "watchlist", M{"Title": title, "Nav": "watchlist", "ListID": listID, "List": cur, "Lists": lists, "Items": shown,
-		"Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager, "Dropped": dropped})
+		"Posters": posters, "Counts": counts, "Filter": f, "Self": self, "User": user, "Users": users, "Flash": takeFlash(w, r), "Pager": pager, "Dropped": dropped})
 }
 
 func (s *Server) watchlistAdd(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +301,29 @@ func (s *Server) listCreate(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/watchlist", "Couldn't make the list: "+err.Error()+".")
 		return
 	}
-	back(w, r, "/lists/"+strconv.FormatInt(id, 10))
+	to := "/lists/" + strconv.FormatInt(id, 10)
+	if appWants(r) {
+		l, _ := s.st.WatchListByID(r.Context(), id)
+		answerJSON(w, M{"ok": true, "message": "Made the list “" + l.Name + "”.", "id": id, "url": to})
+		return
+	}
+	back(w, r, to)
+}
+
+func (s *Server) listRename(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	to := "/lists/" + strconv.FormatInt(id, 10)
+	l, ok := s.st.WatchListByID(r.Context(), id)
+	if !ok {
+		s.flash(w, r, "/watchlist", "That list no longer exists.")
+		return
+	}
+	name, err := s.st.RenameWatchList(r.Context(), id, r.FormValue("name"))
+	if err != nil {
+		s.flash(w, r, to, "Couldn't rename the list: "+err.Error()+".")
+		return
+	}
+	s.flash(w, r, to, "Renamed “"+l.Name+"” to “"+name+"”.")
 }
 
 func (s *Server) listDelete(w http.ResponseWriter, r *http.Request) {
@@ -506,8 +538,13 @@ func (s *Server) calendarLink(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	feed := s.baseURL(r) + "/ical/" + token + ".ics"
+	if appWants(r) { // the app shows the new link once, as the page does
+		answerJSON(w, M{"ok": true, "message": "Here's your new calendar link. Add it to your calendar app; any older link stops working.", "url": feed})
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "calendar", M{"Title": "Calendar link", "Nav": "calendar", "NewFeed": s.baseURL(r) + "/ical/" + token + ".ics"})
+	s.render(w, "calendar", M{"Title": "Calendar link", "Nav": "calendar", "NewFeed": feed})
 }
 
 func (s *Server) calendarLinkOff(w http.ResponseWriter, r *http.Request) {
@@ -951,12 +988,7 @@ func writeJSONTo(w http.ResponseWriter, v any) {
 }
 
 func init() {
-	funcs["yearsuffix"] = func(y int) string {
-		if y > 0 {
-			return fmt.Sprintf(" (%d)", y)
-		}
-		return ""
-	}
+	funcs["yearsuffix"] = yearSuffix
 	funcs["clock"] = func(unix int64) string { return time.Unix(unix, 0).Local().Format("3:04 pm") }
 	funcs["playname"] = func(p store.YearPlay) string {
 		if p.Kind == model.Episode {
@@ -969,4 +1001,12 @@ func init() {
 	}
 	funcs["onwatchlist"] = func(string, string, int) bool { return false } // replaced per server in New
 	funcs["upto"] = func(n int, r float64) bool { return float64(n) <= r+0.25 }
+}
+
+// yearSuffix is " (1999)" for a known year, as poster lookups expect.
+func yearSuffix(y int) string {
+	if y > 0 {
+		return fmt.Sprintf(" (%d)", y)
+	}
+	return ""
 }

@@ -35,6 +35,13 @@ struct CalDay: Decodable, Hashable {
     }()
 }
 
+/// POST /calendar/link answers with the new link (newer servers).
+struct CalLinkReply: Decodable {
+    let ok: Bool?
+    let message: String?
+    let url: String?
+}
+
 struct CalendarPage: Decodable {
     let title: String?
     let view: String?
@@ -59,6 +66,8 @@ struct CalendarView: View {
     @AppStorage("calendarMine") private var savedMine = false
     @State private var query: [(String, String?)]? = nil
     @State private var ask: Confirm?
+    /// A new calendar link, shown once.
+    @State private var feed: String?
 
     private var current: [(String, String?)] {
         query ?? [("view", savedView), ("mine", savedMine ? "1" : nil)]
@@ -69,6 +78,32 @@ struct CalendarView: View {
             content(p, reload)
         }
         .confirm($ask)
+        .alert("Your calendar link", isPresented: Binding(get: { feed != nil }, set: { if !$0 { feed = nil } })) {
+            Button("Copy link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(feed ?? "", forType: .string)
+                state.say("Copied. Paste it into your calendar app as a subscription.")
+            }
+            Button("Close", role: .cancel) {}
+        } message: {
+            Text((feed ?? "") + "\n\nAdd it to your phone or computer calendar as a subscription. It's shown only now: keep it private, anyone with it can see your calendar.")
+        }
+    }
+
+    /// Makes a new private calendar link and shows it. An older server only
+    /// shows it on its web page, so that opens instead.
+    private func makeLink(_ reload: @escaping () -> Void) {
+        Task {
+            do {
+                let r: CalLinkReply = try await API.shared.post("/calendar/link", form: [])
+                if let u = r.url, !u.isEmpty { feed = u; reload() } else { state.open(.web("/calendar")) }
+            } catch APIError.badReply {
+                state.open(.web("/calendar"))
+            } catch APIError.signIn {
+            } catch {
+                state.say(error.localizedDescription, bad: true)
+            }
+        }
     }
 
     /// Follows one of the website's calendar links.
@@ -107,7 +142,11 @@ struct CalendarView: View {
                         .buttonStyle(GhostButtonStyle(on: p.mineOnly == true))
                         .help("Only shows you watch and titles on your watchlist")
                     Menu("📅 Add to my calendar") {
-                        Button(p.hasFeed == true ? "Make a new link…" : "Get my calendar link…") { state.open(.web("/calendar")) }
+                        Button(p.hasFeed == true ? "Make a new link…" : "Get my calendar link…") {
+                            if p.hasFeed == true {
+                                ask = Confirm(title: "Make a new calendar link?", message: "The old link stops working, so calendars using it stop updating until you add the new one.", button: "Make new link") { makeLink(reload) }
+                            } else { makeLink(reload) }
+                        }
                         if p.hasFeed == true {
                             Button("Turn the link off…") {
                                 ask = Confirm(title: "Turn the calendar link off?", message: "Calendars using it stop updating.", button: "Turn off") {
@@ -117,7 +156,7 @@ struct CalendarView: View {
                         }
                     }
                     .menuStyle(.borderlessButton).fixedSize()
-                    .help("A private link your phone or computer calendar can subscribe to. The link is shown once, on the website's page.")
+                    .help("A private link your phone or computer calendar can subscribe to. The link is shown once.")
                 }
                 if let problem = p.problem, !problem.isEmpty { FlashLine(text: problem, bad: true) }
                 if p.noArr == true {

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
@@ -118,10 +119,34 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 	for _, s := range series {
 		byShow[showKey(s.Title)] = s
 	}
-	type have struct{ files map[[2]int]string }
+	// Each series is asked about once, and a few at a time: asking them one
+	// after another was most of the preview's wait.
+	type have struct {
+		files map[[2]int]string
+		err   error
+	}
 	asked := map[string]*have{}
+	var toAsk []store.ArrItem
+	var keys []string
+	for _, r := range recs {
+		s, ok := byShow[showKey(r.Show)]
+		if !ok || dvrFileProblem(r.File, sonarr) != "" {
+			continue
+		}
+		key := s.Instance + "|" + strconv.FormatInt(s.ArrID, 10)
+		if asked[key] == nil {
+			asked[key] = &have{files: map[[2]int]string{}}
+			toAsk = append(toAsk, s)
+			keys = append(keys, key)
+		}
+	}
+	eachAtOnce(len(keys), func(i int) {
+		h := asked[keys[i]]
+		h.err = e.sonarrEpisodeFiles(ctx, toAsk[i], h.files)
+	})
 	var out []DeleteCandidate
 	var problems []string
+	told := map[string]bool{}
 	for _, r := range recs {
 		s, ok := byShow[showKey(r.Show)]
 		if !ok || dvrFileProblem(r.File, sonarr) != "" {
@@ -129,13 +154,12 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 		}
 		key := s.Instance + "|" + strconv.FormatInt(s.ArrID, 10)
 		h := asked[key]
-		if h == nil {
-			h = &have{files: map[[2]int]string{}}
-			asked[key] = h
-			if err := e.sonarrEpisodeFiles(ctx, s, h.files); err != nil {
+		if h.err != nil {
+			if !told[key] { // said once, against the first recording, as before
+				told[key] = true
 				problems = append(problems, r.Show+": couldn't ask "+s.Instance+" which episodes it has, so its recordings were left alone")
-				continue
 			}
+			continue
 		}
 		theirs, ok := h.files[[2]int{r.Season, r.Episode}]
 		if !ok || sameFileName(theirs, r.File) {
@@ -255,15 +279,26 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 		return nil, nil, []string{"Sonarr's folders couldn't be read, so DVR recordings were skipped"}
 	}
 	cutoff := time.Now().Add(-time.Duration(rules.GraceHours) * time.Hour).Unix()
-	var out []DeleteCandidate
-	var skipped []DeleteSkip
-	var problems []string
+	var picked []store.PlexEntry
 	for _, sh := range shows {
-		if !rules.Whole && !inList(rules.Shows, sh.RatingKey) && !chosen[strings.ToLower(sh.Title)] {
-			continue
+		if rules.Whole || inList(rules.Shows, sh.RatingKey) || chosen[strings.ToLower(sh.Title)] {
+			picked = append(picked, sh)
 		}
+	}
+	// Each show asks Plex for its episodes as each person, which is most of
+	// the time this takes, so a few shows are read at once. The answers are
+	// put together in the shows' order, so the page reads the same.
+	type showResult struct {
+		out      []DeleteCandidate
+		skipped  []DeleteSkip
+		problems []string
+	}
+	results := make([]showResult, len(picked))
+	eachAtOnce(len(picked), func(i int) {
+		sh, res := picked[i], &results[i]
+		out, skipped, problems := &res.out, &res.skipped, &res.problems
 		if e.st.ShowBeingWatched(ctx, sh.Title) {
-			continue
+			return
 		}
 		// Plex's watched state, per person.
 		seen := map[string]map[string]bool{}
@@ -291,11 +326,11 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			}
 		}
 		if gone {
-			continue
+			return
 		}
 		if failed {
-			problems = append(problems, sh.Title+": couldn't read it from Plex")
-			continue
+			*problems = append(*problems, sh.Title+": couldn't read it from Plex")
+			return
 		}
 		for _, l := range leaves {
 			// A listing may leave the library name out; the final check before a
@@ -318,7 +353,7 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			plexAgrees := true
 			for _, name := range rules.Users {
 				if !seen[name][l.RatingKey] {
-					skipped = append(skipped, DeleteSkip{sh.Title, item, "Watched here, but Plex doesn't show it as watched by " + name})
+					*skipped = append(*skipped, DeleteSkip{sh.Title, item, "Watched here, but Plex doesn't show it as watched by " + name})
 					plexAgrees = false
 					break
 				}
@@ -330,14 +365,39 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 				continue // not a recording at all: nothing to say about it
 			}
 			if why := dvrFileProblem(l.File(), sonarr); why != "" {
-				skipped = append(skipped, DeleteSkip{sh.Title, item, "Not deleted: " + why})
+				*skipped = append(*skipped, DeleteSkip{sh.Title, item, "Not deleted: " + why})
 				continue
 			}
-			out = append(out, DeleteCandidate{Instance: "Plex DVR: " + sh.Section, Kind: "recording", Title: sh.Title, Item: item,
+			*out = append(*out, DeleteCandidate{Instance: "Plex DVR: " + sh.Section, Kind: "recording", Title: sh.Title, Item: item,
 				Users: rules.Users, LastWatch: last, Key: "plex|" + l.RatingKey, Path: l.File(), FromPlex: true, PlexKey: l.RatingKey})
 		}
+	})
+	var out []DeleteCandidate
+	var skipped []DeleteSkip
+	var problems []string
+	for _, res := range results {
+		out = append(out, res.out...)
+		skipped = append(skipped, res.skipped...)
+		problems = append(problems, res.problems...)
 	}
 	return out, skipped, problems
+}
+
+// eachAtOnce runs work(0) to work(n-1), previewAtOnce at a time, and waits
+// for them all. Each call writes only its own slot of the caller's results.
+func eachAtOnce(n int, work func(i int)) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, previewAtOnce)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			work(i)
+		}(i)
+	}
+	wg.Wait()
 }
 
 // dvrFileProblem says why a file must not be deleted as a DVR recording, or

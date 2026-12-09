@@ -8,6 +8,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONObject
 
 // The site's own buttons, pressed from the app, and the few values that only
 // its pages carry so far (read from their HTML until a JSON answer has them).
@@ -128,6 +129,28 @@ fun MainActivity.press(button: View?, path: String, form: List<Pair<String, Stri
     })
 }
 
+/**
+ * As [press], for buttons whose answer says more than a message: a new
+ * list's "id", a calendar link's "url". An older server's answer carries
+ * only its message.
+ */
+fun MainActivity.pressFor(button: View?, path: String, form: List<Pair<String, String?>>, fallback: String, done: (JSONObject) -> Unit) {
+    button?.isEnabled = false
+    Api.async({ Api.reply(this, path, form) }, { r ->
+        button?.isEnabled = true
+        val msg = r.optString("message")
+        if (Api.failed(msg)) {
+            toast(msg)
+            return@async
+        }
+        toast(msg.ifEmpty { fallback })
+        done(r)
+    }, { e ->
+        button?.isEnabled = true
+        if (e is ApiError && e.code == Api.AUTH) signIn() else toast(e.message ?: "That didn't work. Try again.")
+    })
+}
+
 /** Removes one play, after asking, with the site's own wording. */
 fun MainActivity.removePlay(playId: Long, done: () -> Unit) {
     confirm("Remove this play from history?",
@@ -219,13 +242,24 @@ fun Ui.field(hint: String, value: String, number: Boolean = false, changed: (Str
 // ---------- For you: ask for new recommendations ----------
 
 /** The site's "Recommend" form, built from the For you page's own form. */
-class RecommendScreen(app: MainActivity, private var user: String, private val done: () -> Unit) : DataScreen<String>(app) {
+class RecommendScreen(app: MainActivity, private var user: String, private val done: () -> Unit) : DataScreen<Pair<String, JSONObject?>>(app) {
     override val title get() = "New recommendations"
     override val refreshable get() = false // a pull would wipe what was typed
 
-    override fun fetch(): String = Api.html(app, "/recs" + Api.query("user" to user))
+    /**
+     * The website's form (its fields and choices), plus the page's own data
+     * where the server has it: the request limit, the last request's size,
+     * the adult setting, your streaming services and the next refresh.
+     */
+    override fun fetch(): Pair<String, JSONObject?> {
+        val html = Api.html(app, "/recs" + Api.query("user" to user))
+        val j = try { Api.page(app, "/recs" + Api.query("user" to user)).json } catch (e: ApiError) { if (e.code == Api.AUTH) throw e else null }
+        return html to j?.takeIf { it.has("RecMax") }
+    }
 
-    override fun render(d: String): View {
+    override fun render(d: Pair<String, JSONObject?>): View = render(d.first, d.second)
+
+    private fun render(d: String, info: JSONObject?): View {
         val (scroll, page) = ui.page()
         val fields = Html.form(d, "rec-form")
         page.addView(ui.title("New recommendations"))
@@ -251,8 +285,13 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
                 })
                 f.kind == "select" -> card.addView(ui.picker(labels[f.name] ?: f.label, f))
                 f.kind == "number" -> {
-                    card.addView(ui.text("How many new titles" + if (f.max > 0) " (up to ${f.max})" else "", 13f, C.MUTED, true).apply { setPadding(ui.dp(2), ui.dp(8), 0, ui.dp(4)) })
+                    info?.optInt("LastCount")?.takeIf { it > 0 && f.value.isEmpty() }?.let { f.value = it.toString() }
+                    val max = info?.optInt("RecMax")?.takeIf { it > 0 } ?: f.max
+                    card.addView(ui.text("How many new titles" + if (max > 0) " (up to $max)" else "", 13f, C.MUTED, true).apply { setPadding(ui.dp(2), ui.dp(8), 0, ui.dp(4)) })
                     card.addView(ui.field("20", f.value, number = true) { f.value = it }, LinearLayout.LayoutParams(MATCH, WRAP))
+                    info?.optInt("LastCount")?.takeIf { it > 0 }?.let {
+                        card.addView(ui.text("Last time you asked for $it.", 13f, C.MUTED).apply { setPadding(ui.dp(2), ui.dp(2), 0, 0) })
+                    }
                 }
                 f.kind == "text" -> {
                     card.addView(ui.text("Anything in particular? (optional)", 13f, C.MUTED, true).apply { setPadding(ui.dp(2), ui.dp(12), 0, ui.dp(4)) })
@@ -260,8 +299,18 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
                 }
                 f.kind == "checkbox" && f.name != "src" -> {
                     if (f.name == "allow_claude") claude = f
-                    val label = if (f.name == "allow_claude") "Allow Claude for this request" else f.label.replaceFirstChar { it.uppercase() }
+                    if (f.name == "adult" && info != null && info.has("AIIncludeAdult")) f.checked = info.optBoolean("AIIncludeAdult")
+                    val label = when (f.name) {
+                        "allow_claude" -> "Allow Claude for this request"
+                        "adult" -> "Include adult titles"
+                        "mine" -> "Only what I can watch"
+                        else -> f.label.replaceFirstChar { it.uppercase() }
+                    }
                     card.addView(ui.check(label, f.checked) { f.checked = it })
+                    if (f.name == "mine") {
+                        val mine = info?.optJSONArray("MyServices")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } }.orEmpty()
+                        if (mine.isNotEmpty()) card.addView(ui.text("In Plex or on " + mine.joinToString(", ") + ".", 13f, C.MUTED).apply { setPadding(ui.dp(2), 0, 0, ui.dp(4)) })
+                    }
                     if (f.name == "allow_claude") card.addView(ui.text("Claude is only used when this is ticked. Gemini is asked first.", 13f, C.MUTED).apply { setPadding(ui.dp(2), 0, 0, ui.dp(4)) })
                 }
             }
@@ -315,7 +364,17 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
             else send()
         }
         ui.add(page, go, 16)
-        Regex("(?s)<p class=\"muted small\">\\s*((?:Last added|No recommendations yet).*?)</p>").find(d)?.let {
+        if (info != null) {
+            val last = info.optLong("LastRun")
+            val hours = info.optInt("RefreshHours")
+            val next = info.optLong("NextRun")
+            val line = (if (last > 0) "Last added to ${Fmt.whenText(last)}." else "No recommendations yet.") + " " + when {
+                hours <= 0 -> "Automatic refresh is off."
+                next > 0 -> "Refreshes on its own every $hours hours, adding up to 25 titles. Next refresh: after ${Fmt.whenText(next)}."
+                else -> "After the first set, they refresh on their own every $hours hours."
+            }
+            ui.add(page, ui.text(line, 13f, C.MUTED), 12)
+        } else Regex("(?s)<p class=\"muted small\">\\s*((?:Last added|No recommendations yet).*?)</p>").find(d)?.let {
             ui.add(page, ui.text(Html.text(it.groupValues[1]), 13f, C.MUTED), 12)
         }
         return scroll

@@ -52,7 +52,8 @@ type Store struct {
 	// Background rebuilds of those totals (stats_fast.go).
 	statsBusy    atomic.Bool
 	statsLastRun atomic.Int64
-	statsCost    atomic.Int64 // how long the last rebuild took, in nanoseconds
+	statsCost    atomic.Int64    // how long the last rebuild took, in nanoseconds
+	statsWant    map[string]bool // people waiting for a rebuild, under statsMu
 
 	// CompressBackups compresses unencrypted snapshots with zstd (BACKUP_COMPRESS,
 	// on by default). Encrypted and standard backups are always compressed.

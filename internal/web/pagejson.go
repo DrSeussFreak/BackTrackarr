@@ -10,7 +10,7 @@ import (
 // drawn, but only the fields listed here: page data also carries settings,
 // API keys and webhook addresses that must never leave as JSON.
 var pageFields = map[string][]string{
-	"watchlist": {"Title", "Missing", "ListID", "List", "Lists", "Items", "Counts", "Filter", "User", "Users", "Pager", "Dropped"},
+	"watchlist": {"Title", "Missing", "ListID", "List", "Lists", "Items", "Posters", "Counts", "Filter", "User", "Users", "Pager", "Dropped"},
 	"calendar":  {"Title", "View", "Label", "Days", "Shown", "Problem", "NoArr", "MineOnly", "Prev", "Next", "Today", "Month", "Week", "HasFeed"},
 	"year":      {"Title", "Y", "User", "Users"},
 	"search":    {"Title", "Q", "Groups", "Count"},
@@ -20,7 +20,7 @@ var pageFields = map[string][]string{
 	"shelf":     {"Title", "IsGames", "Type", "Stats", "Items", "Recent", "Statuses", "Q", "NextURL", "HasMore", "Jobs", "Refresh"},
 	"recs": {"Title", "Users", "User", "Providers", "HasSeerr", "HasClaude", "HasGemini", "Jobs", "Refresh", "SourceGroups",
 		"SourcesChecked", "SourcesTotal", "Ignored", "IgnoredTotal", "IgnoredFind", "IgnoredShown", "Pickers", "LastRun", "RefreshHours", "Recs", "Total", "Matching",
-		"From", "To", "View", "Pages", "MovieTo", "ShowTo", "Problem"},
+		"From", "To", "View", "Pages", "MovieTo", "ShowTo", "Problem", "RecMax", "LastCount", "AIIncludeAdult", "MyServices", "NextRun"},
 	"show": {"Title", "Missing", "Show", "User", "Users", "DefaultUser", "Dropped", "Ratings", "Info", "Episodes", "Seasons",
 		"Season", "IsSeason", "Plays", "Watched", "Total", "Last", "WatchID", "Lists", "Checkin", "MyRating", "RateFor", "RateTo",
 		"Jobs", "Refresh"},

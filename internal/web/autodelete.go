@@ -72,7 +72,7 @@ func (s *Server) importSource(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/import", "Couldn't start the import: "+err.Error())
 		return
 	}
-	back(w, r, "/import")
+	done(w, r, "/import", "Importing from "+name+". It runs in the background.")
 }
 
 // knownUsers is everyone who can be chosen for a rule: the people shown in

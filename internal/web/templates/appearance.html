@@ -1,0 +1,190 @@
+{{define "content"}}
+<div class="head"><h1>Appearance</h1><a class="btn ghost" href="/settings">← Settings</a></div>
+<p class="flash"><b>If the site ever looks broken,</b> add <code>?nocss=1</code> to the end of any page's address, like <a href="/appearance?nocss=1"><code>/appearance?nocss=1</code></a>. That page then opens in the standard look, with no theme and no custom CSS, so you can come back here and fix it.</p>
+
+<form method="post" action="/appearance" id="appearance" class="look" data-presets="{{.PresetsJSON}}" data-default="{{.DefaultJSON}}" enctype="multipart/form-data">
+<input type="hidden" name="name" value="{{.Theme.Name}}">
+
+<section class="panel">
+  <h2>Start from a ready-made theme</h2>
+  <p class="muted small">Click one to try it. Nothing changes for good until you press Save.</p>
+  <div class="presets">
+    {{range $i, $p := .Presets}}
+    <button type="button" class="preset" data-preset="{{$i}}">
+      <span class="strip" aria-hidden="true"><i style="background:{{or $p.Bg "#f6f6f4"}}"></i><i style="background:{{or $p.Panel "#ffffff"}}"></i><i style="background:{{or $p.Accent "#c2410c"}}"></i><i style="background:{{or $p.Ink "#1c1c1a"}}"></i></span>
+      <b>{{$p.Name}}</b>
+    </button>
+    {{end}}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Light or dark</h2>
+  <div class="choices" role="radiogroup" aria-label="Light or dark">
+    <label><input type="radio" name="mode" value="auto" {{if eq .Theme.Mode "auto"}}checked{{end}}> Auto <span class="muted small">follow my device</span></label>
+    <label><input type="radio" name="mode" value="light" {{if eq .Theme.Mode "light"}}checked{{end}}> ☀︎ Light</label>
+    <label><input type="radio" name="mode" value="dark" {{if eq .Theme.Mode "dark"}}checked{{end}}> ☾ Dark</label>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Colours</h2>
+  <p class="muted small">The striped circle is the standard colour, which changes by itself between light and dark. A colour you pick is used in both.</p>
+  {{range .Colours}}
+  <fieldset class="swatches">
+    <legend>{{.Label}} <small>{{.Help}}</small></legend>
+    <label class="sw def" title="Standard"><input type="radio" name="{{.Key}}" value="" {{if not .Value}}checked{{end}}><span class="dot"></span><span class="visually-hidden">Standard</span></label>
+    {{$v := .Value}}{{$k := .Key}}
+    {{range .Swatches}}<label class="sw" title="{{.Name}}"><input type="radio" name="{{$k}}" value="{{.Hex}}" {{if eq .Hex $v}}checked{{end}} aria-label="{{.Name}}"><span class="dot" style="background:{{.Hex}}"></span></label>{{end}}
+    <label class="sw any" title="Pick any colour"><input type="radio" name="{{.Key}}" value="custom" {{if .Custom}}checked{{end}} aria-label="Any colour"><input type="color" name="{{.Key}}_custom" value="{{or .Value .Fallback}}" aria-label="{{.Label}}: any colour"> Any colour</label>
+  </fieldset>
+  {{end}}
+</section>
+
+<section class="panel">
+  <h2>Shape and text</h2>
+  <fieldset>
+    <legend>Corners</legend>
+    <span class="small muted">Square</span>
+    <input type="range" name="corners" min="0" max="24" step="1" value="{{.Theme.Corners}}" aria-label="Corner roundness">
+    <span class="small muted">Round</span>
+  </fieldset>
+  <fieldset>
+    <legend>Font</legend>
+    <div class="choices">
+      {{$f := .Theme.Font}}
+      {{range .Fonts}}<label{{if .Value}} style="font-family:{{.CSS}}"{{end}}><input type="radio" name="font" value="{{.Key}}" {{if eq .Key $f}}checked{{end}}> {{.Label}}</label>{{end}}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Text size</legend>
+    <div class="choices">
+      {{$z := .Theme.Size}}
+      {{range .Sizes}}<label><input type="radio" name="size" value="{{.Key}}" {{if eq .Key $z}}checked{{end}}> {{.Label}}</label>{{end}}
+    </div>
+  </fieldset>
+  <div class="sample" aria-hidden="true"><button type="button" tabindex="-1">A button</button> <a href="#appearance" tabindex="-1">A link</a> <span class="tag movie">movie</span> <span class="muted">Quieter text</span></div>
+</section>
+
+<section class="panel">
+  <h2>Custom CSS <span class="muted small">for people who know CSS; leave blank otherwise</span></h2>
+  <p class="muted small">This goes after the built-in styles, so it wins. The colours above are CSS variables (<code>--accent</code>, <code>--bg</code>, <code>--ink</code>, <code>--panel</code>, <code>--r-l</code>, <code>--font</code> and more) that you can use or change here. HTML tags are not allowed.</p>
+  <label class="small"><b>Whole site</b> <span class="muted">everyone sees this</span><br>
+    <textarea name="css_site" spellcheck="false" autocapitalize="off" placeholder=".panel { border-width: 2px; }">{{.SiteCSS}}</textarea></label>
+  {{if .Me}}
+  <p></p>
+  <label class="small"><b>Just for you</b> <span class="muted">signed in as {{person .Me}}; added after the whole-site CSS</span><br>
+    <textarea name="css_user" spellcheck="false" autocapitalize="off" placeholder="body { letter-spacing: .01em; }">{{.UserCSS}}</textarea></label>
+  {{end}}
+</section>
+
+<section class="panel">
+  <h2>Share a theme</h2>
+  <p class="muted small">Save your look as a small file, or load one someone gave you. Loading a file only previews it until you press Save.</p>
+  <div class="row">
+    <button type="button" class="ghost" id="theme-export">Download this theme</button>
+    <label class="btn ghost" for="theme-import">Load a theme file…</label>
+    <input type="file" id="theme-import" accept=".json,application/json" hidden>
+  </div>
+</section>
+
+<div class="savebar">
+  <button>Save</button>
+  <button type="button" class="ghost" id="theme-reset">Reset to standard</button>
+  <span class="status" id="theme-status" role="status" aria-live="polite"></span>
+</div>
+</form>
+
+<script>
+(function () {
+  var f = document.getElementById("appearance");
+  var status = document.getElementById("theme-status");
+  var presets = JSON.parse(f.dataset.presets);
+  var std = JSON.parse(f.dataset.default);
+  var style = document.createElement("style");
+  var timer, seq = 0;
+  function say(t) { status.textContent = t; }
+  function run() {
+    var link = document.getElementById("bt-theme");
+    if (link) link.disabled = true; // the preview replaces the saved look
+    if (!style.isConnected) document.head.appendChild(style);
+    var m = f.querySelector("[name=mode]:checked");
+    if (m && m.value !== "auto") document.documentElement.dataset.mode = m.value; else delete document.documentElement.dataset.mode;
+    var n = ++seq;
+    fetch("/appearance/preview", { method: "POST", body: new FormData(f), credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.text(); })
+      .then(function (css) { if (n !== seq) return; style.textContent = css; say("Previewing. Press Save to keep it, or leave the page to forget it."); })
+      .catch(function () { say("The preview didn't load. Save still works."); });
+  }
+  function preview() { clearTimeout(timer); timer = setTimeout(run, 120); }
+  f.addEventListener("input", preview);
+  f.addEventListener("change", preview);
+  f.querySelectorAll("input[type=color]").forEach(function (c) {
+    c.addEventListener("input", function () { c.parentElement.querySelector("input[type=radio]").checked = true; });
+  });
+  function setRadio(name, value) {
+    var hit = null;
+    f.querySelectorAll("input[type=radio][name='" + name + "']").forEach(function (r) { if (r.value === value) hit = r; });
+    if (hit) hit.checked = true;
+    return !!hit;
+  }
+  function setColour(name, value) {
+    value = typeof value === "string" ? value.toLowerCase() : "";
+    if (!/^#[0-9a-f]{6}$/.test(value)) value = "";
+    if (!setRadio(name, value)) {
+      setRadio(name, "custom");
+      f.elements[name + "_custom"].value = value;
+    }
+  }
+  function fill(t) {
+    if (!t || typeof t !== "object") throw new Error("not a theme");
+    t = Object.assign({}, std, t);
+    f.elements.name.value = typeof t.name === "string" ? t.name : "";
+    setRadio("mode", t.mode) || setRadio("mode", "auto");
+    ["accent", "background", "text", "cards"].forEach(function (k) { setColour(k, t[k]); });
+    f.elements.corners.value = Number.isFinite(+t.corners) ? +t.corners : std.corners;
+    setRadio("font", t.font) || setRadio("font", std.font);
+    setRadio("size", t.size) || setRadio("size", std.size);
+    if (typeof t.css === "string") f.elements.css_site.value = t.css;
+    preview();
+  }
+  f.querySelectorAll("[data-preset]").forEach(function (b) {
+    b.addEventListener("click", function () { fill(presets[+b.dataset.preset]); });
+  });
+  document.getElementById("theme-reset").addEventListener("click", function () {
+    fill(std);
+    say("Back to the standard look. Press Save to keep it. Custom CSS is left as it is.");
+  });
+  function current() {
+    var d = new FormData(f), t = { backtrackarr_theme: 1 };
+    t.name = d.get("name") || "My theme";
+    t.mode = d.get("mode") || "auto";
+    ["accent", "background", "text", "cards"].forEach(function (k) {
+      var v = d.get(k) || "";
+      t[k] = v === "custom" ? d.get(k + "_custom") : v;
+    });
+    t.corners = +d.get("corners");
+    t.font = d.get("font");
+    t.size = d.get("size");
+    t.css = d.get("css_site") || "";
+    return t;
+  }
+  document.getElementById("theme-export").addEventListener("click", function () {
+    var blob = new Blob([JSON.stringify(current(), null, 2) + "\n"], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "backtrackarr-theme.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+  document.getElementById("theme-import").addEventListener("change", function () {
+    var file = this.files[0];
+    this.value = "";
+    if (!file) return;
+    if (file.size > 256 * 1024) { say("That file is too big to be a theme."); return; }
+    file.text().then(function (txt) { fill(JSON.parse(txt)); say("Loaded " + file.name + ". Press Save to keep it."); })
+      .catch(function () { say("That file isn't a BackTrackarr theme."); });
+  });
+})();
+</script>
+{{end}}

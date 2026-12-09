@@ -153,39 +153,7 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		hasGemini = hasGemini || p == "gemini"
 	}
 	total := len(list)
-	shown := list[:0:0]
-	for _, c := range list {
-		if view.Kind != "" && c.Kind != view.Kind {
-			continue
-		}
-		switch view.Where {
-		case "plex":
-			if !c.InPlex {
-				continue
-			}
-		case "notplex":
-			if c.InPlex {
-				continue
-			}
-		case "mine":
-			mine := c.InPlex
-			for _, p := range c.Providers {
-				mine = mine || s.eng.IsMyService(p)
-			}
-			if !mine {
-				continue
-			}
-		}
-		shown = append(shown, c)
-	}
-	switch view.Sort { // the list arrives newest first
-	case "rating":
-		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Rating() > shown[j].Rating() })
-	case "year":
-		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Year > shown[j].Year })
-	case "title":
-		sort.SliceStable(shown, func(i, j int) bool { return strings.ToLower(shown[i].Title) < strings.ToLower(shown[j].Title) })
-	}
+	shown := s.recsShown(list, view.Kind, view.Where, view.Sort)
 	pages := max((len(shown)+recsPerPage-1)/recsPerPage, 1)
 	view.Page = min(max(view.Page, 1), pages)
 	from := (view.Page - 1) * recsPerPage
@@ -236,7 +204,9 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		"Recs": rows, "Total": total, "Matching": len(shown), "From": from + 1, "To": from + len(rows), "View": view, "Pages": pages,
 		"MovieTo": inst["movie"], "ShowTo": inst["show"], "Runs": runs, "Problem": problem,
 		"HasOMDb": s.cfg.OMDBKey != "", "HasTMDB": s.cfg.TMDBKey != "", "RecMax": core.RecMax,
-		"LastCount": s.eng.LastRecCount(ctx, user), "PerRequest": core.RecRequestsFor(20)}
+		"LastCount": s.eng.LastRecCount(ctx, user), "PerRequest": core.RecRequestsFor(20),
+		// Copied out of Cfg for the apps, which never get Cfg itself.
+		"AIIncludeAdult": s.cfg.AIIncludeAdult, "MyServices": s.cfg.MyServices}
 	if view.Page > 1 {
 		data["PrevURL"] = view.url(view.Page - 1)
 	}
@@ -296,7 +266,7 @@ func (s *Server) recsRun(w http.ResponseWriter, r *http.Request) {
 	s.eng.Jobs.Start(s.eng.Context(), "recommendations", func(ctx context.Context, report func(string)) error {
 		return s.eng.Recommend(ctx, req, report)
 	})
-	back(w, r, recsURL(user))
+	done(w, r, recsURL(user), "Getting recommendations. They'll show up here in a minute or two.")
 }
 
 func (s *Server) recWatched(w http.ResponseWriter, r *http.Request) {
@@ -532,4 +502,45 @@ func (s *Server) watchLink(provider, title string) string {
 		region = "us"
 	}
 	return "https://www.justwatch.com/" + region + "/search?q=" + url.QueryEscape(title)
+}
+
+// recsShown narrows For you to a kind (movie, show) and a place (plex,
+// notplex, or mine: in Plex or on one of your streaming services), then
+// sorts it (rating, year, title; the list arrives newest first). The page
+// and /api/recs share it, so the apps offer the same choices.
+func (s *Server) recsShown(list []store.Rec, kind, where, by string) []store.Rec {
+	shown := list[:0:0]
+	for _, c := range list {
+		if kind != "" && c.Kind != kind {
+			continue
+		}
+		switch where {
+		case "plex":
+			if !c.InPlex {
+				continue
+			}
+		case "notplex":
+			if c.InPlex {
+				continue
+			}
+		case "mine":
+			mine := c.InPlex
+			for _, p := range c.Providers {
+				mine = mine || s.eng.IsMyService(p)
+			}
+			if !mine {
+				continue
+			}
+		}
+		shown = append(shown, c)
+	}
+	switch by {
+	case "rating":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Rating() > shown[j].Rating() })
+	case "year":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Year > shown[j].Year })
+	case "title":
+		sort.SliceStable(shown, func(i, j int) bool { return strings.ToLower(shown[i].Title) < strings.ToLower(shown[j].Title) })
+	}
+	return shown
 }

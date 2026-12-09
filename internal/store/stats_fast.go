@@ -70,27 +70,75 @@ func (s *Store) computeAndKeep(ctx context.Context, user string, gen int64, year
 }
 
 // rebuildStats runs one rebuild at a time, independent of any page request, so
-// closing a page doesn't throw the work away.
+// closing a page doesn't throw the work away. A person asked for while
+// another's totals are being rebuilt waits in line rather than being
+// dropped: before, a second person's first visit could find nothing built
+// and nothing on the way.
 func (s *Store) rebuildStats(user string, force bool) {
 	if !force && time.Since(time.Unix(s.statsLastRun.Load(), 0)) < statsMinGap {
 		return
 	}
+	s.statsMu.Lock()
+	if s.statsWant == nil {
+		s.statsWant = map[string]bool{}
+	}
+	s.statsWant[user] = true
+	s.statsMu.Unlock()
 	if !s.statsBusy.CompareAndSwap(false, true) {
-		return
+		return // the run in progress picks this person up
 	}
 	s.statsLastRun.Store(time.Now().Unix())
 	go func() {
-		defer s.statsBusy.Store(false)
-		ctx, cancel := context.WithTimeout(context.Background(), statsRebuildMax)
-		defer cancel()
-		st, err := s.computeAndKeep(ctx, user, s.gen.Load(), time.Now().Year())
-		if err != nil || len(st.Years) == 0 {
-			return // an unknown user name has nothing worth saving
-		}
-		if b, err := json.Marshal(st); err == nil {
-			_ = s.SetKV(ctx, statsSavedKey+user, string(b))
+		for {
+			s.statsMu.Lock()
+			next, found := "", false
+			for u := range s.statsWant {
+				next, found = u, true
+				break
+			}
+			if !found {
+				// Cleared under the lock, so a person added after the
+				// check above starts a run of their own.
+				s.statsBusy.Store(false)
+				s.statsMu.Unlock()
+				return
+			}
+			delete(s.statsWant, next)
+			s.statsMu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), statsRebuildMax)
+			_ = s.rebuildAndSave(ctx, next)
+			cancel()
 		}
 	}()
+}
+
+// WarmStats brings one person's totals up to date now, waiting for them, and
+// saves them for the next restart. Startup uses it so the first visit to
+// anyone's home page finds their totals ready.
+func (s *Store) WarmStats(ctx context.Context, user string) error {
+	gen, year := s.gen.Load(), time.Now().Year()
+	s.statsMu.Lock()
+	c, ok := s.statsCache[user]
+	s.statsMu.Unlock()
+	if ok && c.gen == gen && c.year == year {
+		return nil
+	}
+	return s.rebuildAndSave(ctx, user)
+}
+
+func (s *Store) rebuildAndSave(ctx context.Context, user string) error {
+	st, err := s.computeAndKeep(ctx, user, s.gen.Load(), time.Now().Year())
+	if err != nil {
+		return err
+	}
+	if len(st.Years) == 0 {
+		return nil // an unknown user name has nothing worth saving
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return s.SetKV(ctx, statsSavedKey+user, string(b))
 }
 
 func (s *Store) loadSavedStats(ctx context.Context, user string) *Stats {

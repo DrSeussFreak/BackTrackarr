@@ -54,7 +54,7 @@ func TestPagesAnswerAppsInJSON(t *testing.T) {
 			t.Errorf("%s: %d %.300s", path, code, body)
 			continue
 		}
-		for _, secret := range []string{"secret", "APIKey", "Cfg", "WebhookToken", "hook-"} {
+		for _, secret := range []string{"secret", "APIKey", "Cfg", "WebhookToken", "hook-", `"Flash":`, `"Arr":`, "Token"} {
 			if strings.Contains(body, secret) {
 				t.Errorf("%s leaks %q", path, secret)
 			}

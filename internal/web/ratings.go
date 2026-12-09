@@ -44,7 +44,7 @@ func (s *Server) ratingsSync(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	})
-	back(w, r, "/sync")
+	done(w, r, "/sync", "Copying ratings from Plex. It runs in the background.")
 }
 
 // ratingsFillPreview shows which ratings would be added to Plex. Nothing

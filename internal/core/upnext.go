@@ -63,6 +63,7 @@ type UpNext struct {
 	SoonPending bool          `json:"coming_soon_pending,omitempty"` // still asking Sonarr and Radarr
 	SoonProblem string        `json:"coming_soon_problem,omitempty"`
 	At          int64         `json:"at"`
+	Pending     bool          `json:"pending,omitempty"` // still being worked out for the first time
 }
 
 const (
@@ -79,7 +80,8 @@ const (
 type upNextCache struct {
 	mu     sync.Mutex
 	people map[string]upNextEntry
-	busy   map[string]bool // being brought up to date behind a page
+	busy   map[string]bool          // being brought up to date behind a page
+	first  map[string]chan struct{} // being worked out for the first time, behind a page
 	movies []store.ArrMovie
 	movAt  time.Time
 	soon   []ComingSoon
@@ -99,15 +101,66 @@ type upNextEntry struct {
 // for a few minutes. Coming soon is asked of Sonarr and Radarr in the
 // background, so a slow or unreachable one never holds up the page.
 func (e *Engine) UpNext(ctx context.Context, user string) (*UpNext, error) {
+	return e.upNext(ctx, user, 0)
+}
+
+// UpNextNow is UpNext for a page that mustn't wait: the first time for a
+// person it waits at most wait, then answers with Pending set and nothing
+// listed while the list is worked out behind it.
+func (e *Engine) UpNextNow(ctx context.Context, user string, wait time.Duration) (*UpNext, error) {
+	return e.upNext(ctx, user, wait)
+}
+
+func (e *Engine) upNext(ctx context.Context, user string, wait time.Duration) (*UpNext, error) {
 	c := &e.next
 	c.mu.Lock()
 	ent, ok := c.people[user]
 	c.mu.Unlock()
+	pending := false
 	switch {
-	case !ok: // the first time for this person: work it out now
+	case !ok && wait <= 0: // the first time for this person: work it out now
 		var err error
 		if ent, err = e.fillUpNext(ctx, user); err != nil {
 			return nil, err
+		}
+	case !ok:
+		// The first time, for a page: work it out behind the page, and wait
+		// for it only briefly.
+		c.mu.Lock()
+		done := c.first[user]
+		if done == nil {
+			if c.first == nil {
+				c.first = map[string]chan struct{}{}
+			}
+			done = make(chan struct{})
+			c.first[user] = done
+			go func() {
+				bctx, cancel := context.WithTimeout(e.ctx, 2*time.Minute)
+				defer cancel()
+				if _, err := e.fillUpNext(bctx, user); err != nil {
+					e.log.Warn("continue watching", "user", user, "err", err)
+				}
+				c.mu.Lock()
+				delete(c.first, user)
+				c.mu.Unlock()
+				close(done)
+			}()
+		}
+		c.mu.Unlock()
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-done:
+			c.mu.Lock()
+			ent, ok = c.people[user]
+			c.mu.Unlock()
+			if !ok {
+				return nil, fmt.Errorf("couldn't work out what %s could watch next", user)
+			}
+		case <-timer.C:
+			pending = true
+		case <-ctx.Done():
+			pending = true
 		}
 	case time.Since(ent.at) > upNextKeep:
 		// Show what is held and bring it up to date behind the page: on a
@@ -138,7 +191,10 @@ func (e *Engine) UpNext(ctx context.Context, user string) (*UpNext, error) {
 			eps = append(eps, ep)
 		}
 	}
-	out := &UpNext{User: user, Episodes: eps, Movies: ent.mov, At: ent.at.Unix()}
+	out := &UpNext{User: user, Episodes: eps, Movies: ent.mov, Pending: pending}
+	if !pending {
+		out.At = ent.at.Unix()
+	}
 	c.mu.Lock()
 	soon := c.soon
 	out.SoonProblem, out.SoonPending = c.soonEr, !c.soonOK

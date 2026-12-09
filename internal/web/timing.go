@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // steps times the parts of building a page. The result goes out as a
@@ -43,22 +45,28 @@ func (t *steps) header(w http.ResponseWriter) {
 	w.Header().Set("Server-Timing", strings.Join(t.parts, ", "))
 }
 
+// warmDelay is how long Warm lets startup work and the first requests go
+// first.
+var warmDelay = 10 * time.Second
+
 // Warm works out, once at startup, the answers that take reading a long
 // history: who has plays, where plays came from, and what the main person
-// has watched. Without it the first visitor after a restart waits for them.
+// has watched. Then it builds every visible person's home page, one person
+// at a time. Without it the first visitor after a restart, or the first
+// visit to someone else's home page, waited many seconds for them.
 func (s *Server) Warm(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 		return
-	case <-time.After(10 * time.Second): // let startup work and the first requests go first
+	case <-time.After(warmDelay):
 	}
 	start := time.Now()
 	users, _ := s.eng.VisibleUsers(ctx)
 	_, _ = s.st.SourceCounts(ctx)
-	if u := s.defaultUser(users); u != "" && ctx.Err() == nil {
-		_, _ = s.st.SeenSetNow(ctx, u)
-		_, _ = s.eng.UpNext(ctx, u)        // the dashboard's Continue watching
-		_, _ = s.st.FollowedTitles(ctx, u) // the calendar's "yours" marks
+	main := s.defaultUser(users)
+	if main != "" && ctx.Err() == nil {
+		_, _ = s.st.SeenSetNow(ctx, main)
+		_, _ = s.st.FollowedTitles(ctx, main) // the calendar's "yours" marks
 	}
 	_, _ = s.st.ImportExtraCounts(ctx)
 	for _, kind := range []string{"", "game"} { // Books and Games totals
@@ -67,7 +75,72 @@ func (s *Server) Warm(ctx context.Context) {
 		}
 	}
 	s.log.Info("slow answers ready", "took", time.Since(start).Round(time.Millisecond).String())
+
+	start = time.Now()
+	order := homeWarmOrder(main, users)
+	for _, u := range order {
+		if ctx.Err() != nil {
+			return
+		}
+		s.warmHome(ctx, u, main)
+	}
+	s.log.Info("home pages ready", "people", len(order), "took", time.Since(start).Round(time.Millisecond).String())
 }
+
+// homeWarmOrder is whose home pages Warm builds: everyone together (the
+// plain home page) and the main person first, then each other visible
+// person, busiest first.
+func homeWarmOrder(main string, users []store.NameCount) []string {
+	out := []string{""}
+	seen := map[string]bool{"": true}
+	add := func(name string) {
+		if k := strings.ToLower(name); !seen[k] {
+			seen[k] = true
+			out = append(out, name)
+		}
+	}
+	add(main)
+	for _, u := range users {
+		add(u.Name)
+	}
+	return out
+}
+
+// warmHome works out one person's home page answers and builds the page,
+// which also looks up its posters, and throws the page away. main is whose
+// Continue watching the plain home page shows.
+func (s *Server) warmHome(ctx context.Context, user, main string) {
+	if err := s.st.WarmStats(ctx, user); err != nil && ctx.Err() == nil {
+		s.log.Debug("warming totals", "user", user, "err", err)
+	}
+	nextFor := user // Continue watching on the plain home page is the main person's
+	if nextFor == "" {
+		nextFor = main
+	}
+	if nextFor != "" {
+		_, _ = s.eng.UpNext(ctx, nextFor)
+	}
+	s.fillActivity(ctx, fmt.Sprintf("%p|%s", s.st, user), user)
+	if ctx.Err() != nil {
+		return
+	}
+	target := "/"
+	if user != "" {
+		target = "/?user=" + url.QueryEscape(user)
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return
+	}
+	s.dashboard(discardPage{http.Header{}}, r)
+}
+
+// discardPage is a response nobody reads.
+type discardPage struct{ h http.Header }
+
+func (d discardPage) Header() http.Header         { return d.h }
+func (d discardPage) Write(b []byte) (int, error) { return len(b), nil }
+func (d discardPage) WriteHeader(int)             {}
 
 // dayText is a date for a short list: "today", "tomorrow", a weekday within
 // the week, else the day and month.

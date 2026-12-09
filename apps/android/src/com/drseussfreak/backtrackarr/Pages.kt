@@ -115,10 +115,11 @@ private fun Ui.pager(page: Int, pages: Int, prevLabel: String = "← Previous", 
     return row
 }
 
-private fun MainActivity.ask(title: String, hint: String, yes: String, number: Boolean = false, go: (String) -> Unit) {
+private fun MainActivity.ask(title: String, hint: String, yes: String, number: Boolean = false, value: String = "", go: (String) -> Unit) {
     val input = EditText(this).apply {
         this.hint = hint
         isSingleLine = true
+        if (value.isNotEmpty()) { setText(value); setSelection(value.length) }
         if (number) inputType = InputType.TYPE_CLASS_NUMBER
     }
     val box = FrameLayout(this).apply { setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0); addView(input) }
@@ -218,7 +219,10 @@ class WatchlistScreen(app: MainActivity, private var listId: Long = 0) : PageScr
         tabs.add("new" to "＋ New list")
         page.addView(ui.chips(tabs, listId.toString()) { v ->
             if (v == "new") app.ask("Make a list", "e.g. Halloween", "Make the list") { n ->
-                app.press(null, "/lists", listOf("name" to n), "Made the list $n") { load(true) }
+                app.pressFor(null, "/lists", listOf("name" to n), "Made the list $n") { r ->
+                    val id = r.optLong("id")
+                    if (id > 0) go(list = id, f = "") else load(true) // an older server doesn't say which
+                }
             } else go(list = v.toLong(), f = "")
         })
         if (j.optBoolean("Missing")) {
@@ -239,7 +243,8 @@ class WatchlistScreen(app: MainActivity, private var listId: Long = 0) : PageScr
             if (f == "all") ui.add(page, ui.empty("Nothing here yet", "Tap ＋ Add, or press ☆ Want to watch on any movie, show or recommendation."), 12)
             else ui.add(page, ui.empty("Nothing matches", "Try another filter."), 12)
         } else {
-            val rows = items.map { it -> itemRow(it) }
+            val posters = j.optJSONObject("Posters")
+            val rows = items.map { it -> itemRow(it, posters?.optString(it.optLong("id").toString()).orEmpty()) }
             ui.add(page, ui.list(rows), 10)
         }
         val pager = j.optJSONObject("Pager")
@@ -262,6 +267,13 @@ class WatchlistScreen(app: MainActivity, private var listId: Long = 0) : PageScr
             }), 8)
         }
         if (listId > 0) {
+            val ren = ui.rowLink("Rename this list") {}
+            ren.setOnClickListener {
+                app.ask("Rename “$name”", "New name", "Rename", value = name) { n ->
+                    app.press(ren, "/lists/$listId/rename", listOf("name" to n), "Renamed the list") { load(true) }
+                }
+            }
+            ui.add(page, ren, 18)
             val del = ui.rowLink("Delete this list", C.BAD) {}
             del.setOnClickListener {
                 app.confirm("Delete the list “$name”?", "The titles on it go too. Your watchlist isn't changed.", "Delete list") {
@@ -275,7 +287,7 @@ class WatchlistScreen(app: MainActivity, private var listId: Long = 0) : PageScr
         return scroll
     }
 
-    private fun itemRow(it: JSONObject): View {
+    private fun itemRow(it: JSONObject, poster: String = ""): View {
         val kind = it.optString("kind")
         val t = it.optString("title")
         val year = it.optInt("year")
@@ -283,7 +295,7 @@ class WatchlistScreen(app: MainActivity, private var listId: Long = 0) : PageScr
         val sub = (if (kind == "show") "Show" else "Movie") + (if (year > 0) " · $year" else "") +
             (if (source.isNotEmpty() && source != "web") " · from $source" else "")
         val watched = it.optInt("plays") > 0
-        val r = ui.row(t, sub, if (watched) "✓ Watched" else null, C.OK, ui.thumb(t, kind)) {
+        val r = ui.row(t, sub, if (watched) "✓ Watched" else null, C.OK, ui.thumb(t, kind, poster = poster)) {
             app.openTitle(kind, t, it.optLong("media_id"), year)
         }
         val id = it.optLong("id")
@@ -397,8 +409,42 @@ class CalendarScreen(app: MainActivity) : PageScreen(app) {
         if (!any) ui.add(page, ui.empty(if (mine) "Nothing of yours coming" else "Nothing coming",
             if (mine) "Try Everything coming, or another " + (if (view == "week") "week." else "month.") else "Try another " + (if (view == "week") "week." else "month.")), 14)
         if (mine && any) ui.add(page, ui.muted("Only mine: shows you watch and titles on your watchlist."), 10)
-        ui.add(page, ui.button("Calendar link for other apps", false) { app.push(WebScreen(app, "/calendar/link")) }, 18)
+        val link = ui.button(if (j.optBoolean("HasFeed")) "Make a new calendar link" else "Get a calendar link for other apps", false) {}
+        link.setOnClickListener {
+            if (j.optBoolean("HasFeed")) app.confirm("Make a new calendar link?", "The old link stops working, so calendars using it stop updating until you add the new one.", "Make new link") { makeLink(link) }
+            else makeLink(link)
+        }
+        ui.add(page, link, 18)
+        if (j.optBoolean("HasFeed")) {
+            val off = ui.rowLink("Turn the calendar link off", C.BAD) {}
+            off.setOnClickListener {
+                app.confirm("Turn the calendar link off?", "Calendars using it stop updating.", "Turn off") {
+                    app.press(off, "/calendar/link/off", emptyList(), "The calendar link is off.") { load(true) }
+                }
+            }
+            ui.add(page, off, 8)
+        }
         return scroll
+    }
+
+    /** A new private calendar link, shown once with Copy. An older server shows it on its web page. */
+    private fun makeLink(button: View) {
+        app.pressFor(button, "/calendar/link", emptyList(), "Made a new calendar link") { r ->
+            val url = r.optString("url")
+            if (url.isEmpty()) {
+                app.push(WebScreen(app, "/calendar"))
+                return@pressFor
+            }
+            load(true)
+            AlertDialog.Builder(app).setTitle("Your calendar link")
+                .setMessage("$url\n\nAdd it to your phone or computer calendar as a subscription. It's shown only now: keep it private, anyone with it can see your calendar.")
+                .setPositiveButton("Copy link") { _, _ ->
+                    val cm = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Calendar link", url))
+                    app.toast("Copied. Paste it into your calendar app as a subscription.")
+                }
+                .setNegativeButton("Close", null).show()
+        }
     }
 
     private fun calRow(it: JSONObject): View {

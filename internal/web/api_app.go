@@ -153,14 +153,18 @@ func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	kind := r.URL.Query().Get("kind")
+	q := r.URL.Query()
+	// The same choices as the For you page; the apps' words work too.
+	where := map[string]string{"plex": "plex", "notplex": "notplex", "not-in-plex": "notplex",
+		"mine": "mine", "streaming": "mine"}[q.Get("where")]
+	by := map[string]string{"rating": "rating", "year": "year", "title": "title"}[q.Get("sort")] // newest: as stored
 	type apiRec struct {
 		store.Rec
 		OnWatchlist bool `json:"on_watchlist"`
 	}
 	out := []apiRec{}
-	for _, rec := range list {
-		if rec.Seen || (kind != "" && rec.Kind != kind) {
+	for _, rec := range s.recsShown(list, pick(q.Get("kind"), "movie", "show"), where, by) {
+		if rec.Seen {
 			continue
 		}
 		out = append(out, apiRec{rec, s.watchingFor(ctx, rec.Kind, rec.Title, rec.Year) != 0})
@@ -168,7 +172,7 @@ func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// What each card can offer: Add to which Radarr/Sonarr (default first),
 	// and Request when Seerr is set up.
-	writeJSON(w, M{"user": user, "items": out,
+	writeJSON(w, M{"user": user, "items": out, "where": where, "sort": by,
 		"add_to": M{"movie": s.eng.ArrFor(ctx, "movie"), "show": s.eng.ArrFor(ctx, "show")},
 		"seerr":  s.cfg.SeerrURL != "" && s.cfg.SeerrKey != ""})
 }

@@ -8,8 +8,8 @@ struct RecsView: View {
     @State private var gone: Set<Int> = []
     /// Ticked cards, for the bulk bar.
     @State private var picked: Set<Int> = []
-    @State private var place = ""   // the site's "Where": "", plex, notplex
-    @State private var sort = ""    // the site's "Sort by": "", rating, year, title
+    @AppStorage("recsWhere") private var place = ""   // the site's "Where": "", streaming, plex, not-in-plex
+    @AppStorage("recsSort") private var sort = ""     // the site's "Sort by": "", rating, year, title
     @State private var movieTo = ""
     @State private var showTo = ""
     @State private var confirm: String? // "watched" | "ignore", waiting for a yes
@@ -32,10 +32,12 @@ struct RecsView: View {
                 Spacer()
                 Picker("Where", selection: $place) {
                     Text("Anywhere").tag("")
+                    Text("What I can watch now").tag("streaming")
                     Text("In Plex").tag("plex")
-                    Text("Not in Plex").tag("notplex")
+                    Text("Not in Plex").tag("not-in-plex")
                 }
                 .pickerStyle(.menu).fixedSize()
+                .help("What I can watch now: in Plex or on one of your streaming services")
                 Picker("Sort by", selection: $sort) {
                     Text("Newest added").tag("")
                     Text("Highest rated").tag("rating")
@@ -48,8 +50,9 @@ struct RecsView: View {
             .padding(.horizontal, 24).padding(.vertical, 12)
             .frame(maxWidth: 1048, alignment: .leading)
 
-            Loaded(key: "recs|\(kind)|" + state.loadKey) { () -> RecList in
-                try await API.shared.get("/api/recs", [("user", state.userParam(everyone: nil)), ("kind", kind.isEmpty ? nil : kind)])
+            Loaded(key: "recs|\(kind)|\(place)|\(sort)|" + state.loadKey) { () -> RecList in
+                try await API.shared.get("/api/recs", [("user", state.userParam(everyone: nil)), ("kind", kind.isEmpty ? nil : kind),
+                                                       ("where", place.isEmpty ? nil : place), ("sort", sort.isEmpty ? nil : sort)])
             } content: { list, _ in
                 let items = shown(list.items ?? [])
                 VStack(spacing: 0) {
@@ -108,12 +111,13 @@ struct RecsView: View {
         }
     }
 
-    /// The site's Where and Sort by, applied here.
+    /// The site's Where and Sort by. The server applies them; doing it here too
+    /// keeps an older server's list right (it can't do "What I can watch now").
     private func shown(_ all: [Rec]) -> [Rec] {
         var r = all.filter { !gone.contains($0.id) }
         switch place {
         case "plex": r = r.filter { $0.inPlex == true }
-        case "notplex": r = r.filter { $0.inPlex != true }
+        case "not-in-plex", "notplex": r = r.filter { $0.inPlex != true }
         default: break
         }
         switch sort {

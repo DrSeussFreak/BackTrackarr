@@ -80,6 +80,9 @@
 </section>
 {{end}}
 {{if .ListID}}
+<details class="small"><summary class="link">Rename this list</summary>
+  <form method="post" action="/lists/{{.ListID}}/rename" class="row"><label class="small">New name <input name="name" required maxlength="100" value="{{.List.Name}}"></label><button>Rename</button></form>
+</details>
 <p class="small"><form method="post" action="/lists/{{.ListID}}/delete" class="inline" onsubmit="return confirm('Delete the list “{{.List.Name}}” and the titles on it? Your watchlist isn\'t changed.')"><button class="link small">Delete this list</button></form></p>
 {{end}}
 {{end}}

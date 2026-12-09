@@ -179,7 +179,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["onwatchlist"] = func(kind, title string, year int) bool {
 		return s.watchingFor(context.Background(), kind, title, year) != 0
 	}
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous", "appearance"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -238,11 +238,12 @@ func (s *Server) Handler() http.Handler {
 	s.routesAppAPI(admin)
 	s.routesRatings(admin)
 	s.routesWatching(root, admin)
+	s.routesTheme(root, admin)
 	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)
 		admin.ServeHTTP(asPageJSON(w, r), r)
 	})))
-	return root
+	return withNoCSS(root) // ?nocss=1 on any page: no theme or custom CSS
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
@@ -255,6 +256,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data M) {
 		data["Alerts"] = s.eng.Alerts(context.Background())
 	}
 	setDisplayNames(s.eng.DisplayNames(context.Background())) // one small settings read: names change rarely, pages must agree
+	s.themeLayout(w, data)
 	if err := s.tmpl[page].ExecuteTemplate(w, "layout", data); err != nil {
 		s.log.Error("render", "page", page, "err", err)
 	}
@@ -330,7 +332,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if nextFor == "" {
 		nextFor = s.defaultUser(users)
 	}
-	next, err := s.eng.UpNext(r.Context(), nextFor)
+	next, err := s.eng.UpNextNow(r.Context(), nextFor, homeWait) // a first-ever list is worked out behind the page
 	if err != nil {
 		s.log.Warn("continue watching", "err", err)
 		next = nil
@@ -629,7 +631,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) {
 	s.eng.Jobs.Start(s.eng.Context(), "push → "+name, func(ctx context.Context, report func(string)) error {
 		return s.eng.PushHistory(ctx, name, user, report)
 	})
-	back(w, r, "/sync")
+	done(w, r, "/sync", "Sending "+user+"'s history to "+name+". It runs in the background.")
 }
 
 func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
@@ -638,7 +640,7 @@ func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.eng.Wake()
-	back(w, r, "/sync")
+	done(w, r, "/sync", "Trying the failed items for "+r.PathValue("name")+" again.")
 }
 
 func (s *Server) importPlex(w http.ResponseWriter, r *http.Request) {
@@ -646,7 +648,7 @@ func (s *Server) importPlex(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/sync", "Couldn't start the import: "+err.Error())
 		return
 	}
-	back(w, r, "/sync")
+	done(w, r, "/sync", "Importing from Plex. It runs in the background.")
 }
 
 func (s *Server) importTrakt(w http.ResponseWriter, r *http.Request) {
@@ -659,7 +661,7 @@ func (s *Server) importTrakt(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/sync", "Couldn't start the import: "+err.Error())
 		return
 	}
-	back(w, r, "/sync")
+	done(w, r, "/sync", "Importing "+user+"'s Trakt history. It runs in the background.")
 }
 
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {

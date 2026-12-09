@@ -111,7 +111,7 @@ func (s *Server) shelfSync(w http.ResponseWriter, r *http.Request, covers string
 	s.eng.Jobs.Start(s.eng.Context(), "sync ← "+covers, func(ctx context.Context, report func(string)) error {
 		return s.eng.SyncShelf(ctx, covers, report)
 	})
-	back(w, r, "/"+covers)
+	done(w, r, "/"+covers, "Syncing "+covers+". It runs in the background.")
 }
 
 // shelfExport streams every title with its reads or plays and raw source data.

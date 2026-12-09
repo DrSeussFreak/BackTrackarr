@@ -1,5 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>Settings</h1></div>
+<p class="row"><a class="btn ghost" href="/appearance">🎨 Appearance</a> <span class="muted small">Colours, font, text size, light or dark, and custom CSS.</span></p>
 {{if .Ignored}}<p class="flash">SETTINGS_IGNORE is on, so saved settings are not being used. Remove it and restart when you're done.</p>{{end}}
 <p class="muted small">Saved values replace environment variables and apply within a few seconds, with no redeploy. Secrets are never shown again: leave a secret blank to keep it. They are stored unencrypted in the database and its backups, so keep the data volume private.</p>
 {{if .EnvCount}}

@@ -59,6 +59,14 @@ struct RecsPage: Decodable {
     let lastRun: Int?
     let refreshHours: Int?
     let problem: RecRunInfo?
+    // The form's own settings (newer servers): the request limit, the last
+    // request's count, the adult default, your streaming services and when
+    // the automatic refresh runs next.
+    let recMax: Int?
+    let lastCount: Int?
+    let aiIncludeAdult: Bool?
+    let myServices: [String]?
+    let nextRun: Int?
 }
 
 /// "✨ Get recommendations": the website's Recommend form, natively.
@@ -101,6 +109,7 @@ private struct RecommendForm: View {
     @State private var count = 20
     @State private var note = ""
     @State private var adult = false
+    @State private var onlyMine = false
     @State private var allowClaude = false
     @State private var models: [String: String] = [:]
     @State private var sources: Set<String> = []
@@ -164,15 +173,23 @@ private struct RecommendForm: View {
                 HStack(spacing: 6) {
                     Text("Add")
                     TextField("", value: $count, format: .number).textFieldStyle(.roundedBorder).frame(width: 64)
-                    Stepper("", value: $count, in: 5...500, step: 5).labelsHidden()
-                    Text("titles").foregroundColor(Theme.muted)
+                    Stepper("", value: $count, in: 5...maxCount, step: 5).labelsHidden()
+                    Text("titles (up to \(maxCount))").foregroundColor(Theme.muted)
                 }
+                .help("How many new titles to add to your list" + ((page.lastCount ?? 0) > 0 ? ". Last time: \(page.lastCount ?? 0)." : ""))
             }
             row("Note") {
                 TextField("Optional: “something light”, “80s sci-fi”…", text: $note).textFieldStyle(.roundedBorder)
             }
         }
         Toggle("Include adult titles", isOn: $adult).toggleStyle(.checkbox)
+        if let mine = page.myServices, !mine.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("Only what I can watch", isOn: $onlyMine).toggleStyle(.checkbox)
+                Text("In Plex or on " + mine.joined(separator: ", ") + ".")
+                    .font(.system(size: 12)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
 
         if page.hasClaude == true {
             VStack(alignment: .leading, spacing: 4) {
@@ -253,9 +270,15 @@ private struct RecommendForm: View {
     private var lastLine: String {
         var s = page.lastRun.map { $0 > 0 ? "Last added to \(Fmt.date($0))." : "" } ?? ""
         if s.isEmpty { s = "No recommendations yet." }
-        if let h = page.refreshHours, h > 0 { s += " Refreshes on its own every \(h) hours." } else { s += " Automatic refresh is off." }
+        if let h = page.refreshHours, h > 0 {
+            s += " Refreshes on its own every \(h) hours"
+            s += (page.nextRun ?? 0) > 0 ? ", adding up to 25 titles; next after \(Fmt.date(page.nextRun))." : "."
+        } else { s += " Automatic refresh is off." }
         return s
     }
+
+    /// The server's request limit (500 on servers too old to say).
+    private var maxCount: Int { max(5, page.recMax ?? 500) }
 
     private func grid<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(alignment: .leading, spacing: 10, content: c) }
 
@@ -268,7 +291,12 @@ private struct RecommendForm: View {
     }
 
     private func setUp() {
-        if provider.isEmpty { provider = providers.first?.0 ?? "auto" }
+        if provider.isEmpty {
+            provider = providers.first?.0 ?? "auto"
+            // Start from the website's defaults: last request's size, the adult setting.
+            if let n = page.lastCount, n > 0 { count = min(maxCount, max(5, n)) }
+            adult = page.aiIncludeAdult == true
+        }
         for p in page.pickers ?? [] where models[p.provider] == nil { models[p.provider] = p.choice ?? "" }
         if sources.isEmpty {
             sources = Set((page.sourceGroups ?? []).flatMap { $0.sources ?? [] }.filter { $0.checked == true }.map(\.id))
@@ -284,8 +312,9 @@ private struct RecommendForm: View {
         busy = true
         defer { busy = false }
         var form: [(String, String)] = [("user", user), ("provider", provider), ("kind", kind),
-                                        ("count", String(min(500, max(5, count)))), ("note", note)]
+                                        ("count", String(min(maxCount, max(5, count)))), ("note", note)]
         if adult { form.append(("adult", "1")) }
+        if onlyMine && !(page.myServices ?? []).isEmpty { form.append(("mine", "1")) }
         if allowClaude { form.append(("allow_claude", "1")) }
         for p in page.pickers ?? [] { form.append((p.provider + "_model", models[p.provider] ?? "")) }
         if !(page.sourceGroups ?? []).isEmpty {

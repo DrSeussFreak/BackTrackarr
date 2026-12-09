@@ -158,7 +158,7 @@ func (s *Server) streamingImport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) streamingPull(w http.ResponseWriter, r *http.Request) {
 	s.eng.Jobs.Start(s.eng.Context(), "pull ← trakt/simkl", s.eng.PullTrackers)
-	back(w, r, "/streaming")
+	done(w, r, "/streaming", "Pulling from Trakt and Simkl. It runs in the background.")
 }
 
 func (s *Server) userscript(w http.ResponseWriter, r *http.Request) {

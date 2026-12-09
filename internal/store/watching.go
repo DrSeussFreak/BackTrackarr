@@ -362,6 +362,33 @@ func (s *Store) CreateWatchList(ctx context.Context, name, source string) (int64
 	return res.LastInsertId()
 }
 
+// RenameWatchList gives a list a new name. Two lists can't share a name, and
+// the watchlist itself (0) has no name to change. It returns the clean name.
+func (s *Store) RenameWatchList(ctx context.Context, id int64, name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if id <= 0 {
+		return "", errors.New("the watchlist can't be renamed")
+	}
+	if name == "" {
+		return "", errors.New("a list needs a name")
+	}
+	if len(name) > 100 {
+		name = name[:100]
+	}
+	var other int64
+	if err := s.q(ctx).QueryRowContext(ctx, `SELECT id FROM watch_lists WHERE name=? COLLATE NOCASE AND id<>?`, name, id).Scan(&other); err == nil {
+		return "", errors.New("there's already a list called “" + name + "”")
+	}
+	res, err := s.q(ctx).ExecContext(ctx, `UPDATE watch_lists SET name=? WHERE id=?`, name, id)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", errors.New("that list no longer exists")
+	}
+	return name, nil
+}
+
 // DeleteWatchList removes a list and its titles. The watchlist itself (0)
 // can't be deleted.
 func (s *Store) DeleteWatchList(ctx context.Context, id int64) error {

@@ -151,15 +151,22 @@ object Api {
     fun action(c: Context, path: String, form: Map<String, String?>): String = action(c, path, form.toList())
 
     /** As above, for forms that repeat a field (ticked boxes: src=…&src=…). */
-    fun action(c: Context, path: String, form: List<Pair<String, String?>>): String {
+    fun action(c: Context, path: String, form: List<Pair<String, String?>>): String = reply(c, path, form).optString("message")
+
+    /**
+     * The whole answer to one of the site's buttons, for those that say more
+     * than a message (a new list's "id", a calendar link's "url"). An older
+     * server's redirect becomes {"message": its flash}, with nothing else.
+     */
+    fun reply(c: Context, path: String, form: List<Pair<String, String?>>): JSONObject {
         val conn = open(c, path, "POST", form, "application/json", redirectOk = true)
         try {
-            if (conn.responseCode in 300..399) return flashOf(conn)
+            if (conn.responseCode in 300..399) return JSONObject().put("message", flashOf(conn))
             val text = try { read(conn.inputStream, 1024 * 1024).toString(Charsets.UTF_8) } catch (e: java.io.IOException) { "" }
-            val j = try { JSONObject(text) } catch (e: org.json.JSONException) { return "" }
+            val j = try { JSONObject(text) } catch (e: org.json.JSONException) { return JSONObject().put("message", "") }
             val msg = j.optString("message").ifEmpty { j.optString("error") }
             if (j.has("ok") && !j.optBoolean("ok")) throw ApiError(400, msg.ifEmpty { "That didn't work. Try again." })
-            return msg
+            return j.put("message", msg)
         } finally {
             conn.disconnect()
         }

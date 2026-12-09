@@ -54,6 +54,7 @@
         <span class="pc-title">{{.Title}}{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</span></a>
         <span class="pc-sub">After <a href="{{findurl "movie" .After}}">{{.After}}</a></span></li>{{end}}
     </ul>
+    {{else if .Pending}}<p class="muted small">Working out what's next. Reload in a moment.</p>
     {{else}}<div class="empty compact"><b>You're all caught up</b><p>Nothing new is waiting in the shows you've been watching, and no unwatched sequels are in Radarr.</p></div>{{end}}
     <div class="upnext">
       <div>
@@ -77,14 +78,15 @@
     <div class="card"><div class="k">Shows</div><div class="v">{{num .Shows}}</div></div>
     <div class="card"><div class="k">Time watched</div><div class="v">{{hours .Seconds}}</div></div>
     <div class="card"><div class="k">This year</div><div class="v">{{num .ThisYear}}</div></div>
-    {{with $.Activity}}<div class="card" title="Plays in each of the last 12 weeks"><div class="k">This week</div><div class="v">{{num (i64 .ThisWeek)}}</div>{{with trend .ThisWeek .LastWeek}}<div class="delta {{.}}">{{if eq . "up"}}▲{{else if eq . "down"}}▼{{else}}={{end}} {{$.Activity.LastWeek}} last week</div>{{end}}
-      {{if .Spark}}<svg class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><polygon points="{{.SparkArea}}"/><polyline points="{{.Spark}}"/></svg>{{end}}</div>{{end}}
+    {{with $.Activity}}{{if not .Pending}}<div class="card" title="Plays in each of the last 12 weeks"><div class="k">This week</div><div class="v">{{num (i64 .ThisWeek)}}</div>{{with trend .ThisWeek .LastWeek}}<div class="delta {{.}}">{{if eq . "up"}}▲{{else if eq . "down"}}▼{{else}}={{end}} {{$.Activity.LastWeek}} last week</div>{{end}}
+      {{if .Spark}}<svg class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"><polygon points="{{.SparkArea}}"/><polyline points="{{.Spark}}"/></svg>{{end}}</div>{{end}}{{end}}
     {{if .Tracks}}<div class="card"><div class="k">Tracks played</div><div class="v">{{num .Tracks}}</div></div>
     <div class="card"><div class="k">Listening time</div><div class="v">{{hours .ListenSeconds}}</div></div>{{end}}
   </section>
   {{end}}
 {{else if eq .ID "activity"}}
-  {{with $.Activity}}{{if .Total}}<section class="panel">
+  {{with $.Activity}}{{if .Pending}}<section class="panel home-empty"><h2>Activity</h2><div class="empty compact"><b>Counting plays</b><p>The heatmap is being worked out. Reload in a moment.</p></div></section>
+  {{else if .Total}}<section class="panel">
     <h2>Activity <span class="more muted">movies and episodes, last 12 months · <a href="/year">year in review →</a></span></h2>
     <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} plays on {{.ActiveDays}} days in the last year">
       {{range .Months}}<text x="{{.X}}" y="10">{{.Name}}</text>{{end}}

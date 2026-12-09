@@ -104,5 +104,5 @@ func (s *Server) importEverything(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/import", "Couldn't start the import: "+err.Error())
 		return
 	}
-	back(w, r, "/import")
+	done(w, r, "/import", "Importing everything. It runs in the background.")
 }

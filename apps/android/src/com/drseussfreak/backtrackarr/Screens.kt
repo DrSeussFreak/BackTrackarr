@@ -488,12 +488,16 @@ class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
     private var sort = ""
 
     /**
-     * The list, filtered and sorted as the site's Where and Sort by. "What I
-     * can watch now" needs the server's own list of services, so it asks the
-     * For you page (page JSON) which titles match; an older server can't say.
+     * The list, filtered and sorted as the site's Where and Sort by. A current
+     * server does both (/api/recs?where=&sort=) and says so by echoing
+     * "where"; for an older one the app does it here, and "What I can watch
+     * now" asks the For you page (page JSON) which titles match.
      */
     override fun fetch(): JSONObject {
-        val d = Api.json(app, "/api/recs" + Api.query("user" to app.userOne(), "kind" to kind))
+        val d = Api.json(app, "/api/recs" + Api.query("user" to app.userOne(), "kind" to kind,
+            "where" to (mapOf("mine" to "streaming", "notplex" to "not-in-plex")[where] ?: where.ifEmpty { null }),
+            "sort" to sort.ifEmpty { null }))
+        if (d.has("where")) return d
         var items = d.list("items")
         when (where) {
             "plex" -> items = items.filter { it.optBoolean("in_plex") }

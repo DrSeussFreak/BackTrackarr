@@ -16,6 +16,19 @@ struct WLItem: Decodable, Hashable, Identifiable {
     let mediaID: Int?
     let plays: Int?
     let source: String?
+
+    // The server sends "media_id", which the page decoder reads as "mediaId".
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, year, plays, source
+        case mediaID = "mediaId"
+    }
+}
+
+/// POST /lists answers with the new list's id, so the app can open it.
+struct NewListReply: Decodable {
+    let ok: Bool?
+    let message: String?
+    let id: Int?
 }
 
 struct WLPager: Decodable {
@@ -42,6 +55,8 @@ struct WatchlistPage: Decodable {
     let list: WLList?
     let lists: [WLList]?
     let items: [WLItem]?
+    /// Poster addresses (/art/…) by item id, for titles Plex has.
+    let posters: [String: String]?
     let counts: [String: Int]?
     let filter: String?
     let user: String?
@@ -60,6 +75,8 @@ struct WatchlistView: View {
     @State private var ask: Confirm?
     @State private var newList = ""
     @State private var showNewList = false
+    @State private var renameTo = ""
+    @State private var showRename = false
     @State private var addTitle = ""
     @State private var addKind = "movie"
     @State private var addYear = ""
@@ -101,6 +118,21 @@ struct WatchlistView: View {
                 pager(p)
                 dropped(p, reload)
                 if listID != 0 {
+                    HStack(spacing: 14) {
+                    Button("Rename this list…") {
+                        renameTo = p.list?.name ?? ""
+                        showRename = true
+                    }
+                    .buttonStyle(TextLinkButtonStyle(color: Theme.accent)).font(.system(size: 12))
+                    .popover(isPresented: $showRename, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            TextField("New name", text: $renameTo).textFieldStyle(.roundedBorder)
+                                .onSubmit { rename(reload) }
+                            HStack { Spacer(); Button("Rename") { rename(reload) }.buttonStyle(AccentButtonStyle())
+                                .disabled(renameTo.trimmingCharacters(in: .whitespaces).isEmpty) }
+                        }
+                        .padding(14).frame(width: 300)
+                    }
                     Button("Delete this list…") {
                         let name = p.list?.name ?? "this list"
                         ask = Confirm(title: "Delete the list “\(name)”?",
@@ -112,7 +144,20 @@ struct WatchlistView: View {
                         }
                     }
                     .buttonStyle(TextLinkButtonStyle(color: Theme.bad)).font(.system(size: 12))
+                    }
                 }
+            }
+        }
+    }
+
+    private func rename(_ reload: @escaping () -> Void) {
+        let name = renameTo.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        showRename = false
+        Task {
+            if await state.perform("/lists/\(listID)/rename", [("name", String(name.prefix(100)))],
+                                   tooOld: "Your BackTrackarr server is too old to rename lists. Update the server.") {
+                state.reloadToken += 1
             }
         }
     }
@@ -147,9 +192,19 @@ struct WatchlistView: View {
         guard !name.isEmpty else { return }
         showNewList = false
         Task {
-            if await state.perform("/lists", [("name", String(name.prefix(100)))]) {
+            do {
+                let r: NewListReply = try await API.shared.post("/lists", form: [("name", String(name.prefix(100)))])
+                state.say(r.message ?? "Made the list.")
                 newList = ""
                 state.reloadToken += 1
+                if let id = r.id, id > 0 { listID = id }
+            } catch APIError.badReply {
+                // An older server answers with the new list's web page: it was made.
+                newList = ""
+                state.reloadToken += 1
+            } catch APIError.signIn {
+            } catch {
+                state.say(error.localizedDescription, bad: true)
             }
         }
     }
@@ -210,7 +265,7 @@ struct WatchlistView: View {
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 170), spacing: 16, alignment: .top)], alignment: .leading, spacing: 18) {
                 ForEach(list) { item in
-                    WatchCard(item: item) {
+                    WatchCard(item: item, poster: p.posters?[String(item.id)]) {
                         ask = Confirm(title: "Take \(item.title) off this list?", message: "You can add it again any time.", button: "Remove") {
                             Task {
                                 if await state.perform("/watchlist/\(item.id)/remove", [("title", item.title)]) {
@@ -271,13 +326,14 @@ struct WatchlistView: View {
 private struct WatchCard: View {
     @ObservedObject var state = AppState.shared
     let item: WLItem
+    var poster: String? = nil
     let remove: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button { open() } label: {
                 ZStack(alignment: .topTrailing) {
-                    Poster(path: nil, width: 140, initial: initialOf(item.title), tint: Theme.kindColor(item.kind == "show" ? "episode" : "movie"))
+                    Poster(path: poster, width: 140, initial: initialOf(item.title), tint: Theme.kindColor(item.kind == "show" ? "episode" : "movie"))
                     if (item.plays ?? 0) > 0 {
                         Tag(text: "✓ Watched", color: Theme.ok).background(Capsule().fill(Theme.panel)).padding(6)
                     }

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
@@ -283,13 +284,40 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 	scope := e.AutoDeleteScope(ctx)
 	opts := e.AutoDeleteOptions(ctx)
 	prev := &DeletePreview{}
-	for _, in := range e.cfg.Arr {
-		tagged, err := e.tagRules(ctx, arrClient{in}, opts)
-		if err != nil {
+	// DVR recordings, and recordings Sonarr now has its own copy of, ask Plex
+	// and Sonarr about things no title rule touches, so they are worked out
+	// alongside the titles rather than after them. Their answers are added
+	// in the same place as before, so the page reads the same.
+	var (
+		dvr, replaced                []DeleteCandidate
+		dvrSkipped                   []DeleteSkip
+		dvrProblems, replaceProblems []string
+		sideWork                     sync.WaitGroup
+	)
+	sideWork.Add(2)
+	go func() { defer sideWork.Done(); dvr, dvrSkipped, dvrProblems = e.dvrCandidates(ctx) }()
+	go func() { defer sideWork.Done(); replaced, replaceProblems = e.replacedRecordings(ctx) }()
+	// Each instance's tags are read at once; problems keep the instances' order.
+	type tagResult struct {
+		rules []store.DeleteRule
+		err   error
+	}
+	tagged := make([]tagResult, len(e.cfg.Arr))
+	var tagWork sync.WaitGroup
+	for i, in := range e.cfg.Arr {
+		tagWork.Add(1)
+		go func(i int, in config.ArrInstance) {
+			defer tagWork.Done()
+			tagged[i].rules, tagged[i].err = e.tagRules(ctx, arrClient{in}, opts)
+		}(i, in)
+	}
+	tagWork.Wait()
+	for i, in := range e.cfg.Arr {
+		if tagged[i].err != nil {
 			prev.Problems = append(prev.Problems, "Couldn't read tags from "+in.Name+", so its tagged titles were skipped")
 			continue
 		}
-		rules = append(rules, tagged...)
+		rules = append(rules, tagged[i].rules...)
 	}
 	// Each title asks Sonarr or Radarr and Plex about its files, which is
 	// most of the time this takes, so a few titles are checked at once. The
@@ -380,6 +408,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		}(i, r)
 	}
 	wg.Wait()
+	sideWork.Wait()
 	var out, waitingNow []DeleteCandidate
 	for _, res := range results {
 		if res.err != nil {
@@ -395,9 +424,8 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			prev.Problems = append(prev.Problems, res.problem)
 		}
 	}
-	dvr, skipped, problems := e.dvrCandidates(ctx)
+	skipped, problems := dvrSkipped, dvrProblems
 	out = append(out, dvr...)
-	replaced, replaceProblems := e.replacedRecordings(ctx)
 	seenKey := map[string]bool{}
 	for _, c := range out {
 		seenKey[c.Key] = true
