@@ -210,6 +210,10 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 	if m.Kind == model.Movie || m.Kind == model.Episode {
 		s.titleWatching(ctx, data, m, user)
 	}
+	if m.Kind == model.Episode && m.ShowTitle != "" { // every page of a show can drop it
+		data["DropShow"], data["Dropped"] = m.ShowTitle, s.st.IsDropped(ctx, user, m.ShowTitle)
+		data["Self"] = r.URL.RequestURI() // Drop and Undrop come back here
+	}
 	s.render(w, "title", data)
 }
 

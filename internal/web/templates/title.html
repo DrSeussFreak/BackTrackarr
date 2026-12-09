@@ -10,6 +10,8 @@
     <h1>{{titlelinks .Media}}</h1>
     {{template "herochips" .Info}}
     <div class="hero-actions">
+      {{with .DropShow}}{{if $.Dropped}}<form method="post" action="/show/drop" class="inline"><input type="hidden" name="title" value="{{.}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="undo" value="1"><input type="hidden" name="back" value="{{$.Self}}"><button class="ghost on" title="{{person $.User}} dropped {{.}}: no reminders about it. Press to undrop.">⊘ Show dropped · Undrop</button></form>
+      {{else}}<form method="post" action="/show/drop" class="inline" onsubmit="return confirm('Drop {{.}} for {{person $.User}}? It stops showing in Continue watching, coming soon and the calendar, and new episodes are not announced. Anything watched is still recorded. You can undrop it any time.')"><input type="hidden" name="title" value="{{.}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="back" value="{{$.Self}}"><button class="ghost" title="Stop being reminded about this show">⊘ Drop show</button></form>{{end}}{{end}}
       {{if .CanMark}}
       <details class="pop">
         <summary>✓ Mark as watched <span class="caret" aria-hidden="true">▾</span></summary>

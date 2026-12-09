@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,10 @@ func TestDropAndUndropAShow(t *testing.T) {
 	if p := c.get("/show?t=Best+Medicine&s=1&user=sam").Body.String(); !strings.Contains(p, "⊘ Drop show") {
 		t.Fatal("a season page should offer Drop show")
 	}
+	// And an episode's page.
+	if p := c.get("/title/" + strconv.FormatInt(m.ID, 10) + "?user=sam").Body.String(); !strings.Contains(p, "⊘ Drop show") {
+		t.Fatal("an episode page should offer Drop show")
+	}
 	w := c.form("/show/drop", url.Values{"title": {"Best Medicine"}, "user": {"sam"}, "back": {"/show?t=Best+Medicine&user=sam"}})
 	if w.Code != 303 || w.Header().Get("Location") != "/show?t=Best+Medicine&user=sam" {
 		t.Fatalf("drop: %d %s", w.Code, w.Header().Get("Location"))
@@ -40,6 +45,9 @@ func TestDropAndUndropAShow(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("after dropping, the show page should contain %q", want)
 		}
+	}
+	if p := c.get("/title/" + strconv.FormatInt(m.ID, 10) + "?user=sam").Body.String(); !strings.Contains(p, "⊘ Show dropped · Undrop") {
+		t.Error("a dropped show's episode page should offer Undrop")
 	}
 	// It's listed on the watchlist page with an Undrop button.
 	if p := c.get("/watchlist?user=sam").Body.String(); !strings.Contains(p, "Dropped shows") || !strings.Contains(p, "<b>Best Medicine</b>") {
