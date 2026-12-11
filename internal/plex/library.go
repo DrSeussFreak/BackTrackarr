@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
@@ -72,6 +74,18 @@ func (c *Client) request(ctx context.Context, method, p string, q url.Values) (*
 	req.Header.Set("X-Plex-Product", "BackTrackarr")
 	req.Header.Set("X-Plex-Version", model.Version)
 	resp, err := c.HTTP.Do(req)
+	// Plex can stall for a while (its nightly maintenance, a library scan).
+	// Reading the library is safe to repeat, so a timeout there is tried
+	// again twice, a little later, before it counts as a failure.
+	for try := 0; err != nil && try < len(libraryRetryWaits) && method == http.MethodGet &&
+		strings.HasPrefix(p, "/library/") && isTimeout(err) && ctx.Err() == nil; try++ {
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(libraryRetryWaits[try]):
+		}
+		resp, err = c.HTTP.Do(req.Clone(ctx))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +103,15 @@ func (c *Client) request(ctx context.Context, method, p string, q url.Values) (*
 		return nil, fmt.Errorf("plex %s %s: %s %s", method, p, resp.Status, strings.TrimSpace(string(b)))
 	}
 	return resp, nil
+}
+
+// libraryRetryWaits are the pauses before each new try of a library read
+// that timed out.
+var libraryRetryWaits = []time.Duration{15 * time.Second, 45 * time.Second}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 func (c *Client) getJSON(ctx context.Context, p string, q url.Values, out any) error {

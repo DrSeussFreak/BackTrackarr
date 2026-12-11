@@ -733,6 +733,16 @@ func (e *Engine) pruneDrive(ctx context.Context, folder string) error {
 // failed upload is reported but never harms the local copy.
 func (e *Engine) BackupNow(ctx context.Context, report func(string)) error {
 	name, err := e.st.Backup(ctx, e.cfg.BackupKeep)
+	if err != nil && ctx.Err() == nil && strings.Contains(err.Error(), "failed its check") {
+		// A copy that fails its check once is usually a one-off glitch while
+		// it was written (a single flipped bit has been seen). A second copy
+		// is made from the live database; only a second failure is reported.
+		e.log.Warn("backup: the new copy failed its check; making it again", "err", err)
+		report("the first copy failed its check; trying again")
+		if name, err = e.st.Backup(ctx, e.cfg.BackupKeep); err == nil {
+			e.log.Warn("backup: the second copy passed. A copy that fails once can mean a memory or disk fault on the server; if this repeats, test them")
+		}
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			e.setAlert(ctx, "backup", "The last backup failed: "+err.Error()+".")
