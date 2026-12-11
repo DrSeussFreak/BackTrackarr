@@ -178,3 +178,23 @@ func TestWatchingEitherCopyCountsForBoth(t *testing.T) {
 		t.Fatalf("an unwatched recording never goes: %+v", got)
 	}
 }
+
+// The DVR rule looks up a show's other copies once, for all its episodes.
+func TestOtherCopiesWatchedPerShow(t *testing.T) {
+	e, st := deleteEngine(t, "http://127.0.0.1:1")
+	items := map[string]string{
+		"k1": `{"ratingKey":"k1","type":"episode","guid":"plex://episode/e1","viewCount":1}`,
+		"k2": `{"ratingKey":"k2","type":"episode","guid":"plex://episode/e2","viewCount":0}`,
+	}
+	px := httptest.NewServer(fakePlexItems(items))
+	defer px.Close()
+	c := plex.NewClient(px.URL, "x")
+	st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_id,type,title,guid,seen_at) VALUES
+		('srv','r1','9','episode','x','plex://episode/e1',1),('srv','r2','9','episode','x','plex://episode/e2',1),
+		('srv','k1','2','episode','x','plex://episode/e1',1),('srv','k2','2','episode','x','plex://episode/e2',1)`)
+	leaves := []*plex.LibItem{{RatingKey: "r1", GUID: "plex://episode/e1"}, {RatingKey: "r2", GUID: "plex://episode/e2"}}
+	got := e.otherCopiesWatched(context.Background(), leaves, []string{"Sam"}, map[string]*plex.Client{"sam": c})
+	if !got["Sam"]["plex://episode/e1"] || got["Sam"]["plex://episode/e2"] {
+		t.Fatalf("other copies: %v", got)
+	}
+}

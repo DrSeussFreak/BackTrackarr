@@ -386,6 +386,16 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			*problems = append(*problems, sh.Title+": couldn't read it from Plex")
 			return
 		}
+		// Watching Sonarr's copy of an episode counts as watching the
+		// recording: Plex marks only the copy that was played. The other
+		// copies are looked up once per show, and only if needed.
+		var other map[string]map[string]bool // person -> guid -> another copy watched
+		otherWatched := func(name, guid string) bool {
+			if other == nil {
+				other = e.otherCopiesWatched(ctx, leaves, rules.Users, clients)
+			}
+			return other[name][guid]
+		}
 		for _, l := range leaves {
 			// A listing may leave the library name out; the final check before a
 			// delete reads the item itself and insists on it.
@@ -406,9 +416,7 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			}
 			plexAgrees := true
 			for _, name := range rules.Users {
-				// Watching Sonarr's copy of the episode counts as watching
-				// the recording: Plex marks only the copy that was played.
-				if !seen[name][l.RatingKey] && !e.watchedOtherCopy(ctx, clients[strings.ToLower(name)], l.GUID, l.RatingKey) {
+				if !seen[name][l.RatingKey] && !otherWatched(name, l.GUID) {
 					*skipped = append(*skipped, DeleteSkip{sh.Title, item, "Watched here, but Plex doesn't show it as watched by " + name})
 					plexAgrees = false
 					break
@@ -497,6 +505,54 @@ func (e *Engine) watchedOtherCopy(ctx context.Context, c *plex.Client, guid, exc
 		}
 	}
 	return false
+}
+
+// otherCopiesWatched finds, for a show's episodes, which have another copy
+// (same Plex guid, e.g. Sonarr's file) that each person has watched: one
+// database lookup, then Plex is asked about up to 50 copies at a time.
+func (e *Engine) otherCopiesWatched(ctx context.Context, leaves []*plex.LibItem, users []string, clients map[string]*plex.Client) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	mine := map[string]bool{}
+	var guids []string
+	for _, l := range leaves {
+		mine[l.RatingKey] = true
+		if l.GUID != "" {
+			guids = append(guids, l.GUID)
+		}
+	}
+	byGuid, err := e.st.PlexKeysByGuids(ctx, guids)
+	if err != nil {
+		return out
+	}
+	guidOf := map[string]string{}
+	var keys []string
+	for g, ks := range byGuid {
+		for _, k := range ks {
+			if !mine[k] {
+				guidOf[k] = g
+				keys = append(keys, k)
+			}
+		}
+	}
+	for _, name := range users {
+		out[name] = map[string]bool{}
+		c := clients[strings.ToLower(name)]
+		if c == nil {
+			continue
+		}
+		for start := 0; start < len(keys); start += 50 {
+			raws, err := c.MetadataRaw(ctx, keys[start:min(start+50, len(keys))])
+			if err != nil {
+				break
+			}
+			for _, raw := range raws {
+				if it, err := plex.ParseLibItem(raw); err == nil && it.ViewCount > 0 {
+					out[name][guidOf[it.RatingKey]] = true
+				}
+			}
+		}
+	}
+	return out
 }
 
 // errAlreadyGone: Plex no longer has the recording, so there is nothing to

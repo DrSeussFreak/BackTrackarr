@@ -522,6 +522,34 @@ func (s *Store) PlexKeysByGuid(ctx context.Context, guid, except string) ([]stri
 	return out, rows.Err()
 }
 
+// PlexKeysByGuids is PlexKeysByGuid for many at once: for each guid, its
+// Plex items.
+func (s *Store) PlexKeysByGuids(ctx context.Context, guids []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for start := 0; start < len(guids); start += 400 {
+		part := guids[start:min(start+400, len(guids))]
+		args := make([]any, len(part))
+		for i, g := range part {
+			args[i] = g
+		}
+		rows, err := s.DB.QueryContext(ctx, `SELECT guid, rating_key FROM plex_items WHERE deleted_at IS NULL AND guid IN (?`+strings.Repeat(",?", len(part)-1)+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var g, k string
+			if rows.Scan(&g, &k) == nil {
+				out[g] = append(out[g], k)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // MarkPlexItemGone records that Plex no longer has an item, so nothing keeps
 // asking for it before the next full archive notices.
 func (s *Store) MarkPlexItemGone(ctx context.Context, ratingKey string) error {

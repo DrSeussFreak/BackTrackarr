@@ -302,9 +302,29 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		dvrProblems, replaceProblems []string
 		sideWork                     sync.WaitGroup
 	)
+	// How long each part took, logged when the whole preview is slow.
+	started := time.Now()
+	var dvrTook, replacedTook, titlesTook time.Duration
+	defer func() {
+		if took := time.Since(started); took > 5*time.Second {
+			e.log.Warn("auto-delete preview was slow", "took", took.Round(time.Millisecond).String(),
+				"titles", titlesTook.Round(time.Millisecond).String(), "dvr", dvrTook.Round(time.Millisecond).String(),
+				"replaced", replacedTook.Round(time.Millisecond).String(), "rules", len(rules))
+		}
+	}()
 	sideWork.Add(2)
-	go func() { defer sideWork.Done(); dvr, dvrSkipped, dvrProblems = e.dvrCandidates(ctx) }()
-	go func() { defer sideWork.Done(); replaced, replaceProblems = e.replacedRecordings(ctx) }()
+	go func() {
+		defer sideWork.Done()
+		t := time.Now()
+		dvr, dvrSkipped, dvrProblems = e.dvrCandidates(ctx)
+		dvrTook = time.Since(t)
+	}()
+	go func() {
+		defer sideWork.Done()
+		t := time.Now()
+		replaced, replaceProblems = e.replacedRecordings(ctx)
+		replacedTook = time.Since(t)
+	}()
 	// Each instance's tags are read at once; problems keep the instances' order.
 	type tagResult struct {
 		rules []store.DeleteRule
@@ -416,6 +436,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		}(i, r)
 	}
 	wg.Wait()
+	titlesTook = time.Since(started)
 	sideWork.Wait()
 	var out, waitingNow []DeleteCandidate
 	for _, res := range results {
