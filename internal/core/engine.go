@@ -25,6 +25,7 @@ type Engine struct {
 	aiRefreshing   atomic.Bool     // one AI model-list refresh at a time
 	dvrShowsBusy   atomic.Bool     // Auto-delete's recorded-shows list is being worked out
 	deleteFailedAt sync.Map        // auto-delete key -> time its delete last failed
+	sonarrFiles    sync.Map        // "instance|series id" -> rememberedFiles
 	cfg            *config.Config
 	st             *store.Store
 	plex           *plex.Client

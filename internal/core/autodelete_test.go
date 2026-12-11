@@ -24,6 +24,7 @@ type fakeArr struct {
 	fail  string
 	tags  string
 	files string
+	gets  int // GET requests answered
 }
 
 func (f *fakeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +33,8 @@ func (f *fakeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Method + " " + r.URL.Path
 	if r.Method != http.MethodGet {
 		f.calls = append(f.calls, key)
+	} else {
+		f.gets++
 	}
 	if key == f.fail {
 		http.Error(w, "nope", 500)

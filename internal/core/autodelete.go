@@ -215,6 +215,7 @@ type DeleteCandidate struct {
 	Scheduled bool   // on the waiting list
 	DueAt     int64  // when it will be deleted
 	eps       [][2]int
+	series    *store.ArrItem // for a replaced recording: the Sonarr series to ask again just before deleting
 }
 
 func allWatched(users []string, got map[string]int64, cutoff int64) (int64, bool) {
@@ -730,10 +731,11 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 		if p.Detail != "" && c.Path != "" && p.Detail != c.Path {
 			status = "skipped: the file changed since it was scheduled"
 			_ = e.st.DropPendingDelete(ctx, c.Key)
-		} else if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) {
-			// Plex no longer has it: nothing to delete, nothing to report.
+		} else if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) || errors.Is(err, errNoLongerReady) {
+			// Plex no longer has it, or Sonarr no longer has its own copy:
+			// nothing to delete, nothing to report.
 			_ = e.st.DropPendingDelete(ctx, c.Key)
-			e.log.Info("auto-delete: already gone from Plex", "title", c.Title, "item", c.Item)
+			e.log.Info("auto-delete: left alone", "title", c.Title, "item", c.Item, "why", err.Error())
 			continue
 		} else if err != nil {
 			e.deleteFailedAt.Store(c.Key, now)
@@ -824,9 +826,9 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 		}
 		report(fmt.Sprintf("deleting %s %s", c.Title, c.Item))
 		status := "deleted now"
-		if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) {
+		if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) || errors.Is(err, errNoLongerReady) {
 			_ = e.st.DropPendingDelete(ctx, c.Key)
-			report(c.Title + " " + c.Item + " was already gone from Plex")
+			report(c.Title + " " + c.Item + " left alone: " + err.Error())
 			continue
 		} else if err != nil {
 			status = "failed"

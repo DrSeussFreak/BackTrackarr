@@ -198,3 +198,25 @@ func TestOtherCopiesWatchedPerShow(t *testing.T) {
 		t.Fatalf("other copies: %v", got)
 	}
 }
+
+// Sonarr's file list for a series is remembered between checks.
+func TestSonarrFilesRemembered(t *testing.T) {
+	arr := &fakeArr{tags: "[]", files: `[{"id":10,"path":"/tv/Andor/Season 1/Andor - S01E01.mkv"}]`}
+	srv := httptest.NewServer(arr)
+	defer srv.Close()
+	e, _ := deleteEngine(t, srv.URL)
+	ctx := context.Background()
+	s := store.ArrItem{Instance: "sonarr", ArrID: 5, Title: "Andor"}
+	asks := func() int {
+		arr.mu.Lock()
+		defer arr.mu.Unlock()
+		return arr.gets
+	}
+	if _, err := e.sonarrFilesRemembered(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	n := asks()
+	if _, err := e.sonarrFilesRemembered(ctx, s); err != nil || asks() != n {
+		t.Fatalf("asked Sonarr again within the window: %d -> %d", n, asks())
+	}
+}

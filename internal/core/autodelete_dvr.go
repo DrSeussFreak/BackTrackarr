@@ -119,10 +119,18 @@ func (e *Engine) DVRShows(ctx context.Context) []store.PlexEntry {
 	return out
 }
 
-// replacedRecordings finds .ts recordings of episodes that Sonarr now has its
-// own copy of, in any show in the DVR libraries. Those go whether watched or
-// not: the recording was only a stand-in.
+// replacedRecordings finds watched .ts recordings of episodes that Sonarr now
+// has its own copy of, in any show in the DVR libraries.
 func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []string) {
+	started := time.Now()
+	var sonarrTook time.Duration
+	var seriesAsked, found int
+	defer func() {
+		if took := time.Since(started); took > 3*time.Second {
+			e.log.Warn("auto-delete: recordings Sonarr has copies of were slow to check", "took", took.Round(time.Millisecond).String(),
+				"sonarr", sonarrTook.Round(time.Millisecond).String(), "series", seriesAsked, "recordings", found)
+		}
+	}()
 	rules := e.DVRRules(ctx)
 	if rules.NoReplace || e.plex == nil || len(rules.Libraries) == 0 {
 		return nil, nil
@@ -167,9 +175,9 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 	sonarrStart := time.Now()
 	eachAtOnce(len(keys), func(i int) {
 		h := asked[keys[i]]
-		h.err = e.sonarrEpisodeFiles(ctx, toAsk[i], h.files)
+		h.files, h.err = e.sonarrFilesRemembered(ctx, toAsk[i])
 	})
-	sonarrTook := time.Since(sonarrStart)
+	sonarrTook, seriesAsked = time.Since(sonarrStart), len(keys)
 	var out []DeleteCandidate
 	var problems []string
 	told := map[string]bool{}
@@ -193,21 +201,15 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 		}
 		out = append(out, DeleteCandidate{Instance: "Plex DVR: " + r.Section, Kind: "recording", Title: r.Show,
 			Item: fmt.Sprintf("S%02dE%02d", r.Season, r.Episode), Key: "plex|" + r.RatingKey, Path: r.File,
-			FromPlex: true, PlexKey: r.RatingKey, Replaced: true, Note: s.Instance + " has its own copy, and it has been watched"})
+			FromPlex: true, PlexKey: r.RatingKey, Replaced: true, Note: s.Instance + " has its own copy, and it has been watched", series: &s})
 	}
+	found = len(out)
 	// A recording nobody has watched is never deleted, whatever Sonarr has:
 	// Sonarr's copy can be wrong and get removed, leaving the recording as
 	// the only good one. Plex is asked once for all of them.
 	if len(out) == 0 {
 		return out, problems
 	}
-	plexStart := time.Now()
-	defer func() {
-		if took := time.Since(plexStart) + sonarrTook; took > 3*time.Second {
-			e.log.Warn("auto-delete: recordings Sonarr has copies of were slow to check", "sonarr", sonarrTook.Round(time.Millisecond).String(),
-				"series", len(keys), "plex", time.Since(plexStart).Round(time.Millisecond).String(), "recordings", len(out))
-		}
-	}()
 	// Plex is asked about up to 50 recordings at a time, and about the
 	// other copies of the unwatched ones in one go: one at a time took
 	// seconds with many recordings.
@@ -250,6 +252,30 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 		}
 	}
 	return kept, problems
+}
+
+// sonarrFilesFor is how long Sonarr's list of a series' episode files is
+// remembered. Asking for every series with recordings took most of each
+// preview; a deletion always asks again first (deleteRecording).
+const sonarrFilesFor = 15 * time.Minute
+
+type rememberedFiles struct {
+	at    time.Time
+	files map[[2]int]string
+}
+
+// sonarrFilesRemembered is sonarrEpisodeFiles, remembered for a while.
+func (e *Engine) sonarrFilesRemembered(ctx context.Context, s store.ArrItem) (map[[2]int]string, error) {
+	key := s.Instance + "|" + strconv.FormatInt(s.ArrID, 10)
+	if v, ok := e.sonarrFiles.Load(key); ok && time.Since(v.(rememberedFiles).at) < sonarrFilesFor {
+		return v.(rememberedFiles).files, nil
+	}
+	files := map[[2]int]string{}
+	if err := e.sonarrEpisodeFiles(ctx, s, files); err != nil {
+		return nil, err
+	}
+	e.sonarrFiles.Store(key, rememberedFiles{at: time.Now(), files: files})
+	return files, nil
 }
 
 // sonarrEpisodeFiles fills in, for one series, the file Sonarr holds for each
@@ -581,6 +607,22 @@ func (e *Engine) otherCopiesWatched(ctx context.Context, leaves []*plex.LibItem,
 	return out
 }
 
+// errNoLongerReady: Sonarr no longer has its own copy of a replaced
+// recording, so it isn't deleted. Not a failure, not reported.
+var errNoLongerReady = errors.New("Sonarr no longer has its own copy")
+
+// sonarrStillHasCopy asks Sonarr, fresh, whether it still has its own file
+// for the recording's episode, other than the recording itself.
+func (e *Engine) sonarrStillHasCopy(ctx context.Context, s store.ArrItem, it *plex.LibItem) bool {
+	files := map[[2]int]string{}
+	if err := e.sonarrEpisodeFiles(ctx, s, files); err != nil {
+		return false
+	}
+	e.sonarrFiles.Store(s.Instance+"|"+strconv.FormatInt(s.ArrID, 10), rememberedFiles{at: time.Now(), files: files})
+	theirs, ok := files[[2]int{it.ParentIndex, it.Index}]
+	return ok && !sameFileName(theirs, it.File())
+}
+
 // errAlreadyGone: Plex no longer has the recording, so there is nothing to
 // delete. It is not a failure and is not reported.
 var errAlreadyGone = errors.New("already gone from Plex")
@@ -618,6 +660,8 @@ func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
 		return errors.New("its file changed")
 	case it.ViewCount == 0 && !e.watchedOtherCopy(ctx, e.plex, it.GUID, it.RatingKey): // never an unwatched recording, even one Sonarr has
 		return errors.New("Plex no longer shows it as watched")
+	case c.Replaced && c.series != nil && !e.sonarrStillHasCopy(ctx, *c.series, it):
+		return errNoLongerReady
 	}
 	sonarr, err := e.st.SonarrFolders(ctx)
 	if err != nil {
