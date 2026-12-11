@@ -2,22 +2,31 @@ package core
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-// When Sonarr has its own copy of an episode, the .ts recording of it goes,
-// watched or not; nothing else does.
+// When Sonarr has its own copy of an episode, the .ts recording of it goes
+// once it has been watched; an unwatched recording never goes.
 func TestRecordingsReplacedBySonarr(t *testing.T) {
 	arr := &fakeArr{tags: "[]", files: `[{"id":10,"path":"/tv/Andor/Season 1/Andor - S01E01.mkv"},{"id":20,"path":"/tv/Andor/Season 1/Andor - S01E02.mkv"},
 		{"id":30,"path":"/dvr/Andor (2022)/Season 1/Andor (2022) - S01E03.ts"}]`}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
 	e, st := deleteEngine(t, srv.URL)
-	e.plex = plex.NewClient("http://127.0.0.1:9", "x") // only needs to be there
+	// Plex: a1 watched, a4 not watched.
+	px := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"a1","type":"episode","viewCount":1},{"ratingKey":"a4","type":"episode","viewCount":0}]}}`))
+	}))
+	defer px.Close()
+	e.plex = plex.NewClient(px.URL, "x")
 	ctx := context.Background()
 	st.DB.Exec(`UPDATE arr_items SET path='/tv/Andor' WHERE instance='sonarr' AND arr_id=5`)
 	add := func(key, file string, ep int) {
@@ -45,8 +54,9 @@ func TestRecordingsReplacedBySonarr(t *testing.T) {
 			t.Errorf("%s should say why it goes", c.PlexKey)
 		}
 	}
-	// E03 and E04 share Sonarr's file 30, which is the E03 recording itself.
-	if !keys["a1"] || keys["a3"] || keys["a5"] || keys["a2"] || !keys["a4"] || len(keys) != 2 {
+	// E03 and E04 share Sonarr's file 30, which is the E03 recording itself;
+	// E04 would go, but nobody has watched it.
+	if !keys["a1"] || keys["a3"] || keys["a5"] || keys["a2"] || keys["a4"] || len(keys) != 1 {
 		t.Fatalf("replaced recordings: %v", keys)
 	}
 	// Turned off: nothing.
@@ -55,4 +65,62 @@ func TestRecordingsReplacedBySonarr(t *testing.T) {
 		t.Fatalf("turned off: %+v", got)
 	}
 	_ = store.Recording{}
+}
+
+// A recording Plex no longer has is already gone: not a failure, no alert,
+// and it isn't asked about again.
+func TestRecordingAlreadyGoneIsNotAFailure(t *testing.T) {
+	arr := &fakeArr{tags: "[]"}
+	srv := httptest.NewServer(arr)
+	defer srv.Close()
+	e, st := deleteEngine(t, srv.URL)
+	px := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
+	defer px.Close()
+	e.plex = plex.NewClient(px.URL, "x")
+	ctx := context.Background()
+	st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_id,section_title,type,title,grandparent_title,parent_idx,idx,file,seen_at)
+		VALUES('srv','g3','9','DVR','episode','x','Ghosts',6,3,'/dvr/Ghosts/Season 6/Ghosts - S06E03.ts',1)`)
+	err := e.deleteRecording(ctx, DeleteCandidate{FromPlex: true, PlexKey: "g3", Title: "Ghosts", Item: "S06E03"})
+	if err != errAlreadyGone {
+		t.Fatalf("err: %v", err)
+	}
+	var gone int
+	st.DB.QueryRow(`SELECT COUNT(*) FROM plex_items WHERE rating_key='g3' AND deleted_at IS NOT NULL`).Scan(&gone)
+	if gone != 1 {
+		t.Fatal("the archive should now know it is gone")
+	}
+}
+
+// A failed delete is reported once, then tried again hourly without a new
+// alert; Run now tries at once.
+func TestFailedDeleteReportedOnce(t *testing.T) {
+	arr := &fakeArr{tags: "[]", fail: "DELETE /api/v3/moviefile/70"}
+	srv := httptest.NewServer(arr)
+	defer srv.Close()
+	e, st := deleteEngine(t, srv.URL)
+	ctx := context.Background()
+	e.SetAutoDelete(ctx, true)
+	m := model.Media{Kind: model.Movie, Title: "Heat", Year: 1995, IDs: model.IDs{TMDB: 949}}
+	st.UpsertMedia(ctx, &m)
+	st.RecordPlay(ctx, m.ID, "Alex", time.Now().Add(-2*time.Hour), "test", "", false)
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"Alex"}, true, 0)
+	if err := e.RunAutoDeleteOnce(ctx, func(string) {}); err == nil {
+		t.Fatal("the first failure is reported")
+	}
+	n := len(arr.writes())
+	if err := e.RunAutoDeleteOnce(ctx, func(string) {}); err != nil {
+		t.Fatalf("the next check reported it again: %v", err)
+	}
+	if len(arr.writes()) != n {
+		t.Fatal("tried again within the hour")
+	}
+	old := deleteRetryAfter
+	deleteRetryAfter = 0
+	defer func() { deleteRetryAfter = old }()
+	if err := e.RunAutoDeleteOnce(ctx, func(string) {}); err != nil {
+		t.Fatalf("an hourly retry that fails again must not alert: %v", err)
+	}
+	if len(arr.writes()) == n {
+		t.Fatal("not tried again after the hour")
+	}
 }

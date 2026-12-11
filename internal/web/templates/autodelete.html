@@ -182,8 +182,8 @@
       <label class="small">Wait <input type="number" name="grace" min="0" value="{{.DVR.GraceMinutes}}" style="width:4.5em"> minutes after the last watch</label>
     </fieldset>
   </div>
-  <label class="check"><input type="checkbox" name="replace" value="1" {{if not .DVR.NoReplace}}checked{{end}}> <b>Delete a recording once Sonarr has its own copy of that episode</b>, watched or not</label>
-  <p class="muted small">For any show in the ticked libraries that is also in Sonarr: when Sonarr downloads an episode, the .ts recording of the same episode goes at the next check. Only .ts files, never anything in a Sonarr folder.</p>
+  <label class="check"><input type="checkbox" name="replace" value="1" {{if not .DVR.NoReplace}}checked{{end}}> <b>Delete a watched recording once Sonarr has its own copy of that episode</b></label>
+  <p class="muted small">For any show in the ticked libraries that is also in Sonarr: once Sonarr has downloaded an episode and the recording of it has been watched, the .ts recording goes at the next check. A recording nobody has watched is never deleted, in case Sonarr's copy is wrong. Only .ts files, never anything in a Sonarr folder.</p>
   {{if .DVR.Libraries}}
   <fieldset class="services">
     <legend>Which shows? <span class="muted small">Only shows with .ts recordings are listed.</span></legend>

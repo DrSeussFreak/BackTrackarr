@@ -464,6 +464,7 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) autoDeleteRun(w http.ResponseWriter, r *http.Request) {
+	s.eng.ForgetDeleteFailures() // pressed after fixing a cause: try those again now
 	s.eng.Jobs.Start(s.eng.Context(), "auto-delete", s.eng.RunAutoDeleteOnce)
 	back(w, r, "/autodelete")
 }

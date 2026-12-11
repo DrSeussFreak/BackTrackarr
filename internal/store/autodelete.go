@@ -501,6 +501,14 @@ type Recording struct {
 	Season, Episode                int
 }
 
+// MarkPlexItemGone records that Plex no longer has an item, so nothing keeps
+// asking for it before the next full archive notices.
+func (s *Store) MarkPlexItemGone(ctx context.Context, ratingKey string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE plex_items SET deleted_at=? WHERE rating_key=? AND deleted_at IS NULL`, time.Now().Unix(), ratingKey)
+	ForgetPlexShows()
+	return err
+}
+
 // Recordings lists the .ts episodes in these libraries.
 func (s *Store) Recordings(ctx context.Context, libraries []string) ([]Recording, error) {
 	libs, _, err := s.plexLibraries(ctx)

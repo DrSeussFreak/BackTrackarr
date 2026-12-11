@@ -21,16 +21,17 @@ import (
 )
 
 type Engine struct {
-	ctx          context.Context // app lifetime, for background jobs
-	aiRefreshing atomic.Bool     // one AI model-list refresh at a time
-	dvrShowsBusy atomic.Bool     // Auto-delete's recorded-shows list is being worked out
-	cfg          *config.Config
-	st           *store.Store
-	plex         *plex.Client
-	sinks        []sinks.Sink
-	log          *slog.Logger
-	wake         chan struct{}
-	Jobs         *Jobs
+	ctx            context.Context // app lifetime, for background jobs
+	aiRefreshing   atomic.Bool     // one AI model-list refresh at a time
+	dvrShowsBusy   atomic.Bool     // Auto-delete's recorded-shows list is being worked out
+	deleteFailedAt sync.Map        // auto-delete key -> time its delete last failed
+	cfg            *config.Config
+	st             *store.Store
+	plex           *plex.Client
+	sinks          []sinks.Sink
+	log            *slog.Logger
+	wake           chan struct{}
+	Jobs           *Jobs
 
 	secMu    sync.Mutex
 	sections map[string]string // library section id -> title, for private-library checks

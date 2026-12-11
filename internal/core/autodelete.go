@@ -210,7 +210,7 @@ type DeleteCandidate struct {
 	FromPlex  bool   // a DVR recording, deleted from Plex itself
 	PlexKey   string
 	Tagged    bool
-	Replaced  bool   // a DVR recording of an episode Sonarr now has: goes watched or not
+	Replaced  bool   // a watched DVR recording of an episode Sonarr now has
 	Note      string // why it goes, when that isn't "everyone watched it"
 	Scheduled bool   // on the waiting list
 	DueAt     int64  // when it will be deleted
@@ -694,18 +694,39 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 		if deleted >= deleteMaxPerRun {
 			continue
 		}
+		// A file whose delete failed is tried again hourly, not at every
+		// check, and only its first failure is reported.
+		var lastFail time.Time
+		if at, ok := e.deleteFailedAt.Load(c.Key); ok {
+			lastFail = at.(time.Time)
+			if now.Sub(lastFail) < deleteRetryAfter {
+				continue
+			}
+		}
 		status := "deleted"
 		// The file must be the one that was scheduled. A replaced or upgraded
 		// file starts its wait again.
 		if p.Detail != "" && c.Path != "" && p.Detail != c.Path {
 			status = "skipped: the file changed since it was scheduled"
 			_ = e.st.DropPendingDelete(ctx, c.Key)
-		} else if err := e.deleteOne(ctx, c); err != nil {
+		} else if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) {
+			// Plex no longer has it: nothing to delete, nothing to report.
+			_ = e.st.DropPendingDelete(ctx, c.Key)
+			e.log.Info("auto-delete: already gone from Plex", "title", c.Title, "item", c.Item)
+			continue
+		} else if err != nil {
+			e.deleteFailedAt.Store(c.Key, now)
+			e.log.Warn("auto-delete", "title", c.Title, "item", c.Item, "err", err, "next_try", "in an hour")
+			if !lastFail.IsZero() {
+				// Reported when it first failed; the history still shows it.
+				e.logDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: "still failing; tried again hourly"})
+				continue
+			}
 			status = "failed"
 			failed = append(failed, c.Title+" "+c.Item)
-			e.log.Warn("auto-delete", "title", c.Title, "item", c.Item, "err", err)
 		} else {
 			deleted++
+			e.deleteFailedAt.Delete(c.Key)
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("auto-delete removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
 		}
@@ -782,7 +803,11 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 		}
 		report(fmt.Sprintf("deleting %s %s", c.Title, c.Item))
 		status := "deleted now"
-		if err := e.deleteOne(ctx, c); err != nil {
+		if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) {
+			_ = e.st.DropPendingDelete(ctx, c.Key)
+			report(c.Title + " " + c.Item + " was already gone from Plex")
+			continue
+		} else if err != nil {
 			status = "failed"
 			failed = append(failed, c.Title+" "+c.Item)
 			e.log.Warn("delete now", "title", c.Title, "item", c.Item, "err", err)
@@ -869,6 +894,17 @@ func (e *Engine) autoDeleteWhenDue(dueAt int64) {
 		}
 		e.Jobs.Start(e.ctx, "auto-delete", e.RunAutoDeleteOnce)
 	})
+}
+
+// deleteRetryAfter is how long a file whose delete failed waits for its
+// next try. Run now tries at once (ForgetDeleteFailures).
+var deleteRetryAfter = time.Hour
+
+// ForgetDeleteFailures lets files whose delete failed be tried at the next
+// run, after the cause may have been fixed. Only their first failure was
+// reported, so a new failure is reported again.
+func (e *Engine) ForgetDeleteFailures() {
+	e.deleteFailedAt.Clear()
 }
 
 // deleteDueSlack keeps the due check clear of the second the wait ends.

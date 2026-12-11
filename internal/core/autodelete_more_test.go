@@ -265,6 +265,7 @@ func TestDVRRecordingsAreDeletedFromPlex(t *testing.T) {
 	}
 	f.refuseDelete = false
 	f.writes = nil
+	e.ForgetDeleteFailures() // as Run now does once the cause is fixed
 	if err := e.RunAutoDeleteOnce(ctx, func(string) {}); err != nil {
 		t.Fatal(err)
 	}

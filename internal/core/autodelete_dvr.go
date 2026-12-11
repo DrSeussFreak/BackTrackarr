@@ -191,9 +191,39 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 		}
 		out = append(out, DeleteCandidate{Instance: "Plex DVR: " + r.Section, Kind: "recording", Title: r.Show,
 			Item: fmt.Sprintf("S%02dE%02d", r.Season, r.Episode), Key: "plex|" + r.RatingKey, Path: r.File,
-			FromPlex: true, PlexKey: r.RatingKey, Replaced: true, Note: s.Instance + " has its own copy"})
+			FromPlex: true, PlexKey: r.RatingKey, Replaced: true, Note: s.Instance + " has its own copy, and it has been watched"})
 	}
-	return out, problems
+	// A recording nobody has watched is never deleted, whatever Sonarr has:
+	// Sonarr's copy can be wrong and get removed, leaving the recording as
+	// the only good one. Plex is asked once for all of them.
+	if len(out) == 0 {
+		return out, problems
+	}
+	plexKeys := make([]string, len(out))
+	for i, c := range out {
+		plexKeys[i] = c.PlexKey
+	}
+	raws, err := e.plex.MetadataRaw(ctx, plexKeys)
+	if err != nil && !errors.Is(err, plex.ErrNotFound) {
+		return nil, append(problems, "couldn't ask Plex whether recordings Sonarr has copies of were watched, so they were left alone")
+	}
+	views := map[string]int{}
+	for _, raw := range raws {
+		if it, err := plex.ParseLibItem(raw); err == nil {
+			views[it.RatingKey] = it.ViewCount
+		}
+	}
+	kept := out[:0]
+	for _, c := range out {
+		n, there := views[c.PlexKey]
+		switch {
+		case !there:
+			_ = e.st.MarkPlexItemGone(ctx, c.PlexKey) // already gone from Plex
+		case n > 0:
+			kept = append(kept, c)
+		}
+	}
+	return kept, problems
 }
 
 // sonarrEpisodeFiles fills in, for one series, the file Sonarr holds for each
@@ -444,6 +474,10 @@ func dvrFileProblem(path string, sonarr map[string]bool) string {
 	return ""
 }
 
+// errAlreadyGone: Plex no longer has the recording, so there is nothing to
+// delete. It is not a failure and is not reported.
+var errAlreadyGone = errors.New("already gone from Plex")
+
 // deleteRecording reads the item one more time and deletes it only if it is
 // still the same episode, in a DVR library, with the same file, and watched.
 func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
@@ -452,6 +486,10 @@ func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
 	}
 	rules := e.DVRRules(ctx)
 	raws, err := e.plex.MetadataRaw(ctx, []string{c.PlexKey})
+	if errors.Is(err, plex.ErrNotFound) || (err == nil && len(raws) == 0) {
+		_ = e.st.MarkPlexItemGone(ctx, c.PlexKey)
+		return errAlreadyGone
+	}
 	if err != nil {
 		return err
 	}
@@ -471,7 +509,7 @@ func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
 		return errors.New("it is no longer in a DVR library")
 	case it.File() != c.Path:
 		return errors.New("its file changed")
-	case it.ViewCount == 0 && !c.Replaced:
+	case it.ViewCount == 0: // never an unwatched recording, even one Sonarr has
 		return errors.New("Plex no longer shows it as watched")
 	}
 	sonarr, err := e.st.SonarrFolders(ctx)

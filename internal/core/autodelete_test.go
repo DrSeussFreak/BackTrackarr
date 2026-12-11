@@ -162,6 +162,7 @@ func TestAutoDeleteRequiresEveryoneAndTheSwitch(t *testing.T) {
 	arr.mu.Lock()
 	arr.fail, arr.calls = "", nil
 	arr.mu.Unlock()
+	e.ForgetDeleteFailures() // as Run now does once the cause is fixed
 
 	if err := e.RunAutoDeleteOnce(ctx, nop); err != nil {
 		t.Fatal(err)
