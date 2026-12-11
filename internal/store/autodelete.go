@@ -501,6 +501,27 @@ type Recording struct {
 	Season, Episode                int
 }
 
+// PlexKeysByGuid lists the Plex items for one episode or movie (by its Plex
+// guid), apart from one: e.g. Sonarr's copy of a DVR recording.
+func (s *Store) PlexKeysByGuid(ctx context.Context, guid, except string) ([]string, error) {
+	if guid == "" {
+		return nil, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT rating_key FROM plex_items WHERE guid=? AND rating_key<>? AND deleted_at IS NULL`, guid, except)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if rows.Scan(&k) == nil {
+			out = append(out, k)
+		}
+	}
+	return out, rows.Err()
+}
+
 // MarkPlexItemGone records that Plex no longer has an item, so nothing keeps
 // asking for it before the next full archive notices.
 func (s *Store) MarkPlexItemGone(ctx context.Context, ratingKey string) error {

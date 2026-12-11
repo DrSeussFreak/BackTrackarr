@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +123,58 @@ func TestFailedDeleteReportedOnce(t *testing.T) {
 	}
 	if len(arr.writes()) == n {
 		t.Fatal("not tried again after the hour")
+	}
+}
+
+// fakePlexItems answers /library/metadata/<keys> from a fixed set of items.
+func fakePlexItems(items map[string]string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var parts []string
+		for _, k := range strings.Split(strings.TrimPrefix(r.URL.Path, "/library/metadata/"), ",") {
+			if v, ok := items[k]; ok {
+				parts = append(parts, v)
+			}
+		}
+		if len(parts) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"MediaContainer":{"Metadata":[` + strings.Join(parts, ",") + `]}}`))
+	})
+}
+
+// Watching either copy of an episode, the DVR recording or Sonarr's file,
+// counts as watching both.
+func TestWatchingEitherCopyCountsForBoth(t *testing.T) {
+	arr := &fakeArr{tags: "[]", files: `[{"id":10,"path":"/tv/Andor/Season 1/Andor - S01E01.mkv"}]`}
+	srv := httptest.NewServer(arr)
+	defer srv.Close()
+	e, st := deleteEngine(t, srv.URL)
+	items := map[string]string{
+		"r1": `{"ratingKey":"r1","type":"episode","guid":"plex://episode/e1","viewCount":0}`, // the recording: not played
+		"k1": `{"ratingKey":"k1","type":"episode","guid":"plex://episode/e1","viewCount":1}`, // Sonarr's copy: watched
+	}
+	px := httptest.NewServer(fakePlexItems(items))
+	defer px.Close()
+	e.plex = plex.NewClient(px.URL, "x")
+	ctx := context.Background()
+	st.DB.Exec(`UPDATE arr_items SET path='/tv/Andor' WHERE instance='sonarr' AND arr_id=5`)
+	st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_id,section_title,type,title,grandparent_title,parent_idx,idx,file,guid,seen_at) VALUES
+		('srv','r1','9','DVR','episode','x','Andor (2022)',1,1,'/dvr/Andor (2022)/Season 1/Andor (2022) - S01E01.ts','plex://episode/e1',1),
+		('srv','k1','2','TV','episode','x','Andor',1,1,'/tv/Andor/Season 1/Andor - S01E01.mkv','plex://episode/e1',1)`)
+	if !e.watchedOtherCopy(ctx, e.plex, "plex://episode/e1", "r1") {
+		t.Fatal("Sonarr's copy was watched")
+	}
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}})
+	if got, _ := e.replacedRecordings(ctx); len(got) != 1 || got[0].PlexKey != "r1" {
+		t.Fatalf("the recording goes once Sonarr's copy is watched: %+v", got)
+	}
+	// Neither copy watched: the recording stays.
+	items["k1"] = `{"ratingKey":"k1","type":"episode","guid":"plex://episode/e1","viewCount":0}`
+	if e.watchedOtherCopy(ctx, e.plex, "plex://episode/e1", "r1") {
+		t.Fatal("nothing was watched")
+	}
+	if got, _ := e.replacedRecordings(ctx); len(got) != 0 {
+		t.Fatalf("an unwatched recording never goes: %+v", got)
 	}
 }
