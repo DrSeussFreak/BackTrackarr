@@ -164,10 +164,12 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 			keys = append(keys, key)
 		}
 	}
+	sonarrStart := time.Now()
 	eachAtOnce(len(keys), func(i int) {
 		h := asked[keys[i]]
 		h.err = e.sonarrEpisodeFiles(ctx, toAsk[i], h.files)
 	})
+	sonarrTook := time.Since(sonarrStart)
 	var out []DeleteCandidate
 	var problems []string
 	told := map[string]bool{}
@@ -199,19 +201,43 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 	if len(out) == 0 {
 		return out, problems
 	}
-	plexKeys := make([]string, len(out))
-	for i, c := range out {
-		plexKeys[i] = c.PlexKey
-	}
-	raws, err := e.plex.MetadataRaw(ctx, plexKeys)
-	if err != nil && !errors.Is(err, plex.ErrNotFound) {
-		return nil, append(problems, "couldn't ask Plex whether recordings Sonarr has copies of were watched, so they were left alone")
-	}
-	items := map[string]*plex.LibItem{}
-	for _, raw := range raws {
-		if it, err := plex.ParseLibItem(raw); err == nil {
-			items[it.RatingKey] = it
+	plexStart := time.Now()
+	defer func() {
+		if took := time.Since(plexStart) + sonarrTook; took > 3*time.Second {
+			e.log.Warn("auto-delete: recordings Sonarr has copies of were slow to check", "sonarr", sonarrTook.Round(time.Millisecond).String(),
+				"series", len(keys), "plex", time.Since(plexStart).Round(time.Millisecond).String(), "recordings", len(out))
 		}
+	}()
+	// Plex is asked about up to 50 recordings at a time, and about the
+	// other copies of the unwatched ones in one go: one at a time took
+	// seconds with many recordings.
+	items := map[string]*plex.LibItem{}
+	for start := 0; start < len(out); start += 50 {
+		part := out[start:min(start+50, len(out))]
+		keys := make([]string, len(part))
+		for i, c := range part {
+			keys[i] = c.PlexKey
+		}
+		raws, err := e.plex.MetadataRaw(ctx, keys)
+		if err != nil && !errors.Is(err, plex.ErrNotFound) {
+			return nil, append(problems, "couldn't ask Plex whether recordings Sonarr has copies of were watched, so they were left alone")
+		}
+		for _, raw := range raws {
+			if it, err := plex.ParseLibItem(raw); err == nil {
+				items[it.RatingKey] = it
+			}
+		}
+	}
+	var unwatched []*plex.LibItem
+	for _, it := range items {
+		if it.ViewCount == 0 {
+			unwatched = append(unwatched, it)
+		}
+	}
+	const owner = "\x00owner"
+	var other map[string]map[string]bool
+	if len(unwatched) > 0 {
+		other = e.otherCopiesWatched(ctx, unwatched, []string{owner}, map[string]*plex.Client{owner: e.plex})
 	}
 	kept := out[:0]
 	for _, c := range out {
@@ -219,7 +245,7 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 		switch {
 		case !there:
 			_ = e.st.MarkPlexItemGone(ctx, c.PlexKey) // already gone from Plex
-		case it.ViewCount > 0 || e.watchedOtherCopy(ctx, e.plex, it.GUID, it.RatingKey): // this copy or Sonarr's was watched
+		case it.ViewCount > 0 || other[owner][it.GUID]: // this copy or Sonarr's was watched
 			kept = append(kept, c)
 		}
 	}
