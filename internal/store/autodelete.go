@@ -570,8 +570,12 @@ func (s *Store) Recordings(ctx context.Context, libraries []string) ([]Recording
 			if l.title != want {
 				continue
 			}
+			// INDEXED BY: left to itself SQLite picks plex_items_sect and reads
+			// every episode's row to test its file name (about 11 s on a large
+			// library). plex_items_ts holds only the recordings.
 			rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(grandparent_title,''), rating_key, file, COALESCE(parent_idx,0), COALESCE(idx,0)
-				FROM plex_items WHERE server_id=? AND section_id=? AND type='episode' AND deleted_at IS NULL AND lower(file) LIKE '%.ts'`, l.server, l.id)
+				FROM plex_items INDEXED BY plex_items_ts
+				WHERE server_id=? AND section_id=? AND type='episode' AND deleted_at IS NULL AND lower(file) LIKE '%.ts'`, l.server, l.id)
 			if err != nil {
 				return nil, err
 			}
