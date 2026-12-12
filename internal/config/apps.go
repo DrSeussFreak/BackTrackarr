@@ -144,6 +144,12 @@ func identifies(s Setting) bool {
 	return strings.HasSuffix(s.Key, "_CLIENT_ID") || s.Key == "STEAM_ID" || s.Key == "OPENLIBRARY_USER" || s.Key == "RETROACHIEVEMENTS_USER" || s.Key == "KODI_USER"
 }
 
+// sameName ignores case, spaces and dashes: "radarr-2" is "Radarr 2".
+func sameName(a, b string) bool {
+	plain := strings.NewReplacer(" ", "", "-", "", "_", "")
+	return strings.EqualFold(plain.Replace(a), plain.Replace(b))
+}
+
 func hostOf(raw string) string {
 	if !ValidHTTPURL(raw) {
 		return ""
@@ -184,7 +190,8 @@ func ConnectedApps() []Connected {
 					}
 				}
 			}
-			if strings.HasSuffix(k, "_NAME") && s.Instance != "" {
+			// Its own label, unless that only repeats the name.
+			if strings.HasSuffix(k, "_NAME") && s.Instance != "" && !sameName(v, a.Name) {
 				c.Name += " (" + v + ")"
 			}
 		}

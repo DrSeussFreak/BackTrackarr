@@ -120,6 +120,20 @@ func TestRemoveConnectedApp(t *testing.T) {
 	}
 }
 
+// A server's own label shows only when it says something new.
+func TestConnectedAppNames(t *testing.T) {
+	config.SetOverrides(map[string]string{"SONARR_URL": "http://localhost:8989", "SONARR_NAME": "sonarr",
+		"RADARR_URL": "http://localhost:7878", "RADARR_NAME": "radarr-4k", "RADARR_2_URL": "http://localhost:7879", "RADARR_2_NAME": "radarr-2"})
+	t.Cleanup(func() { config.SetOverrides(nil) })
+	var got []string
+	for _, c := range config.ConnectedApps() {
+		got = append(got, c.Name)
+	}
+	if s := strings.Join(got, ", "); s != "Sonarr, Radarr (radarr-4k), Radarr 2" {
+		t.Errorf("names: %s", s)
+	}
+}
+
 // Every setting names the app it is for.
 func TestEverySettingNamesItsApp(t *testing.T) {
 	for _, a := range config.Apps() {
