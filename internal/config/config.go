@@ -245,8 +245,8 @@ func Load() *Config {
 		SimklClientID:     env("SIMKL_CLIENT_ID", ""),
 		FloppyURL:         strings.TrimRight(env("FLOPPY_URL", ""), "/"),
 		FloppyToken:       env("FLOPPY_TOKEN", ""),
-		RelayURLs:         list("RELAY_URLS"),
-		WebhookURLs:       list("WEBHOOK_URLS"),
+		RelayURLs:         slots("RELAY_URLS"),
+		WebhookURLs:       slots("WEBHOOK_URLS"),
 		BackupKeep:        envInt("BACKUP_KEEP", 7),
 		BackupEvery:       env("BACKUP_EVERY", DefaultBackupEvery),
 		BackupCompress:    envBool("BACKUP_COMPRESS", true),
@@ -466,6 +466,18 @@ func list(k string) []string {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
+	}
+	return out
+}
+
+// slots is list with empty places kept, so each address keeps its position.
+func slots(k string) []string {
+	out := strings.Split(env(k, ""), ",")
+	for i := range out {
+		out[i] = strings.TrimSpace(out[i])
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
 	}
 	return out
 }

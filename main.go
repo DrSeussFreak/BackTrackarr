@@ -137,6 +137,15 @@ func run() (bool, error) {
 	}
 	limiter := setupThrottle(cfg, st)
 	all := sinks.Build(cfg, st)
+	if !config.IgnoreSaved() { // in recovery, saved addresses only look removed
+		names := make([]string, 0, len(all))
+		for _, sk := range all {
+			names = append(names, sk.Name())
+		}
+		if err := st.DropOrphanSends(ctx, names); err != nil {
+			log.Warn("couldn't clear sends for removed webhooks", "err", err)
+		}
+	}
 	eng := core.New(ctx, cfg, st, px, all, log)
 	// Runs before the database closes: jobs stop at a safe point and continue
 	// on the next start.

@@ -264,6 +264,12 @@ details.rule form { padding: 10px 0 4px; }
 .job-actions form { display: inline-block; margin-left: 4px; }
 .job-actions button { padding: 3px 8px; font-size: 12px; }
 .settings-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 4px; }
+.for-app { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; margin-bottom: 4px; border-radius: var(--r-pill); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#settings-form .for-app + label { display: inline; margin-left: 6px; }
+.settings-filter select { width: auto; }
+h2#all-settings { margin: 24px 0 0; scroll-margin-top: 110px; }
+table.apps td { vertical-align: middle; }
+@media (max-width: 700px) { h2#all-settings { scroll-margin-top: 140px; } table.apps thead { display: none; } table.apps tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); } table.apps td { display: block; border: 0; padding: 2px 0; } }
 .level-filter { margin: 0; padding: 3px 10px; font-size: 12px; font-weight: 500; line-height: 1.5; background: transparent; color: var(--muted); border: 1px solid currentColor; border-radius: 6px; cursor: pointer; }
 .level-filter.Essential { color: var(--accent); } .level-filter.Recommended { color: var(--ok); }
 .level-filter:hover { background: var(--bg); }

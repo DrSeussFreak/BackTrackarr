@@ -76,9 +76,10 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d h", h)
 	},
-	"num":    num,
-	"person": personName,
-	"people": peopleNames,
+	"num":     num,
+	"person":  personName,
+	"people":  peopleNames,
+	"appname": config.AppName,
 	"hm": func(sec int64) string {
 		if sec <= 0 {
 			return ""

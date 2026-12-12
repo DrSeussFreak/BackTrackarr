@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -917,6 +918,41 @@ func (s *Store) FinishOutbox(ctx context.Context, id int64, status, msg string) 
 	_, err := s.DB.ExecContext(ctx, `UPDATE outbox SET status=?, done_at=?, last_error=? WHERE id=?`,
 		status, time.Now().Unix(), ns(msg), id)
 	return err
+}
+
+// DropSends gives up on everything still queued, or failed, for a service
+// that was removed.
+func (s *Store) DropSends(ctx context.Context, sink string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE outbox SET status='dropped', done_at=?, last_error='this app was removed'
+		WHERE sink=? AND (done_at IS NULL OR status='failed')`, time.Now().Unix(), sink)
+	return err
+}
+
+// DropOrphanSends does the same for webhook addresses that are no longer
+// there. They are known only by position, so a new address in the same place
+// must not get the old one's plays.
+func (s *Store) DropOrphanSends(ctx context.Context, configured []string) error {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT sink FROM outbox WHERE (sink LIKE 'relay-%' OR sink LIKE 'webhook-%') AND (done_at IS NULL OR status='failed')`)
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for rows.Next() {
+		var name string
+		if rows.Scan(&name) == nil && !slices.Contains(configured, name) {
+			gone = append(gone, name)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, name := range gone {
+		if err := s.DropSends(ctx, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) RetryOutbox(ctx context.Context, id int64, attempts int, next time.Time, msg string) error {

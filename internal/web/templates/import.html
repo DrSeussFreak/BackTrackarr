@@ -35,7 +35,7 @@
   {{if .Sources}}
   <table>{{range .Sources}}<tr><td><b>{{.Label}}</b></td><td>{{if .Err}}<span class="bad small">{{.Err}}</span>{{else if .Last}}<span class="ok small">imported {{ts .Last}}</span>{{else}}<span class="muted small">not imported yet</span>{{end}}</td>
     <td><form method="post" action="/import/source/{{.Name}}"><button class="ghost">Import now</button></form></td></tr>{{end}}</table>
-  <p class="muted small">Refreshes daily. Importing twice is safe.</p>
+  <p class="muted small">Refreshes daily. Importing twice is safe. Stopped using one? <a href="/settings#apps">Remove it under Connected apps</a> on Settings.</p>
   {{else}}<p class="muted small">Connect Tautulli, Floppy, CrossWatch or Plekt on <a href="/setup">Setup</a> to pull in their history directly.</p>{{end}}
 </section>
 

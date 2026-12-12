@@ -1,4 +1,4 @@
-// Settings page: filter by importance, and fill Sonarr, Radarr and Whisparr
+// Settings page: filter by app and importance, and fill Sonarr, Radarr and Whisparr
 // root folders and quality profiles from the apps themselves.
 (() => {
   const form = document.getElementById("settings-form");
@@ -10,20 +10,23 @@
   const defaultOpen = new Map(groups.map((g) => [g, g.open]));
   const note = document.getElementById("settings-filter-note");
   const remember = (v) => { try { localStorage.setItem("settings-filter", v); } catch { /* optional */ } };
+  const appPick = document.getElementById("settings-app");
+  let level = "all";
   const recalled = () => { try { return localStorage.getItem("settings-filter") || "all"; } catch { return "all"; } };
 
-  function applyFilter(level, save) {
-    if (!buttons.some((b) => b.dataset.filter === level)) level = "all";
+  function applyFilter(want, save) {
+    level = buttons.some((b) => b.dataset.filter === want) ? want : "all";
+    const app = appPick ? appPick.value : "";
     let shown = 0;
     groups.forEach((g) => {
       let inGroup = 0;
       g.querySelectorAll("tr[data-level]").forEach((row) => {
-        const match = level === "all" || row.dataset.level === level;
+        const match = (level === "all" || row.dataset.level === level) && (!app || row.dataset.app === app);
         row.hidden = !match;
         if (match) inGroup++;
       });
       g.hidden = inGroup === 0;
-      g.open = level === "all" ? defaultOpen.get(g) : inGroup > 0;
+      g.open = level === "all" && !app ? defaultOpen.get(g) : inGroup > 0;
       shown += inGroup;
     });
     buttons.forEach((b) => {
@@ -31,11 +34,17 @@
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    if (note) note.textContent = level === "all" ? "" : shown + " " + level + " setting" + (shown === 1 ? "" : "s");
+    if (note) note.textContent = level === "all" && !app ? "" : shown + (level === "all" ? "" : " " + level) + " setting" + (shown === 1 ? "" : "s") + (app ? " for " + app : "");
     if (save) remember(level);
   }
   buttons.forEach((b) => b.addEventListener("click", () => applyFilter(b.dataset.filter, true)));
   applyFilter(recalled(), false);
+  appPick?.addEventListener("change", () => applyFilter(level, false));
+  document.querySelectorAll(".show-app").forEach((b) => b.addEventListener("click", () => {
+    appPick.value = b.dataset.app;
+    applyFilter("all", false); // all of this app's settings, whatever was picked before
+    document.getElementById("all-settings")?.scrollIntoView({ block: "start" });
+  }));
 
   // ---------- auto-save ----------
   const MANUAL = new Set(["ADMIN_USER", "BASE_URL", "TRUST_PROXY", "WEBHOOK_TOKEN", "PLEX_ALLOW_WRITES"]);

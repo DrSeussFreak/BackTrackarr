@@ -22,6 +22,7 @@ func (s *Server) routesSettings(admin *http.ServeMux) {
 	admin.HandleFunc("POST /settings/arr-options", s.settingsArrOptions)
 	admin.HandleFunc("POST /settings/autosave", s.settingsAutosave)
 	admin.HandleFunc("POST /settings/adopt", s.settingsAdopt)
+	admin.HandleFunc("POST /settings/apps/remove", s.settingsAppRemove)
 	admin.HandleFunc("POST /settings/password", s.settingsPassword)
 	admin.HandleFunc("POST /settings/export", s.settingsExport)
 	admin.HandleFunc("POST /settings/import", s.settingsImport)
@@ -34,6 +35,7 @@ type settingRow struct {
 	Source string
 	IsSet  bool
 	Info   config.Info
+	App    string       // the app this setting is for
 	Model  *modelSelect // set for AI model settings
 }
 
@@ -63,7 +65,7 @@ func visibleSettings() []settingGroup {
 			continue
 		}
 		v, src := config.Current(c)
-		row := settingRow{Setting: c, Value: v, Source: src, IsSet: v != "", Info: config.InfoFor(c)}
+		row := settingRow{Setting: c, Value: v, Source: src, IsSet: v != "", Info: config.InfoFor(c), App: config.AppName(c.Key)}
 		if c.Type == "secret" {
 			row.Value = ""
 		}
@@ -92,8 +94,9 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		paused = s.Throttle.Paused()
 	}
 	groups := visibleSettings()
+	apps := config.ConnectedApps()
 	pickers := s.modelSelects(r, groups)
-	s.render(w, "settings", M{"Title": "Settings", "Nav": "settings", "Groups": groups, "ModelPickers": pickers, "EnvCount": envCount,
+	s.render(w, "settings", M{"Title": "Settings", "Nav": "settings", "Groups": groups, "Apps": apps, "AppNames": settingApps(groups), "ModelPickers": pickers, "EnvCount": envCount,
 		"HasPassword": s.cfg.AdminPassword != "", "Paused": paused, "ConnProbes": s.connProbesJSON(), "Ignored": config.IgnoreSaved(), "People": s.peopleData(r, false), "Flash": takeFlash(w, r)})
 }
 

@@ -139,7 +139,7 @@ var GroupHelp = map[string]string{
 	"AI recommendations":       "Skip unless you want the For you page.",
 	"Comics and backups":       "The defaults are fine.",
 	"Google Drive backups":     "Skip unless you want encrypted off-site backups. Start on the Encryption page.",
-	"History imports":          "Skip unless you want history from Tautulli, CrossWatch or Plekt. Floppy uses its own section.",
+	"History imports":          "Skip unless you want history from Tautulli, CrossWatch or Plekt. To stop using one, press Remove under Connected apps. Floppy uses its own section.",
 	"Requests":                 "Skip unless you use Jellyseerr or Overseerr.",
 	"MDBList":                  "Skip unless you use MDBList.",
 	"Kodi":                     "Skip unless you watch on Kodi.",

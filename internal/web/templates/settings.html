@@ -3,6 +3,24 @@
 <p class="row"><a class="btn ghost" href="/appearance">🎨 Appearance</a> <span class="muted small">Colours, font, text size, light or dark, and custom CSS.</span></p>
 {{if .Ignored}}<p class="flash">SETTINGS_IGNORE is on, so saved settings are not being used. Remove it and restart when you're done.</p>{{end}}
 <p class="muted small">Saved values replace environment variables and apply within a few seconds, with no redeploy. Secrets are never shown again: leave a secret blank to keep it. They are stored unencrypted in the database and its backups, so keep the data volume private.</p>
+<section class="panel" id="apps">
+  <h2>Connected apps</h2>
+  <p class="small">Every app and service BackTrackarr uses now. Stopped using one? Press <b>Remove</b>: its address, keys and sign-in are cleared everywhere, and nothing more is sent to it. History it already brought in stays.</p>
+  {{if .Apps}}
+  <table class="apps">
+    <thead><tr><th>App</th><th>What it does here</th><th>What is saved for it</th><th></th></tr></thead>
+    <tbody>{{range .Apps}}<tr>
+      <td><b>{{.Name}}</b></td>
+      <td class="small">{{.Does}}</td>
+      <td class="small muted">{{range $i, $u := .Uses}}{{if $i}}, {{end}}{{$u}}{{end}}</td>
+      <td class="actions">{{if .Keys}}<button type="button" class="ghost show-app" data-app="{{appname (index .Keys 0)}}">Show settings</button>{{end}}
+        {{if .Fixed}}<a class="btn ghost" href="/setup">Change on Setup</a>{{else}}<form method="post" action="/settings/apps/remove" class="inline" data-name="{{.Name}}" data-uses="{{range $i, $u := .Uses}}{{if $i}}, {{end}}{{$u}}{{end}}" onsubmit="return confirm('Remove ' + this.dataset.name + '?\n\nThis clears: ' + this.dataset.uses + '.\n\nHistory it already brought in stays. To use it again, you would enter these again.')"><input type="hidden" name="app" value="{{.ID}}"><button class="ghost bad">Remove</button></form>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  {{else}}<p class="muted">Nothing is connected yet. Start on <a href="/setup">Setup</a>.</p>{{end}}
+  <p class="muted small">Add an app on <a href="/setup">Setup</a>, or check that each one answers on <a href="/connections">Connections</a>.</p>
+</section>
+
 {{if .EnvCount}}
 <section class="panel">
   <h2>Move settings into the app</h2>
@@ -92,7 +110,9 @@
   </section>
 </div>
 
+<h2 id="all-settings">All settings</h2>
 <div class="settings-filter small" role="group" aria-label="Filter settings">
+  <label><b>For:</b> <select id="settings-app" aria-label="Show settings for one app"><option value="">Every app</option>{{range .AppNames}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
   <b>Show:</b>
   <button type="button" class="level-filter" data-filter="all">All</button>
   <button type="button" class="level-filter level Essential" data-filter="Essential">Essential</button>
@@ -109,8 +129,8 @@
     <table>
       {{range .Rows}}
       {{$key := .Key}}
-      <tr data-level="{{.Info.Level}}" data-key="{{.Key}}" data-type="{{.Type}}">
-        <td><label for="{{.Key}}"><b>{{.Label}}</b></label>{{with .Info.Level}}<span class="level {{.}}">{{.}}</span>{{end}}
+      <tr data-level="{{.Info.Level}}" data-key="{{.Key}}" data-type="{{.Type}}" data-app="{{.App}}">
+        <td><div class="for-app">{{.App}}</div><label for="{{.Key}}"><b>{{.Label}}</b></label>{{with .Info.Level}}<span class="level {{.}}">{{.}}</span>{{end}}
           <div class="needed">{{.Info.What}}</div>
           <div class="muted small"><b>Needed for:</b> {{.Info.Needed}}</div>{{if .Help}}<div class="muted small">{{.Help}}</div>{{end}}<div class="muted small mono">{{.Key}}</div></td>
         <td>

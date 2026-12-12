@@ -61,7 +61,7 @@
 
 <section class="panel step">
   <h2><span class="num">4</span> Connect your other apps</h2>
-  {{if .Apps}}<ul class="connected">{{range .Apps}}<li><span class="ok">✓</span> {{.Label}} <span class="muted mono small">{{.URL}}</span></li>{{end}}</ul>{{end}}
+  {{if .Apps}}<ul class="connected">{{range .Apps}}<li><span class="ok">✓</span> {{.Label}} <span class="muted mono small">{{.URL}}</span></li>{{end}}</ul><p class="small">Stopped using one? <a href="/settings#apps">Remove it under Connected apps</a> on Settings.</p>{{end}}
   <p>Finds Sonarr, Radarr, Jellyseerr, Jellyfin, Audiobookshelf and more on your network. Apps don't hand out their keys, so you paste one for each.</p>
   <p class="muted small">No pasting for Sonarr, Radarr, Whisparr, Jellyseerr and Tautulli if their config folders are mounted read-only at <code>{{.AppConfigDir}}</code>: the key is read from each app's own config file.</p>
   <button id="find-apps">Find my apps</button>

@@ -50,6 +50,7 @@
     {{end}}
     </tbody>
   </table>
+  {{if .Sinks}}<p class="small">Stopped using one? <a href="/settings#apps">Remove it under Connected apps</a> on Settings. That also clears what's still waiting for it.</p>{{end}}
   {{if .Missing}}<p class="muted small">Not configured: {{range $i, $m := .Missing}}{{if $i}}, {{end}}{{$m}}{{end}}.</p>{{end}}
 </section>
 

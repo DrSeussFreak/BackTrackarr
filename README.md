@@ -391,7 +391,10 @@ and for why Audible, Calibre and the consoles have no direct connection.
 ## Settings and backups
 
 Everything is configured on the **Settings** page and stored in the database,
-so a stack needs no environment variables. **Back up settings** downloads an
+so a stack needs no environment variables. Each setting says which app it is
+for, and **Connected apps** at the top lists every app in use, with a
+**Remove** button that clears all of its settings, its sign-in, its webhook
+relay and anything still queued for it. History it brought in stays. **Back up settings** downloads an
 encrypted file with every key. Daily database backups are integrity-checked
 before older ones are rotated out. Outbound calls are throttled per site to
 avoid rate limits and lockouts.

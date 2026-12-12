@@ -111,10 +111,14 @@ func Build(cfg *config.Config, st *store.Store) []Sink {
 			AuthURL: cfg.MALAuthURL, AppURL: cfg.BaseURL, st: st})
 	}
 	for i, u := range cfg.RelayURLs {
-		out = append(out, &Relay{N: i + 1, URL: u})
+		if u != "" { // a removed address leaves its place empty
+			out = append(out, &Relay{N: i + 1, URL: u})
+		}
 	}
 	for i, u := range cfg.WebhookURLs {
-		out = append(out, &Webhook{N: i + 1, URL: u})
+		if u != "" {
+			out = append(out, &Webhook{N: i + 1, URL: u})
+		}
 	}
 	return out
 }
