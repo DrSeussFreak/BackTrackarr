@@ -51,7 +51,7 @@ let adminGroups: [(String, [WebPlace])] = [
     ]),
     ("Preferences", [
         WebPlace(title: "Settings", path: "/settings", note: ""),
-        WebPlace(title: "Appearance", path: "/appearance", note: "colours, fonts and sections"),
+        WebPlace(title: "Appearance", path: "/appearance", note: "look and sections"),
         WebPlace(title: "Notifications", path: "/notifications", note: ""),
         WebPlace(title: "Security", path: "/security", note: ""),
     ]),
