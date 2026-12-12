@@ -387,11 +387,19 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			res.problem = r.Title + ": " + r.Instance + " is no longer configured"
 			return
 		}
-		if busy, err := e.st.BeingWatched(ctx, r); err != nil {
+		// Only the episode on screen is held back, not its whole show: while
+		// someone watches several in a row, each goes once its wait is over.
+		var playing []store.PlayingEpisode
+		if r.Kind == "series" {
+			if playing, err = e.st.PlayingForRule(ctx, r); err != nil {
+				res.err = err
+				return
+			}
+		} else if busy, err := e.st.BeingWatched(ctx, r); err != nil {
 			res.err = err
 			return
 		} else if busy {
-			res.skipped = []DeleteSkip{{r.Title, "", "Someone is playing it right now, so it waits until they stop"}}
+			res.skipped = []DeleteSkip{{r.Title, "", stillPlaying}}
 			return
 		}
 		// Everything watched is gathered, then split by the title's wait, so
@@ -408,6 +416,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			res.problem = r.Title + ": couldn't read it from " + r.Instance
 			return
 		}
+		found, held := holdPlaying(found, playing)
 		for i := range found {
 			found[i].Tagged = r.Tagged
 			found[i].Key = fmt.Sprintf("arr|%s|%s|%d", r.Instance, r.Kind, found[i].FileID)
@@ -421,7 +430,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			}
 			res.ready = append(res.ready, c)
 		}
-		res.skipped = skipped
+		res.skipped = append(held, skipped...)
 		return
 	}
 	results := make([]ruleResult, len(rules))
@@ -585,6 +594,34 @@ next:
 		ok = append(ok, c)
 	}
 	return ok, skipped
+}
+
+// stillPlaying is why an episode on screen is left alone for now.
+const stillPlaying = "Someone is playing it right now, so it waits until they stop"
+
+// holdPlaying takes out the files with an episode that is on screen. A double
+// episode is one file, so either half playing holds it.
+func holdPlaying(found []DeleteCandidate, playing []store.PlayingEpisode) ([]DeleteCandidate, []DeleteSkip) {
+	if len(playing) == 0 {
+		return found, nil
+	}
+	var free []DeleteCandidate
+	var held []DeleteSkip
+	for _, c := range found {
+		busy := false
+		for _, p := range playing {
+			// These are all of this show, so only the numbers are compared.
+			for _, ep := range c.eps {
+				busy = busy || p.Holds(p.Show, ep[0], ep[1], "")
+			}
+		}
+		if busy {
+			held = append(held, DeleteSkip{c.Title, c.Item, stillPlaying})
+			continue
+		}
+		free = append(free, c)
+	}
+	return free, held
 }
 
 func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) ([]DeleteCandidate, error) {

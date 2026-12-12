@@ -241,12 +241,17 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 	if len(unwatched) > 0 {
 		other = e.otherCopiesWatched(ctx, unwatched, []string{owner}, map[string]*plex.Client{owner: e.plex})
 	}
+	playing, err := e.st.PlayingEpisodes(ctx)
+	if err != nil {
+		return nil, append(problems, "couldn't read what is playing now, so recordings Sonarr has copies of were left alone")
+	}
 	kept := out[:0]
 	for _, c := range out {
 		it, there := items[c.PlexKey]
 		switch {
 		case !there:
 			_ = e.st.MarkPlexItemGone(ctx, c.PlexKey) // already gone from Plex
+		case recordingPlaying(playing, c.Title, it.ParentIndex, it.Index, it.GUID): // on screen: a later check takes it
 		case it.ViewCount > 0 || other[owner][it.GUID]: // this copy or Sonarr's was watched
 			kept = append(kept, c)
 		}
@@ -347,6 +352,16 @@ func inList(list []string, v string) bool {
 	return false
 }
 
+// recordingPlaying reports whether a recording's episode is on screen.
+func recordingPlaying(playing []store.PlayingEpisode, show string, season, episode int, guid string) bool {
+	for _, p := range playing {
+		if p.Holds(show, season, episode, guid) {
+			return true
+		}
+	}
+	return false
+}
+
 // dvrCandidates lists watched recordings that may be deleted from Plex.
 func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []DeleteSkip, []string) {
 	rules := e.DVRRules(ctx)
@@ -399,13 +414,15 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 		skipped  []DeleteSkip
 		problems []string
 	}
+	// Only the episode on screen is held back, not its whole show.
+	playing, err := e.st.PlayingEpisodes(ctx)
+	if err != nil {
+		return nil, nil, []string{"What is playing now couldn't be read, so DVR recordings were skipped"}
+	}
 	results := make([]showResult, len(picked))
 	eachAtOnce(len(picked), func(i int) {
 		sh, res := picked[i], &results[i]
 		out, skipped, problems := &res.out, &res.skipped, &res.problems
-		if e.st.ShowBeingWatched(ctx, sh.Title) {
-			return
-		}
 		// Plex's watched state, per person.
 		seen := map[string]map[string]bool{}
 		var leaves []*plex.LibItem
@@ -465,6 +482,10 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			last, ok := allWatched(rules.Users, here, cutoff)
 			if !ok {
 				continue // not watched here by everyone yet: nothing to report
+			}
+			if recordingPlaying(playing, sh.Title, l.ParentIndex, l.Index, l.GUID) {
+				*skipped = append(*skipped, DeleteSkip{sh.Title, item, stillPlaying})
+				continue
 			}
 			plexAgrees := true
 			for _, name := range rules.Users {

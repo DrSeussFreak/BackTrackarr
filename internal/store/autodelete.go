@@ -989,11 +989,52 @@ func (s *Store) WatchedByGuid(ctx context.Context, guid string) (map[string]int6
 	return out, rows.Err()
 }
 
-// ShowBeingWatched reports whether anyone has an episode of this show
-// playing or paused in the last six hours.
-func (s *Store) ShowBeingWatched(ctx context.Context, show string) bool {
-	var n int
-	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions x JOIN media m ON m.id=x.media_id
-		WHERE m.kind='episode' AND lower(m.show_title)=lower(?) AND `+playingNow(), show).Scan(&n)
-	return n > 0
+// PlayingEpisode is an episode someone has on screen now.
+type PlayingEpisode struct {
+	Show            string
+	Season, Episode int
+	Numbered        bool // false when its season or episode number isn't known
+	GUID            string
+}
+
+// Holds reports whether this session is a reason to leave an episode's file
+// alone: it is that episode, or it is of the same show and can't be told apart.
+func (p PlayingEpisode) Holds(show string, season, episode int, guid string) bool {
+	if guid != "" && p.GUID == guid {
+		return true
+	}
+	return strings.EqualFold(p.Show, show) && (!p.Numbered || (p.Season == season && p.Episode == episode))
+}
+
+// PlayingEpisodes lists the episodes on screen now (see playingNow).
+func (s *Store) PlayingEpisodes(ctx context.Context) ([]PlayingEpisode, error) {
+	return s.playingEpisodes(ctx, "1=1")
+}
+
+// PlayingForRule lists the episodes of a series rule's show on screen now. It
+// also matches by name, because a false match only delays a delete.
+func (s *Store) PlayingForRule(ctx context.Context, r DeleteRule) ([]PlayingEpisode, error) {
+	where, args := s.ruleWhere(r)
+	return s.playingEpisodes(ctx, `((`+where+`) OR lower(m.show_title)=lower(?4))`, append(args, r.Title)...)
+}
+
+func (s *Store) playingEpisodes(ctx context.Context, where string, args ...any) ([]PlayingEpisode, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(m.show_title,''), m.season, m.episode, COALESCE(m.plex_guid,'')
+		FROM sessions x JOIN media m ON m.id=x.media_id WHERE m.kind='episode' AND `+where+` AND `+playingNow(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PlayingEpisode
+	for rows.Next() {
+		var p PlayingEpisode
+		var season, episode sql.NullInt64
+		if err := rows.Scan(&p.Show, &season, &episode, &p.GUID); err != nil {
+			return nil, err
+		}
+		p.Season, p.Episode = int(season.Int64), int(episode.Int64)
+		p.Numbered = season.Valid && episode.Valid
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }

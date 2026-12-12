@@ -49,8 +49,10 @@ func TestBeingWatchedIgnoresFinishedSessions(t *testing.T) {
 		if err != nil || busy != c.busy {
 			t.Errorf("%s %v ago: busy=%v, want %v (%v)", c.state, c.ago, busy, c.busy, err)
 		}
-		if got := st.ShowBeingWatched(ctx, ep.ShowTitle); got != c.busy {
-			t.Errorf("DVR check, %s %v ago: busy=%v, want %v", c.state, c.ago, got, c.busy)
+		all, err := st.PlayingEpisodes(ctx)
+		mine, err2 := st.PlayingForRule(ctx, r)
+		if err != nil || err2 != nil || (len(all) == 1) != c.busy || (len(mine) == 1) != c.busy {
+			t.Errorf("episodes playing, %s %v ago: %v %v, want busy=%v (%v %v)", c.state, c.ago, all, mine, c.busy, err, err2)
 		}
 	}
 }
