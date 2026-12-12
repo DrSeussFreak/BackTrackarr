@@ -194,7 +194,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	}
 	libraries, _ := s.st.PlexLibraryNames(ctx)
 	tm.mark("libraries")
-	log, _ := s.st.DeleteLog(ctx, 25)
+	history := s.deleteHistory(ctx, q)
 	tm.mark("log")
 	page := func(offset int) string { return catalogURL(f, f.Sort, offset) }
 	// A column heading sorts by that column; pressed again, name flips to Z to A.
@@ -218,7 +218,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	tm.header(w)
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
 		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
-		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "Log": log,
+		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "History": history,
 		"Skipped": prev.Skipped, "NoLibrary": prev.NoLibrary, "Waiting": prev.Waiting, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "DVRLoading": !dvrReady, "HasPlex": s.eng.HasPlex(),
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
@@ -227,6 +227,59 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"SortName": catalogURL(f, nameSort, 0), "SortSource": catalogURL(f, "source", 0), "SortTicked": catalogURL(f, "ticked", 0), "SortWait": catalogURL(f, "wait", 0),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
 	tm.logIfSlow(s.log, "autodelete")
+}
+
+// deleteHistoryRows is how many deletions the history shows at a time.
+const deleteHistoryRows = 10
+
+type deleteHistory struct {
+	Rows             []store.DeleteLogRow
+	Search, Result   string
+	Filtered         bool
+	Total, From, To  int
+	PrevURL, NextURL string
+}
+
+// deleteHistory reads one page of the Auto-Delete History section. Its
+// address fields start with h, apart from the catalog's on the same page.
+func (s *Server) deleteHistory(ctx context.Context, q url.Values) deleteHistory {
+	f := store.DeleteLogFilter{Search: strings.TrimSpace(q.Get("hq"))}
+	if v := q.Get("hresult"); v == "deleted" || v == "failed" {
+		f.Result = v
+	}
+	h := deleteHistory{Search: f.Search, Result: f.Result, Filtered: f != store.DeleteLogFilter{}}
+	var err error
+	if h.Total, err = s.st.DeleteLogCount(ctx, f); err != nil {
+		s.log.Warn("auto-delete history", "err", err)
+	}
+	offset, _ := strconv.Atoi(q.Get("hoffset"))
+	offset = max(offset, 0)
+	if offset >= h.Total {
+		offset = 0
+	}
+	if h.Rows, err = s.st.DeleteLogPage(ctx, f, deleteHistoryRows, offset); err != nil {
+		s.log.Warn("auto-delete history", "err", err)
+	}
+	h.From, h.To = offset+1, offset+len(h.Rows)
+	link := func(offset int) string {
+		v := url.Values{}
+		for k, val := range map[string]string{"hq": f.Search, "hresult": f.Result} {
+			if val != "" {
+				v.Set(k, val)
+			}
+		}
+		if offset > 0 {
+			v.Set("hoffset", strconv.Itoa(offset))
+		}
+		return "/autodelete?" + v.Encode() + "#history"
+	}
+	if offset > 0 {
+		h.PrevURL = link(max(offset-deleteHistoryRows, 0))
+	}
+	if h.To < h.Total {
+		h.NextURL = link(h.To)
+	}
+	return h
 }
 
 func picksHas(all []string, name string) bool {
@@ -489,7 +542,7 @@ func (s *Server) autoDeleteNow(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/autodelete?preview=1", "A delete is already running. Wait for it to finish, then try again.")
 		return
 	}
-	s.flash(w, r, "/autodelete", "Deleting "+strconv.Itoa(len(keys))+plural(len(keys), " file", " files")+" now. Progress is under Jobs below, and each one is listed in Deletion history.")
+	s.flash(w, r, "/autodelete", "Deleting "+strconv.Itoa(len(keys))+plural(len(keys), " file", " files")+" now. Progress is under Jobs below, and each one is listed in Auto-Delete History.")
 }
 
 // autoDeleteKeep takes one file off the schedule for good, or allows it again.

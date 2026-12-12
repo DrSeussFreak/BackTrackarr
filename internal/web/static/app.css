@@ -327,6 +327,10 @@ a.title:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .librarylist li { margin: 0 0 4px; }
 @media (max-width: 560px) { .titleinfo { flex-direction: column; } .titleinfo .poster { width: 120px; } }
 
+/* A link to a section stops below the sticky header, not under it. */
+section.panel[id], form.panel[id] { scroll-margin-top: 110px; }
+@media (max-width: 700px) { section.panel[id], form.panel[id] { scroll-margin-top: 140px; } }
+
 table.catalog td { vertical-align: middle; }
 table.catalog tr.on td:first-child { border-left: 3px solid var(--accent); }
 table.catalog tr:not(.on) .people-chips, table.catalog tr:not(.on) td:last-child { opacity: .55; }

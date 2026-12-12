@@ -83,6 +83,37 @@
   {{end}}
 </section>
 
+{{with .History}}
+<section class="panel step" id="history">
+  <h2>Auto-Delete History</h2>
+  <p class="small">Every file BackTrackarr has deleted or tried to delete, newest first.</p>
+  {{if or .Rows .Filtered}}
+  <form method="get" action="/autodelete#history" class="filters">
+    <input type="search" name="hq" value="{{.Search}}" placeholder="Type a show, movie or S01E02" aria-label="Find a deleted show or movie">
+    <select name="hresult" aria-label="What happened">
+      <option value="">Everything</option>
+      <option value="deleted" {{if eq .Result "deleted"}}selected{{end}}>Deleted only</option>
+      <option value="failed" {{if eq .Result "failed"}}selected{{end}}>Not deleted only</option>
+    </select>
+    <button>Show</button>
+    {{if .Filtered}}<a class="btn ghost" href="/autodelete#history">Clear filters</a>{{end}}
+  </form>
+  {{end}}
+  {{if .Rows}}
+  <div class="scroll"><table>
+    <thead><tr><th>When</th><th>Title</th><th>What happened</th><th>From</th><th>Watched by</th></tr></thead>
+    <tbody>{{range .Rows}}<tr><td class="mono small">{{ts .At}}</td><td><a class="title" href="{{if eq .Item .Title}}{{findurl "movie" .Title}}{{else}}{{showurl .Title -1}}{{end}}"><b>{{.Title}}</b></a>{{if ne .Item .Title}} <span class="mono small">{{.Item}}</span>{{end}}</td><td class="small {{if eq .Status "deleted" "deleted now"}}ok{{else}}bad{{end}}">{{if eq .Status "deleted"}}Deleted{{else if eq .Status "deleted now"}}Deleted by hand{{else if eq .Status "failed"}}Couldn't be deleted{{else}}Not deleted: {{.Status}}{{end}}</td><td class="small">{{.Instance}}</td><td class="small">{{if .Users}}{{people .Users}}{{else}}<span class="muted">not recorded</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  <div class="row">
+    <span class="muted small">Showing {{.From}} to {{.To}} of {{.Total}}.</span>
+    {{if .PrevURL}}<a class="btn ghost" href="{{.PrevURL}}">← Newer</a>{{end}}
+    {{if .NextURL}}<a class="btn ghost" href="{{.NextURL}}">Older →</a>{{end}}
+  </div>
+  {{else if .Filtered}}<p class="muted">Nothing matches.</p>
+  {{else}}<p class="muted">Nothing has been deleted yet.</p>{{end}}
+</section>
+{{end}}
+
 <section class="panel step" id="catalog">
   <h2>Your shows and movies</h2>
   <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. The wait is the minutes after the last watch before the files go: <b>0 deletes as soon as it has been watched</b>, 60 deletes an hour after. While it waits, a file can be kept with Keep under "What would be deleted now".</p>
@@ -194,11 +225,4 @@
   <button onclick="return confirm('Save? Watched recordings of the chosen shows will be permanently deleted from Plex after the wait, while the master switch is on.')">Save</button>
   {{end}}
 </form>
-
-{{if .Log}}
-<section class="panel">
-  <h2>Deletion history</h2>
-  <table>{{range .Log}}<tr><td class="mono small nowrap">{{ts .At}}</td><td><a class="title" href="{{if eq .Item .Title}}{{findurl "movie" .Title}}{{else}}{{showurl .Title -1}}{{end}}"><b>{{.Title}}</b></a> <span class="mono small">{{.Item}}</span></td><td>{{.Instance}}</td><td class="small">{{people .Users}}</td><td class="{{if eq .Status "deleted"}}ok{{else}}bad{{end}} small">{{.Status}}</td></tr>{{end}}</table>
-</section>
-{{end}}
 {{end}}

@@ -644,7 +644,27 @@ func (s *Store) LogDelete(ctx context.Context, r DeleteLogRow) error {
 
 // DeleteLog returns the newest deletion records.
 func (s *Store) DeleteLog(ctx context.Context, limit int) ([]DeleteLogRow, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT at, instance, title, item, users, status FROM autodelete_log ORDER BY id DESC LIMIT ?`, limit)
+	return s.DeleteLogPage(ctx, DeleteLogFilter{}, limit, 0)
+}
+
+// DeleteLogFilter narrows the deletion records. Search matches the title and
+// episode; Result is "deleted", "failed" (anything else) or "" for both.
+type DeleteLogFilter struct{ Search, Result string }
+
+const deleteLogWhere = ` WHERE instr(lower(title || ' ' || item), lower(?1)) > 0
+	AND (?2='' OR (?2='deleted') = (status LIKE 'deleted%'))`
+
+// DeleteLogCount is how many records match.
+func (s *Store) DeleteLogCount(ctx context.Context, f DeleteLogFilter) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM autodelete_log`+deleteLogWhere, f.Search, f.Result).Scan(&n)
+	return n, err
+}
+
+// DeleteLogPage returns matching records, newest first.
+func (s *Store) DeleteLogPage(ctx context.Context, f DeleteLogFilter, limit, offset int) ([]DeleteLogRow, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT at, instance, title, item, users, status FROM autodelete_log`+deleteLogWhere+
+		` ORDER BY id DESC LIMIT ?3 OFFSET ?4`, f.Search, f.Result, limit, offset)
 	if err != nil {
 		return nil, err
 	}

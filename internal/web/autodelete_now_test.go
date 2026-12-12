@@ -41,7 +41,7 @@ func TestDeletePreviewSitsUnderTheMasterSwitch(t *testing.T) {
 	h, _ := newTestServer(t, "")
 	c := newClient(t, h, "10.0.0.7")
 	page := c.get("/autodelete").Body.String()
-	order := []string{"Master switch and scope", "What would be deleted now", "Your shows and movies", "Plex DVR recordings"}
+	order := []string{"Master switch and scope", "What would be deleted now", "Auto-Delete History", "Your shows and movies", "Plex DVR recordings"}
 	at := -1
 	for _, title := range order {
 		i := strings.Index(page, "<h2>"+title+"</h2>")

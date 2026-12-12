@@ -1058,7 +1058,7 @@ func (e *Engine) logDelete(ctx context.Context, r store.DeleteLogRow) {
 			Fields: [][2]string{{"From", r.Instance}, {"Watched by", r.Users}}})
 	case strings.HasPrefix(status, "failed"):
 		e.Notify(Notice{Event: "delete_failed", Title: r.Title + " " + r.Item, URL: "/autodelete", Dedupe: r.Instance + "|" + r.Title + "|" + r.Item,
-			Fields: [][2]string{{"From", r.Instance}}, Description: "The delete was refused. Details are in Deletion history and the log."})
+			Fields: [][2]string{{"From", r.Instance}}, Description: "The delete was refused. Details are in Auto-Delete History and the log."})
 	}
 }
 
