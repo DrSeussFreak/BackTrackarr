@@ -138,10 +138,25 @@ func (o OnlineItem) Key() string {
 
 // WatchlistKeys reads the whole online watchlist and returns its items' keys.
 func (d *Discover) WatchlistKeys(ctx context.Context) (map[string]bool, error) {
+	items, err := d.Watchlist(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]bool{}
+	for _, it := range items {
+		if k := it.Key(); k != "" {
+			out[k] = true
+		}
+	}
+	return out, nil
+}
+
+// Watchlist reads the whole online watchlist, with each title's ids.
+func (d *Discover) Watchlist(ctx context.Context) ([]OnlineItem, error) {
+	var out []OnlineItem
 	const size = 100
 	for start := 0; ; start += size {
-		q := url.Values{"includeCollections": {"1"}, "includeExternalMedia": {"1"},
+		q := url.Values{"includeCollections": {"1"}, "includeExternalMedia": {"1"}, "includeGuids": {"1"},
 			"X-Plex-Container-Start": {strconv.Itoa(start)}, "X-Plex-Container-Size": {strconv.Itoa(size)}}
 		var mc struct {
 			MediaContainer struct {
@@ -152,15 +167,30 @@ func (d *Discover) WatchlistKeys(ctx context.Context) (map[string]bool, error) {
 		if err := d.do(ctx, http.MethodGet, d.DiscoverURL+"/library/sections/watchlist/all?"+q.Encode(), &mc); err != nil {
 			return nil, err
 		}
-		for _, it := range mc.MediaContainer.Metadata {
-			if k := it.Key(); k != "" {
-				out[k] = true
-			}
-		}
+		out = append(out, mc.MediaContainer.Metadata...)
 		if len(mc.MediaContainer.Metadata) < size || (mc.MediaContainer.TotalSize > 0 && start+size >= mc.MediaContainer.TotalSize) {
 			return out, nil
 		}
 	}
+}
+
+// IDs are the title's IMDb, TMDB and TVDB ids, where Plex knows them.
+func (o OnlineItem) IDs() (imdb string, tmdb, tvdb int) {
+	for _, g := range o.Guids {
+		k, v, ok := strings.Cut(g.ID, "://")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "imdb":
+			imdb = v
+		case "tmdb":
+			tmdb, _ = strconv.Atoi(v)
+		case "tvdb":
+			tvdb, _ = strconv.Atoi(v)
+		}
+	}
+	return
 }
 
 // AddToWatchlist adds one title to the owner's Plex watchlist. Adding a title

@@ -188,6 +188,7 @@ func run() (bool, error) {
 	}
 	if px != nil {
 		heavy(func() { eng.RunPlexWatchlistPush(ctx) }) // returns at once unless writes and the setting are on
+		heavy(func() { eng.RunPlexWatchlistPull(ctx) }) // only reads Plex
 	}
 	if px != nil && cfg.PlexWatchScan > 0 {
 		heavy(func() { eng.RunWatchScan(ctx) })

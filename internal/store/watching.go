@@ -627,3 +627,10 @@ func (s *Store) MediaPrivate(ctx context.Context, mediaID int64) bool {
 	var one int
 	return s.DB.QueryRowContext(ctx, `SELECT 1 FROM plays WHERE media_id=? AND private=1 LIMIT 1`, mediaID).Scan(&one) == nil
 }
+
+// WatchItemListed tells whether a title was ever on the list, removed or not.
+func (s *Store) WatchItemListed(ctx context.Context, listID int64, kind, title string, year int) bool {
+	var one int
+	return s.q(ctx).QueryRowContext(ctx, `SELECT 1 FROM watch_items WHERE list_id=? AND kind=? AND norm=? AND year=? LIMIT 1`,
+		listID, kind, NormTitle(title), year).Scan(&one) == nil
+}

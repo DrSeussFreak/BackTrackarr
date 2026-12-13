@@ -377,11 +377,25 @@ func (e *Engine) RunWatchScan(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-watchScanSoon:
+			time.Sleep(3 * time.Second) // let a burst of changes land
 		}
 		if err := e.ScanWatched(ctx); err != nil {
 			e.log.Warn("mark-as-watched scan", "err", err)
 		}
 		t.Reset(every)
+	}
+}
+
+var watchScanSoon = make(chan struct{}, 1)
+
+// WatchScanSoon runs the mark-as-watched scan now instead of at its next turn,
+// for a Plex app (Frontarr) that just marked something. The scan keeps its
+// checkpoint, so nothing is ever counted twice.
+func (e *Engine) WatchScanSoon() {
+	select {
+	case watchScanSoon <- struct{}{}:
+	default:
 	}
 }
 

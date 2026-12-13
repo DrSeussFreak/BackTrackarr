@@ -305,3 +305,44 @@ func (e *Engine) FillPlexRatings(ctx context.Context, report func(string)) (stri
 	}
 	return msg, nil
 }
+
+// RatingFromPlex copies one title's Plex rating here at once, for a Plex app
+// (Frontarr) that was just used to rate it. As the daily sync, it only reads
+// Plex.
+func (e *Engine) RatingFromPlex(ctx context.Context, user, ratingKey string) error {
+	users, err := e.PlexUsers(ctx)
+	if err != nil {
+		return err
+	}
+	flat := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
+	for _, u := range users {
+		if flat(u.Name) != flat(user) {
+			continue
+		}
+		raws, err := u.Client.MetadataRaw(ctx, []string{ratingKey})
+		if err != nil || len(raws) == 0 {
+			return err
+		}
+		it, err := plex.ParseLibItem(raws[0])
+		if err != nil || it.UserRating <= 0 {
+			return err
+		}
+		md := it.Metadata()
+		m, ok, err := e.Resolve(ctx, &md)
+		if err != nil || !ok {
+			return err
+		}
+		rating := min(float64(it.UserRating), 10)
+		if m.ID != 0 && e.st.Rating(ctx, m.ID, u.Name) == rating {
+			return nil
+		}
+		at := time.Now()
+		if it.LastRatedAt > 0 {
+			at = time.Unix(it.LastRatedAt, 0)
+		}
+		private := e.IsPrivateSection(it.LibrarySectionTitle, it.LibrarySectionID.String())
+		return e.Ingest(ctx, model.Event{Action: model.ActRate, Media: m, User: u.Name, Owner: u.Owner, Rating: rating, At: at,
+			Source: ratingSyncSource, Private: private}, false)
+	}
+	return nil
+}

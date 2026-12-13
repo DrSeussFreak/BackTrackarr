@@ -55,6 +55,7 @@ func (s *Server) routesSetup(admin *http.ServeMux) {
 	admin.HandleFunc("POST /frontarr/pair/{id}/{do}", s.pairAnswer)
 	admin.HandleFunc("GET /api/arr/shared", s.sharedArrList)
 	admin.HandleFunc("POST /api/arr/shared", s.sharedArrSave)
+	admin.HandleFunc("POST /api/frontarr/changed", s.frontarrChanged)
 }
 
 func jsonFail(w http.ResponseWriter, code int, msg string) {

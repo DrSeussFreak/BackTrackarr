@@ -350,3 +350,35 @@ func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{"ok": true, "changed": true})
 }
+
+// frontarrChanged hears from a paired Frontarr that it just changed something
+// in Plex, so this app reads it now instead of at its next turn. It only ever
+// reads Plex; the scans keep their checkpoints, so nothing counts twice.
+func (s *Server) frontarrChanged(w http.ResponseWriter, r *http.Request) {
+	var in struct{ User, Key, What string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	switch in.What {
+	case "watched":
+		s.eng.WatchScanSoon()
+	case "rating":
+		if in.Key == "" || in.User == "" {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		user, key := in.User, in.Key
+		go func() {
+			ctx, cancel := context.WithTimeout(s.eng.Context(), time.Minute)
+			defer cancel()
+			if err := s.eng.RatingFromPlex(ctx, user, key); err != nil {
+				s.log.Warn("rating from Frontarr", "err", err)
+			}
+		}()
+	default:
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}

@@ -82,3 +82,21 @@ func TestSharedArrs(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestFrontarrChanged(t *testing.T) {
+	h, _ := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.3")
+	post := func(body string) (int, string) {
+		w := c.do("POST", "/api/frontarr/changed", strings.NewReader(body), map[string]string{"Content-Type": "application/json"})
+		return w.Code, w.Body.String()
+	}
+	if code, b := post(`{"what":"watched"}`); code != 200 || !strings.Contains(b, "ok") {
+		t.Fatal(code, b)
+	}
+	if code, _ := post(`{"what":"rating"}`); code != 400 {
+		t.Fatal("a rating needs a title and a person:", code)
+	}
+	if code, _ := post(`{"what":"delete everything"}`); code != 400 {
+		t.Fatal(code)
+	}
+}
