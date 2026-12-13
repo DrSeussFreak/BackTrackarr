@@ -876,7 +876,7 @@ class AdminScreen(app: MainActivity) : Screen(app) {
             "Connect" to listOf(Triple("Setup", "connect Plex and more", "/setup"), Triple("Sync", "send plays out", "/sync"),
                 Triple("Import", "files and services", "/import"), Triple("Connections", "test each service", "/connections")),
             "Upkeep" to listOf(Triple("Auto-delete", "", "/autodelete"), Triple("Jobs", "", "/jobs"), Triple("Health", "", "/health")),
-            "Preferences" to listOf(Triple("Settings", "", "/settings"), Triple("Appearance", "look and sections", "/appearance"),
+            "Preferences" to listOf(Triple("Settings", "", "/settings"), Triple("Appearance", "", "/appearance"),
                 Triple("Notifications", "", "/notifications"), Triple("Security", "", "/security")))
         for ((group, pages) in groups) {
             page.addView(ui.heading(group))
