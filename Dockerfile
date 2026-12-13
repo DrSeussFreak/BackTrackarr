@@ -14,8 +14,9 @@ RUN GOARM="${TARGETVARIANT#v}" CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARC
     -o /out/backtrackarr . && \
     mkdir -p /out/data
 
-# distroless/static: ~2 MB, includes CA certs and tzdata, runs as non-root (uid 65532).
-FROM gcr.io/distroless/static-debian12:nonroot
+# distroless/static: ~2 MB, includes CA certs. BackTrackarr starts as root only
+# to make /data its own, then runs as 65532 (or PUID/PGID) for good.
+FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/backtrackarr /backtrackarr
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV DATA_DIR=/data \

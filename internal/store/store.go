@@ -110,7 +110,7 @@ func OpenWith(dir string, enc *Encryption) (*Store, error) {
 	probe, err := os.CreateTemp(dir, ".write-test-*")
 	if err != nil {
 		return nil, fmt.Errorf("data folder %s is not writable by this process (uid %d): %w; "+
-			"in Docker, give the volume to uid 65532 (the bundled stack's backtrackarr-init step does this)", dir, os.Getuid(), err)
+			"fix it on the host with: sudo chown -R %d:%d <the folder mounted at %s>, or remove the \"user:\" line so BackTrackarr can fix it by itself", dir, os.Getuid(), err, os.Getuid(), os.Getgid(), dir)
 	}
 	probe.Close()
 	os.Remove(probe.Name())

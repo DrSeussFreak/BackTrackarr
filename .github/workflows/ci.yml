@@ -21,6 +21,24 @@ jobs:
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
       - run: go test -race ./...
+      - name: The container owns its data folder and doesn't stay root
+        run: |
+          set -e
+          docker build -t backtrackarr:test .
+          up() { for i in $(seq 30); do curl -s -o /dev/null localhost:$1/ && return 0; sleep 1; done; docker logs $2; return 1; }
+          notroot() { u=$(ps -o uid= -p $(docker inspect -f '{{.State.Pid}}' $1) | tr -d ' '); echo "runs as uid $u"; [ "$u" != 0 ]; }
+          sudo mkdir -p /tmp/bt-root && sudo chown root:root /tmp/bt-root
+          docker run -d --name bt-root -p 8790:8787 -v /tmp/bt-root:/data backtrackarr:test
+          up 8790 bt-root && notroot bt-root
+          [ "$(stat -c %u:%g /tmp/bt-root)" = 65532:65532 ]
+          docker restart bt-root && up 8790 bt-root && notroot bt-root
+          sudo mkdir -p /tmp/bt-old && sudo chown 65532:65532 /tmp/bt-old
+          docker run -d --name bt-old -p 8791:8787 -v /tmp/bt-old:/data backtrackarr:test
+          up 8791 bt-old && notroot bt-old
+          sudo mkdir -p /tmp/bt-puid
+          docker run -d --name bt-puid -p 8792:8787 -e PUID=1000 -e PGID=1000 -v /tmp/bt-puid:/data backtrackarr:test
+          up 8792 bt-puid && notroot bt-puid
+          [ "$(stat -c %u:%g /tmp/bt-puid)" = 1000:1000 ]
 
   image:
     needs: test

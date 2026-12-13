@@ -17,6 +17,9 @@
 >   `AUTH_RESET` and `SETTINGS_IGNORE`, and the alternate API addresses
 >   (`*_BASE_URL`, `PLEXTV_URL`), which stay out of the UI so a saved key can't
 >   be redirected to another host.
+> - **Docker user:** BackTrackarr starts as root just long enough to make `/data`
+>   its own, then runs as uid 65532 for good (`PUID`/`PGID` change it). No busybox
+>   helper or `user:` line is needed; an old helper in a stack still works.
 > - **Locked out by a saved value?** Start once with `SETTINGS_IGNORE=true` and
 >   `ADMIN_PASSWORD` set. Saved values are kept but not used until you remove it.
 >

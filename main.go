@@ -39,6 +39,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck(cfg))
 	}
+	if err := dropRoot(); err != nil {
+		fmt.Fprintln(os.Stderr, "BackTrackarr:", err)
+		os.Exit(1)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "restore" {
 		os.Exit(restoreBackup(cfg, os.Args[2:]))
 	}
