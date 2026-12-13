@@ -84,6 +84,9 @@ func (s *Server) checkOwnAddress(ctx context.Context, addr string) string {
 
 func (s *Server) setupAddressTest(w http.ResponseWriter, r *http.Request) {
 	addr := strings.TrimRight(strings.TrimSpace(r.FormValue("url")), "/")
+	if addr == "" { // the apps send the Setup form's own field
+		addr = strings.TrimRight(strings.TrimSpace(r.FormValue("PRIVATE_URL")), "/")
+	}
 	if addr == "" {
 		jsonFail(w, http.StatusBadRequest, "Type an address first.")
 		return
@@ -92,7 +95,13 @@ func (s *Server) setupAddressTest(w http.ResponseWriter, r *http.Request) {
 		jsonFail(w, http.StatusBadRequest, problem)
 		return
 	}
-	writeJSON(w, M{"ok": true})
+	writeJSON(w, M{"ok": true, "message": "✓ It answers. Save to use it."})
+}
+
+// arrHookRow is one Sonarr or Radarr and the webhook address it should call.
+type arrHookRow struct {
+	core.ArrHook
+	URL string `json:"url"`
 }
 
 // arrWebhook takes events from Sonarr, Radarr and Whisparr.
@@ -115,14 +124,14 @@ func (s *Server) arrWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setupArrHooks(w http.ResponseWriter, r *http.Request) {
-	type row struct {
-		core.ArrHook
-		URL string `json:"url"`
-	}
 	base := s.privateURL(r)
-	rows := []row{}
+	rows := []arrHookRow{}
 	for _, h := range s.eng.ArrHooks(r.Context(), base) {
-		rows = append(rows, row{h, core.ArrHookURL(base, h.Instance, s.cfg.WebhookToken)})
+		rows = append(rows, arrHookRow{h, core.ArrHookURL(base, h.Instance, s.cfg.WebhookToken)})
+	}
+	if wantsBlocks(r) {
+		writeBlocks(w, "Instant updates", arrHookBlocks(rows, base))
+		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, M{"hooks": rows, "address": base})

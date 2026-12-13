@@ -364,25 +364,31 @@ func (s *Server) setupScan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	// The key itself never goes to the browser: only that one was found.
-	type found struct {
-		core.FoundApp
-		HasKey  bool   `json:"has_key"`
-		KeyFrom string `json:"key_from,omitempty"`
-	}
 	keys := core.ScanConfigKeys(s.cfg.AppConfigDir)
-	out := []found{}
+	out := []foundApp{}
 	for _, f := range core.FindApps(ctx, subnets) {
 		if known[strings.ToLower(f.URL)] {
 			continue
 		}
-		row := found{FoundApp: f}
+		row := foundApp{FoundApp: f}
 		if k, ok := core.KeyFor(keys, f.Kind, urlPort(f.URL)); ok {
 			row.HasKey, row.KeyFrom = true, k.From
 		}
 		out = append(out, row)
 	}
+	if wantsBlocks(r) {
+		writeBlocks(w, "Apps found", foundAppBlocks(out))
+		return
+	}
 	writeJSON(w, M{"apps": out})
+}
+
+// foundApp is one app the network scan found. The key itself never goes to
+// the browser: only that one was found.
+type foundApp struct {
+	core.FoundApp
+	HasKey  bool   `json:"has_key"`
+	KeyFrom string `json:"key_from,omitempty"`
 }
 
 // appKeys returns the settings for a new app. Sonarr, Radarr, Whisparr,

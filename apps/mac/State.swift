@@ -4,7 +4,7 @@ import SwiftUI
 /// The places in the top bar, as on the website.
 enum Section: Hashable {
     case dashboard, history, nowPlaying, recs
-    case web(String) // a page of the website, by its path
+    case page(String) // a website page drawn natively from its blocks, by its path
     case native(String) // a website page drawn natively from its JSON, by its path
 }
 
@@ -65,7 +65,7 @@ enum Route: Hashable {
     case history(String) // History, searching for this
     case search(String) // every result for a search
     case native(String) // a website page drawn natively (path and query)
-    case web(String)
+    case page(String) // any other website page, drawn from its blocks
 }
 
 /// Whose plays the native pages show.
@@ -112,7 +112,7 @@ final class AppState: ObservableObject {
     }
 
     /// Reads the hidden list again: when the app comes to the front, and after
-    /// the website (where Appearance saves) was showing.
+    /// a drawn page (Appearance saves sections) was showing.
     func refreshHidden() {
         guard me != nil, !needsSignIn else { return }
         Task {
@@ -229,42 +229,24 @@ final class AppState: ObservableObject {
     // MARK: Navigation
 
     func select(_ s: Section) {
-        if case .web = section, s != section { refreshHidden() } // leaving the website: Appearance may have saved
+        if case .page = section, s != section { refreshHidden() } // leaving a drawn page: Appearance may have saved
         section = s
         stack = []
-        if case .web(let path) = s { Web.shared.load(path) }
     }
 
     func open(_ r: Route) {
         if stack.last == r { return }
         stack.append(r)
-        if case .web(let path) = r { Web.shared.load(path) }
-    }
-
-    /// The website moved to another page by a link: light its tab.
-    func webMoved(to path: String) {
-        guard stack.isEmpty, case .web(let current) = section, current != path else { return }
-        let known = navTabs.map(\.section) + adminGroups.flatMap { $0.1 }.map { Section.web($0.path) }
-        if known.contains(.web(path)) { section = .web(path) }
-        else if known.contains(.native(path)) { section = .native(path) }
     }
 
     func back() {
-        guard !stack.isEmpty else {
-            if case .web = section { Web.shared.webView.goBack() }
-            return
-        }
-        if case .web = stack.last { refreshHidden() }
+        guard !stack.isEmpty else { return }
+        if case .page = stack.last { refreshHidden() }
         stack.removeLast()
     }
 
-    /// The website is what's showing.
-    var showingWeb: Bool {
-        if needsSignIn { return true }
-        if let top = stack.last { if case .web = top { return true } else { return false } }
-        if case .web = section { return true }
-        return false
-    }
+    /// The website is what's showing: only its sign-in page.
+    var showingWeb: Bool { needsSignIn }
 
     func reload() {
         if showingWeb { Web.shared.reload() } else { reloadToken += 1 }
@@ -294,7 +276,6 @@ final class AppState: ObservableObject {
         signInProblem = false
         lastSignedIn = Date()
         ImageStore.shared.clear()
-        if case .web(let path) = section, stack.isEmpty { Web.shared.load(path) }
         reloadToken += 1
         Task {
             await loadMe()

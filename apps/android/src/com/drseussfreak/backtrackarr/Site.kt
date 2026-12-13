@@ -267,7 +267,7 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
         if (fields.isEmpty()) {
             val warn = Regex("(?s)<p class=\"warn\">(.*?)</p>").find(d)?.groupValues?.get(1)?.let { Html.text(it) }
             ui.add(page, ui.empty("Recommendations aren't set up", warn ?: "Your server has no AI service to ask. Add a Gemini or Claude key in Settings."), 12)
-            ui.add(page, ui.button("Open For you on the website", false) { app.openLink("/recs" + Api.query("user" to user)) }, 12)
+            ui.add(page, ui.button("Open Settings", false) { app.openLink("/settings") }, 12)
             return scroll
         }
         page.addView(ui.text("New titles are added to your For you list. A long list fills in over a few minutes.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), ui.dp(4)) })

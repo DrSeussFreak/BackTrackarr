@@ -346,7 +346,7 @@ struct LibraryAndLinks: View {
 
     /// Addresses on the site open in the app; others in the browser.
     private func open(_ address: String) {
-        if address.hasPrefix("/") { state.open(.web(address)); return }
+        if address.hasPrefix("/") { state.openSite(address); return }
         if let url = URL(string: address) { Web.openOutside(url) }
     }
 }

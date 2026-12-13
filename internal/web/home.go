@@ -139,7 +139,7 @@ func (s *Server) homeReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	back(w, r, "/")
+	done(w, r, "/", "Home is back to the standard cards.")
 }
 
 func (s *Server) importEverything(w http.ResponseWriter, r *http.Request) {

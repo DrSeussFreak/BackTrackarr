@@ -31,15 +31,20 @@ var pageFields = map[string][]string{
 		"Dropped", "WatchID", "WatchKind", "WatchTitle", "WatchYear", "Lists", "Checkin", "MyRating", "RateFor", "RateTo", "Plezy"},
 }
 
-// pageJSONWriter marks a page request from an app that wants JSON.
-type pageJSONWriter struct{ http.ResponseWriter }
+// pageJSONWriter marks a page request from an app that wants JSON. blocks:
+// the app asked for the page as blocks (X-View: blocks), even one with an app
+// view of its own.
+type pageJSONWriter struct {
+	http.ResponseWriter
+	blocks bool
+}
 
 func (p pageJSONWriter) Unwrap() http.ResponseWriter { return p.ResponseWriter }
 
 // asPageJSON wraps a GET that asks for JSON, so render answers with data.
 func asPageJSON(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
 	if r.Method == http.MethodGet && wantsJSON(r) {
-		return pageJSONWriter{w}
+		return pageJSONWriter{w, r.Header.Get("X-View") == "blocks"}
 	}
 	return w
 }

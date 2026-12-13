@@ -45,8 +45,7 @@ struct RootView: View {
             }
         } else if let top = state.stack.last {
             VStack(spacing: 0) {
-                // A website page has its own bar, with Back in it.
-                if case .web = top {} else { BackBar() }
+                BackBar()
                 routeView(top).id(top)
             }
         } else {
@@ -60,7 +59,7 @@ struct RootView: View {
         case .history: HistoryView(initialSearch: "")
         case .nowPlaying: NowPlayingView()
         case .recs: RecsView()
-        case .web: WebPage()
+        case .page(let path): BlocksPage(path: path).id(path)
         case .native(let path): NativePage(path: path)
         }
     }
@@ -73,7 +72,7 @@ struct RootView: View {
         case .history(let q): HistoryView(initialSearch: q)
         case .search(let q): SearchPageView(initial: q)
         case .native(let path): NativePage(path: path)
-        case .web: WebPage()
+        case .page(let path): BlocksPage(path: path)
         }
     }
 }
@@ -186,7 +185,7 @@ struct AdminButton: View {
     }
 
     private var isAdminPage: Bool {
-        guard state.stack.isEmpty, case .web(let path) = state.section else { return false }
+        guard state.stack.isEmpty, case .page(let path) = state.section else { return false }
         return adminGroups.contains { $0.1.contains { $0.path == path } }
     }
 
@@ -208,7 +207,7 @@ struct AdminButton: View {
                     a.append(NSAttributedString(string: "  " + p.note, attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
                     item.attributedTitle = a
                 }
-                if case .web(let path) = state.section, state.stack.isEmpty, path == p.path { item.state = .on }
+                if case .page(let path) = state.section, state.stack.isEmpty, path == p.path { item.state = .on }
                 menu.addItem(item)
             }
         }
@@ -255,7 +254,7 @@ struct AdminButton: View {
 final class MenuActions: NSObject {
     static let shared = MenuActions()
     @objc func openWeb(_ sender: NSMenuItem) {
-        if let path = sender.representedObject as? String { AppState.shared.select(.web(path)) }
+        if let path = sender.representedObject as? String { AppState.shared.select(.page(path)) }
     }
     @objc func toggleSection(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
@@ -330,7 +329,7 @@ final class SearchModel: ObservableObject {
             state.open(.show(h.title)); return
         default: break
         }
-        if let url = h.url, url.hasPrefix("/") { state.open(.web(url)) }
+        if let url = h.url, url.hasPrefix("/") { state.openSite(url) }
     }
 
     /// Every result, on the website's search page.
@@ -489,50 +488,7 @@ final class ViewerChoice: NSObject {
     }
 }
 
-// MARK: Website pages
-
-struct WebPage: View {
-    @ObservedObject var state = AppState.shared
-    @ObservedObject var web = Web.shared
-
-    /// Opened from a native page: Back returns to it.
-    private var fromApp: Bool {
-        if case .web = state.stack.last { return true }
-        return false
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                if fromApp {
-                    Button { state.back() } label: { Label("Back", systemImage: "chevron.left") }
-                        .help("Go back (⌘[)")
-                } else {
-                    Button { web.webView.goBack() } label: { Image(systemName: "chevron.left") }
-                        .help("Back a page on the website")
-                    Button { web.webView.goForward() } label: { Image(systemName: "chevron.right") }
-                        .help("Forward a page")
-                }
-                Button { web.reload() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Reload (⌘R)")
-                if web.loading {
-                    ProgressView().controlSize(.small)
-                    Text("Loading…").font(.system(size: 12)).foregroundColor(Theme.muted)
-                }
-                Spacer()
-                Button {
-                    if let url = web.webView.url { NSWorkspace.shared.open(url) }
-                } label: { Label("Open in Browser", systemImage: "safari") }
-                    .help("Open this page in your web browser")
-            }
-            .buttonStyle(GhostButtonStyle())
-            .controlSize(.small)
-            .padding(.horizontal, 24).padding(.vertical, 6)
-            .background(Theme.bg)
-            WebPane()
-        }
-    }
-}
+// MARK: Signing in
 
 struct SignInPane: View {
     @ObservedObject var state = AppState.shared

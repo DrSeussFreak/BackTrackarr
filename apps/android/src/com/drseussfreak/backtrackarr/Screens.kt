@@ -141,6 +141,9 @@ class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
         ui.add(page, ui.button("Your year in review", false) {
             app.openLink("/year" + Api.query("user" to app.userAll()))
         }, 14)
+        ui.add(page, ui.button("Customize the Home cards", false) {
+            app.push(BlocksScreen(app, "/home/customize"))
+        }, 10)
 
         val top = stats.list("top_shows").take(5)
         if (top.isNotEmpty()) {
@@ -690,13 +693,13 @@ class RecsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
                 actions.addView(ignore)
             }
             if (!selecting) card.addView(actions)
-            // Tapping the title opens it on the website, with ratings and where to watch.
+            // Tapping the title finds it, with ratings and where to watch.
             head.setOnClickListener { app.openLink("/search" + Api.query("q" to r.optString("title"))) }
             ui.add(page, card, 12)
         }
         ui.add(page, ui.list(listOf(
             ui.row("Ignored titles", "Restore ones you ignored", null) { app.push(SetAsideScreen(app, app.userOne()) { load(true) }) },
-            ui.row("Request history", "Past requests, on the website", null) { app.push(WebScreen(app, "/recs" + Api.query("user" to app.userOne()))) })), 18)
+            ui.row("Request history", "Past requests", null) { app.push(BlocksScreen(app, "/recs" + Api.query("user" to app.userOne()))) })), 18)
         return scroll
     }
 }
@@ -870,7 +873,7 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         box.removeAllViews()
         val (scroll, page) = ui.page()
         page.addView(ui.title("Admin"))
-        page.addView(ui.text("Settings, imports and upkeep. These open the website's own pages.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), 0) })
+        page.addView(ui.text("Settings, imports and upkeep.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), 0) })
         // The same groups as the site's Admin menu (layout.html).
         val groups = listOf(
             "Connect" to listOf(Triple("Setup", "connect Plex and more", "/setup"), Triple("Sync", "send plays out", "/sync"),
@@ -946,14 +949,18 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         page.addView(ui.list(listOf(
             ui.row("Now playing", "What is playing right now, and stop it", null) { app.push(NowPlayingScreen(app)) },
             ui.row("Year in review", "Hours, top titles and more, by year", null) { app.openLink("/year" + Api.query("user" to app.userAll())) },
-            ui.row("Full website", "Every page, as in a browser", null) { app.openLink("/") },
             ui.row("Change server", app.server().ifEmpty { "Not set" }, null) { app.askForServer() },
             ui.row("Sign out", null, null) { app.signOut() })))
         val version = app.me?.optString("version") ?: ""
-        page.addView(ui.text("App 2.1.0" + if (version.isNotEmpty()) " · Server $version" else "", 13f, C.MUTED).apply {
+        page.addView(ui.text("App " + appVersion(app) + if (version.isNotEmpty()) " · Server $version" else "", 13f, C.MUTED).apply {
             gravity = Gravity.CENTER
             setPadding(0, ui.dp(20), 0, 0)
         })
         box.addView(scroll)
     }
 }
+
+/** This app's version, as installed. */
+fun appVersion(app: MainActivity): String = try {
+    app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+} catch (e: Exception) { "" }

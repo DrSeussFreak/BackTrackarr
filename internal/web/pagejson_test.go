@@ -63,9 +63,9 @@ func TestPagesAnswerAppsInJSON(t *testing.T) {
 	if code, body := get("/show?t=Best+Medicine&s=1&user=sam"); !strings.Contains(body, `"Episodes"`) {
 		t.Errorf("a season should list its episodes: %d %.300s", code, body)
 	}
-	// A page with no app view says so, and the browser still gets HTML.
-	if code, _ := get("/settings"); code != 406 {
-		t.Errorf("settings: %d", code)
+	// A page with no app view of its own comes as blocks, and the browser still gets HTML.
+	if code, body := get("/settings"); code != 200 || !strings.Contains(body, `"Blocks"`) {
+		t.Errorf("settings: %d %.200s", code, body)
 	}
 	if w := c.get("/watchlist"); !strings.Contains(w.Body.String(), "<html") {
 		t.Error("the website should still get its page")

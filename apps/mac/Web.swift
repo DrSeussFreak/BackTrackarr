@@ -139,8 +139,6 @@ final class Web: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate,
         let state = AppState.shared
         if state.needsSignIn, let url = webView.url, sameServer(url), !url.path.hasPrefix("/login") {
             state.signedIn()
-        } else if let url = webView.url, sameServer(url) {
-            state.webMoved(to: url.path)
         }
     }
 

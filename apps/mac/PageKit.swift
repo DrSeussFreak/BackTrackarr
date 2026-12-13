@@ -2,9 +2,9 @@ import SwiftUI
 
 // Native versions of the website's pages. Each GETs the page itself with
 // "Accept: application/json" and draws the data. A server from before page
-// JSON answers with HTML: then the page shows as the website instead.
+// JSON answers with HTML: then the page asks for a server update.
 
-/// Loads a page's JSON and shows it; falls back to the website's page.
+/// Loads a page's JSON and shows it.
 struct PageLoaded<T: Decodable, Content: View>: View {
     @ObservedObject var state = AppState.shared
     /// The website address (path and query), also used for the fallback.
@@ -58,11 +58,14 @@ struct PageLoaded<T: Decodable, Content: View>: View {
     }
 }
 
-/// The website's page, inside a native screen (an older server).
+/// A server from before page JSON: it needs updating for this page.
 struct WebFallback: View {
     let address: String
+    @State private var again = 0
     var body: some View {
-        WebPage().onAppear { Web.shared.load(address) }
+        ProblemView(message: "This page needs a newer BackTrackarr server to show in the app. Update your server, then try again.") {
+            AppState.shared.reloadToken += 1
+        }
     }
 }
 
@@ -164,7 +167,7 @@ extension AppState {
             openFind(v("kind").isEmpty ? "movie" : v("kind"), v("title"), year: Int(v("year")))
             return
         }
-        open(.web(address))
+        open(.page(address))
     }
 
     /// Opens a title known only by its name, like the site's findurl and
@@ -222,7 +225,7 @@ struct NativePage: View {
         case "/games": ShelfView(path: "/games")
         case "/comics": ComicsView()
         default:
-            if base.hasPrefix("/year") { YearView(path: base) } else { WebFallback(address: path) }
+            if base.hasPrefix("/year") { YearView(path: base) } else { BlocksPage(path: path) }
         }
     }
 }

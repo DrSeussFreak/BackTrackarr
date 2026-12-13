@@ -23,6 +23,9 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     PageTitle(title: "Home", subtitle: state.viewerLabel == "Everyone" ? "Everyone's watching" : state.viewerLabel + "'s watching") {
+                        Button("Customize") { state.open(.page("/home/customize")) }
+                            .buttonStyle(GhostButtonStyle())
+                            .help("Arrange the cards on the website's Home")
                         RefreshButton(reload: reload)
                     }
                     if !data.playing.isEmpty { NowPlayingPanel(rows: data.playing) }
@@ -167,12 +170,11 @@ struct ContinueWatching: View {
                             NextEpisodeCard(e: e)
                                 .contextMenu {
                                     Button("Open \(e.show)") { state.open(.show(e.show)) }
-                                    // No JSON route for dropping yet: the site's show page
-                                    // has the Drop button and its confirmation.
+                                    // The show's page has the Drop button and its confirmation.
                                     Button("Drop \(e.show)…") {
                                         var q = [("t", e.show)]
                                         if let u = next.user, !u.isEmpty { q.append(("user", u)) }
-                                        state.open(.web("/show?" + API.formEncode(q)))
+                                        state.openSite("/show?" + API.formEncode(q))
                                     }
                                 }
                         }

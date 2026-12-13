@@ -10,6 +10,7 @@ import (
 func (s *Server) routesConnections(admin *http.ServeMux) {
 	admin.HandleFunc("GET /connections", s.connectionsPage)
 	admin.HandleFunc("POST /connections/test", s.connectionTest)
+	admin.HandleFunc("POST /connections/test-all", s.connectionTestAll)
 }
 
 func (s *Server) connectionsPage(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +51,10 @@ func (s *Server) connectionTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if wantsBlocks(r) {
+		writeJSON(w, M{"ok": true, "message": connectionMessage(res)})
+		return
+	}
 	writeJSON(w, res)
 }
 

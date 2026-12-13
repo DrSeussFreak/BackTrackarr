@@ -206,6 +206,7 @@ func (s *Server) Handler() http.Handler {
 	admin.HandleFunc("GET /{$}", s.dashboard)
 	admin.HandleFunc("POST /home/layout", s.homeSave)
 	admin.HandleFunc("POST /home/layout/reset", s.homeReset)
+	s.routesAppActions(admin)
 	admin.HandleFunc("POST /import/everything", s.importEverything)
 	admin.HandleFunc("POST /upload/chunk", s.uploadChunk)
 	s.routesJobs(admin)
@@ -250,7 +251,11 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
-	if _, app := w.(pageJSONWriter); app {
+	if pj, app := w.(pageJSONWriter); app {
+		if _, has := pageFields[page]; (pj.blocks || !has) && page != "login" && page != "mfa" {
+			s.renderBlocks(w, page, data)
+			return
+		}
 		t, _, _ := s.themeFor(context.Background(), themeUserOf(w))
 		data["Hidden"] = hiddenList(hideSet(t.Hidden)) // the apps hide the same sections
 		renderPageJSON(w, page, data)

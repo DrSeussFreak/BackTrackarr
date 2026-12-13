@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 enum APIError: LocalizedError {
@@ -195,7 +196,7 @@ final class API {
         // The session renews itself on use: keep the renewed cookie.
         var fields: [String: String] = [:]
         for (k, v) in http.allHeaderFields { if let k = k as? String, let v = v as? String { fields[k] = v } }
-        for c in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) {
+        for c in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) where c.name != "flash" {
             await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in store.setCookie(c) { done.resume() } }
         }
 
@@ -217,6 +218,165 @@ final class API {
             if let e = try? decoder.decode(ErrorReply.self, from: data) { throw APIError.server(e.error) }
             let text = String(decoding: data.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw APIError.server(text.isEmpty ? "Your server answered with an error (\(http.statusCode))." : text)
+        }
+    }
+
+    // MARK: Any website page, drawn natively (BlocksPage.swift)
+
+    enum PageAnswer {
+        case page(Data)       // page JSON: blocks, or a message
+        case file(Data, String)
+        case outside(URL)     // a page on another site, for the browser
+        case html             // an older server: no blocks yet
+    }
+
+    enum FormAnswer {
+        case json(Data)
+        case file(Data, String)
+        case moved(String, String) // where the form went back to, and its message
+        case outside(URL)
+    }
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
+    private func sameServer(_ u: URL) -> Bool {
+        guard let base else { return false }
+        return u.host?.lowercased() == base.host?.lowercased() && u.port == base.port
+    }
+
+    /// A website page as blocks, following its redirects on the server.
+    func blocks(_ path: String) async throws -> PageAnswer {
+        guard let url = url(path) else { throw APIError.noServer }
+        var req = URLRequest(url: url)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("blocks", forHTTPHeaderField: "X-View")
+        let (data, http) = try await exchange(req, follow: true)
+        if let final = http.url, !sameServer(final) { return .outside(final) }
+        try check(http, data)
+        return Self.classify(data, http).map { .file($0.0, $0.1) } ?? (Self.isJSON(http) ? .page(data) : .html)
+    }
+
+    /// Sends one of the site's forms as its page would, files and all.
+    func submit(_ path: String, form: [(String, String)], files: [(String, URL)], multipart: Bool) async throws -> FormAnswer {
+        guard let url = url(path) else { throw APIError.noServer }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("blocks", forHTTPHeaderField: "X-View") // a form whose answer is a page answers with blocks
+        var upload: URL?
+        if multipart {
+            let boundary = "----BackTrackarr\(UUID().uuidString)"
+            req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("bt-upload-\(UUID().uuidString)")
+            FileManager.default.createFile(atPath: tmp.path, contents: nil)
+            let out = try FileHandle(forWritingTo: tmp)
+            func put(_ s: String) { out.write(Data(s.utf8)) }
+            for (k, v) in form {
+                put("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k.replacingOccurrences(of: "\"", with: ""))\"\r\n\r\n\(v)\r\n")
+            }
+            for (k, f) in files {
+                let type = UTType(filenameExtension: f.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                put("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k.replacingOccurrences(of: "\"", with: ""))\"; filename=\"\(f.lastPathComponent.replacingOccurrences(of: "\"", with: ""))\"\r\nContent-Type: \(type)\r\n\r\n")
+                let input = try FileHandle(forReadingFrom: f)
+                while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty { out.write(chunk) }
+                try input.close()
+                put("\r\n")
+            }
+            put("--\(boundary)--\r\n")
+            try out.close()
+            upload = tmp
+        } else {
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.httpBody = Self.formEncode(form).data(using: .utf8)
+        }
+        defer { if let upload { try? FileManager.default.removeItem(at: upload) } }
+        let (data, http) = try await exchange(req, follow: false, file: upload)
+        if (300..<400).contains(http.statusCode) {
+            let to = http.value(forHTTPHeaderField: "Location") ?? ""
+            if let u = URL(string: to), u.scheme != nil, !sameServer(u) { return .outside(u) }
+            let path = URLComponents(string: to)?.path ?? to
+            if path.hasPrefix("/login") {
+                AppState.shared.requireSignIn()
+                throw APIError.signIn
+            }
+            var flash = ""
+            if let set = http.value(forHTTPHeaderField: "Set-Cookie"), let r = set.range(of: "flash=") {
+                var v = String(set[r.upperBound...].prefix { $0 != ";" })
+                if v.hasPrefix("e:") { v.removeFirst(2) }
+                flash = v.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? v
+            }
+            return .moved(to, flash)
+        }
+        try check(http, data)
+        if let f = Self.classify(data, http) { return .file(f.0, f.1) }
+        if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let ok = j["ok"] as? Bool, !ok {
+            throw APIError.server((j["message"] as? String) ?? (j["error"] as? String) ?? "That didn't work. Try again.")
+        }
+        return .json(data)
+    }
+
+    private static func isJSON(_ http: HTTPURLResponse) -> Bool {
+        (http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("json")
+    }
+
+    /// A download: the file and its name. nil for a page or a JSON answer.
+    private static func classify(_ data: Data, _ http: HTTPURLResponse) -> (Data, String)? {
+        let type = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+        let disp = http.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        guard disp.contains("attachment") || !(type.contains("json") || type.contains("text/html")) else { return nil }
+        var name = http.url?.lastPathComponent ?? "download"
+        if let r = disp.range(of: #"filename\*?=\"?(UTF-8'')?[^\";]+"#, options: .regularExpression) {
+            var v = String(disp[r])
+            v = String(v[v.index(after: v.firstIndex(of: "=")!)...]).replacingOccurrences(of: "\"", with: "")
+            if v.hasPrefix("UTF-8''") { v = String(v.dropFirst(7)) }
+            name = v.removingPercentEncoding ?? v
+        }
+        return (data, name)
+    }
+
+    /// One request with the session's cookies, the renewed cookies kept.
+    private func exchange(_ request: URLRequest, follow: Bool, file: URL? = nil) async throws -> (Data, HTTPURLResponse) {
+        var req = request
+        guard let url = req.url else { throw APIError.noServer }
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        for (name, value) in HTTPCookie.requestHeaderFields(with: await Self.cookies(in: store, for: url)) { req.setValue(value, forHTTPHeaderField: name) }
+        if file != nil { req.timeoutInterval = 600 }
+        let data: Data, response: URLResponse
+        do {
+            let delegate: URLSessionTaskDelegate? = follow ? nil : NoRedirects()
+            if let file { (data, response) = try await session.upload(for: req, fromFile: file, delegate: delegate) }
+            else { (data, response) = try await session.data(for: req, delegate: delegate) }
+        } catch {
+            if (error as? URLError)?.code == .cancelled || Task.isCancelled { throw CancellationError() }
+            throw APIError.network((error as NSError).localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.badReply }
+        var fields: [String: String] = [:]
+        for (k, v) in http.allHeaderFields { if let k = k as? String, let v = v as? String { fields[k] = v } }
+        for c in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) where c.name != "flash" {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in store.setCookie(c) { done.resume() } }
+        }
+        return (data, http)
+    }
+
+    /// Turns an error status into the error the pages show.
+    private func check(_ http: HTTPURLResponse, _ data: Data) throws {
+        switch http.statusCode {
+        case 200..<400: return
+        case 401:
+            AppState.shared.requireSignIn()
+            throw APIError.signIn
+        case 502...504:
+            throw APIError.server("Your BackTrackarr server is restarting or offline. Try again in a moment.")
+        default:
+            if let e = try? decoder.decode(ErrorReply.self, from: data) { throw APIError.server(e.error) }
+            if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let m = j["message"] as? String, !m.isEmpty {
+                throw APIError.server(m)
+            }
+            throw APIError.server("Your server answered with an error (\(http.statusCode)).")
         }
     }
 

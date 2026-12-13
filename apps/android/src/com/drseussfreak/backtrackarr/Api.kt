@@ -54,7 +54,8 @@ object Api {
 
     /** Opens a request and checks the answer. The caller reads and disconnects. */
     private fun open(c: Context, path: String, method: String, form: List<Pair<String, String?>>?, accept: String,
-                     redirectOk: Boolean = false): HttpURLConnection {
+                     redirectOk: Boolean = false, headers: Map<String, String> = emptyMap(),
+                     body: ((HttpURLConnection) -> Unit)? = null): HttpURLConnection {
         val server = server(c)
         if (server.isEmpty()) throw ApiError(NO_SERVER, "Enter your server's address.")
         val conn = (URL(if (path.startsWith("http")) path else server + path).openConnection() as HttpURLConnection)
@@ -66,7 +67,11 @@ object Api {
             conn.setRequestProperty("Accept", accept)
             conn.setRequestProperty("User-Agent", AGENT)
             cookie(server)?.let { conn.setRequestProperty("Cookie", it) }
-            if (form != null) {
+            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            if (body != null) {
+                conn.doOutput = true
+                body(conn)
+            } else if (form != null) {
                 val body = form.filter { it.second != null }
                     .map { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }.joinToString("&").toByteArray()
                 conn.doOutput = true
@@ -75,6 +80,7 @@ object Api {
                 conn.outputStream.use { it.write(body) }
             }
             val code = try { conn.responseCode } catch (e: java.io.IOException) {
+                if (body != null) throw ApiError(NETWORK, "The upload didn't finish. Check your connection and try again.")
                 throw ApiError(NETWORK, "Can't reach your BackTrackarr server. Check your connection and the server address.")
             }
             keepCookies(server, conn)
@@ -248,6 +254,140 @@ object Api {
             }
             return out.toByteArray()
         }
+    }
+
+    // ---------- any website page, drawn natively (Blocks.kt) ----------
+
+    /**
+     * What a page or a form answered: page JSON or blocks ([json]), a file to
+     * keep ([file]), or an address off this server to open in the browser
+     * ([outside], such as a service's own sign-in page).
+     */
+    class Answer(val json: JSONObject?, val file: ByteArray? = null, val fileName: String = "", val mime: String = "",
+                 val outside: String? = null)
+
+    /** A website page as blocks (or its own page JSON), following the site's redirects. */
+    fun blocks(c: Context, path: String): Answer {
+        var at = path
+        repeat(5) {
+            val conn = open(c, at, "GET", null, "application/json", redirectOk = true, headers = mapOf("X-View" to "blocks"))
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val to = conn.getHeaderField("Location") ?: return Answer(JSONObject().put("message", flashOf(conn)))
+                    val u = Uri.parse(to)
+                    if (to.contains("://") && !sameHost(server(c), u)) return Answer(null, outside = to)
+                    at = (u.encodedPath ?: "/") + (u.encodedQuery?.let { "?$it" } ?: "")
+                    return@repeat
+                }
+                return answer(conn)
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw ApiError(NETWORK, "The page kept moving. Try again.")
+    }
+
+    /** Sends one of the site's forms as its page would, files and all. */
+    fun submit(c: Context, path: String, fields: List<Pair<String, String?>>, files: List<Pair<String, Uri>>, multipart: Boolean): Answer {
+        val view = mapOf("X-View" to "blocks") // a form whose answer is a page answers with blocks
+        val conn = if (!multipart) open(c, path, "POST", fields, "application/json", redirectOk = true, headers = view)
+        else {
+            val boundary = "----BackTrackarr" + System.nanoTime()
+            open(c, path, "POST", null, "application/json", redirectOk = true, headers = view, body = { conn ->
+                conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                conn.setChunkedStreamingMode(64 * 1024)
+                conn.outputStream.use { out ->
+                    fun line(s: String) = out.write((s + "\r\n").toByteArray())
+                    for ((k, v) in fields) {
+                        if (v == null) continue
+                        line("--$boundary")
+                        line("Content-Disposition: form-data; name=\"${k.replace("\"", "")}\"")
+                        line("")
+                        line(v)
+                    }
+                    for ((k, uri) in files) {
+                        val name = fileName(c, uri).replace("\"", "")
+                        line("--$boundary")
+                        line("Content-Disposition: form-data; name=\"${k.replace("\"", "")}\"; filename=\"$name\"")
+                        line("Content-Type: " + (c.contentResolver.getType(uri) ?: "application/octet-stream"))
+                        line("")
+                        c.contentResolver.openInputStream(uri)?.use { it.copyTo(out, 64 * 1024) }
+                        line("")
+                    }
+                    line("--$boundary--")
+                }
+            })
+        }
+        try {
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val to = conn.getHeaderField("Location") ?: ""
+                val outside = to.takeIf { it.contains("://") && !sameHost(server(c), Uri.parse(it)) }
+                return Answer(JSONObject().put("message", flashOf(conn)).put("to", to), outside = outside)
+            }
+            val a = answer(conn)
+            val j = a.json
+            if (j != null && j.has("ok") && !j.optBoolean("ok")) {
+                throw ApiError(400, j.optString("message").ifEmpty { j.optString("error").ifEmpty { "That didn't work. Try again." } })
+            }
+            return a
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun answer(conn: HttpURLConnection): Answer {
+        val type = conn.contentType ?: ""
+        val disp = conn.getHeaderField("Content-Disposition") ?: ""
+        val data = try { read(conn.inputStream, 512 * 1024 * 1024) } catch (e: java.io.IOException) {
+            throw ApiError(NETWORK, "The connection to your server dropped. Try again.")
+        }
+        val isPage = type.contains("json") || type.contains("text/html")
+        if (disp.contains("attachment") || !isPage) {
+            val name = Regex("filename\\*?=\"?(?:UTF-8'')?([^\";]+)").find(disp)?.groupValues?.get(1)?.let { URLDecoder.decode(it, "UTF-8") }
+                ?: Uri.parse(conn.url.toString()).lastPathSegment ?: "download"
+            return Answer(null, data, name, type.substringBefore(';').ifEmpty { "application/octet-stream" })
+        }
+        if (type.contains("json")) {
+            val j = try { JSONObject(data.toString(Charsets.UTF_8)) } catch (e: org.json.JSONException) { null }
+            return Answer(j ?: JSONObject().put("message", ""))
+        }
+        return Answer(null) // an older server's web page: it can't send blocks yet
+    }
+
+    private fun sameHost(server: String, u: Uri): Boolean {
+        val home = Uri.parse(server)
+        return home.host.equals(u.host, ignoreCase = true) && home.port == u.port
+    }
+
+    fun fileName(c: Context, uri: Uri): String {
+        try {
+            c.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) return it.getString(0) ?: "file"
+            }
+        } catch (e: Exception) {
+            // fall through
+        }
+        return uri.lastPathSegment ?: "file"
+    }
+
+    /** Keeps a downloaded file in Downloads. Returns where it went. */
+    fun saveDownload(c: Context, name: String, mime: String, data: ByteArray): String {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = c.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw ApiError(NETWORK, "Couldn't save $name to Downloads.")
+            c.contentResolver.openOutputStream(uri)?.use { it.write(data) }
+            return "Downloads"
+        }
+        val dir = c.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: c.filesDir
+        java.io.File(dir, name).writeBytes(data)
+        return dir.absolutePath
     }
 
     /** Runs [work] off the main thread and hands the result back on it. */

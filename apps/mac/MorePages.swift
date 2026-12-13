@@ -322,7 +322,7 @@ struct StreamingView: View {
             PageBody {
                 PageTitle(title: "Streaming", subtitle: "What was watched on Netflix, Disney+ and other services") {
                     PostButton(label: "Pull from Trakt and Simkl now", path: "/streaming/pull", help: "Fetch new plays from Trakt and Simkl", done: reload)
-                    Button("Import a file…") { state.open(.web("/streaming")) }.buttonStyle(AccentButtonStyle())
+                    Button("Import a file…") { state.open(.page("/streaming")) }.buttonStyle(AccentButtonStyle())
                         .help("Upload a viewing-history export, and get the browser userscript, on the website's page")
                 }
                 if p.canResolve == false {
@@ -397,7 +397,7 @@ struct LibraryView: View {
                         PostButton(label: "Update now", path: "/library/archive", help: "Record what's in Plex now", done: reload)
                         PostButton(label: "Full sweep", path: "/library/archive", form: [("full", "1")], help: "Check every item again (slower)", done: reload)
                     }
-                    Button("More on the website…") { state.open(.web("/library")) }.buttonStyle(GhostButtonStyle())
+                    Button("Exports, archive and restore…") { state.open(.page("/library")) }.buttonStyle(GhostButtonStyle())
                 }
                 if p.hasPlex != true { FlashLine(text: "Connect Plex in Setup to keep a record of your library.", bad: true) }
                 JobsCard(jobs: p.jobs ?? [], reload: reload)
@@ -429,7 +429,7 @@ struct LibraryView: View {
                     Card {
                         SectionTitle(text: "Playlists and collections", note: "\(lists.count)")
                         ForEach(lists, id: \.self) { l in
-                            Button { if let id = l.id, id > 0 { state.open(.web("/library/lists/\(id)")) } } label: {
+                            Button { if let id = l.id, id > 0 { state.open(.page("/library/lists/\(id)")) } } label: {
                             HStack {
                                 Tag(text: l.kind ?? "", color: Theme.episode)
                                 Text(l.title).font(.system(size: 13, weight: .medium))
@@ -554,7 +554,7 @@ struct ShelfView: View {
             PageBody {
                 PageTitle(title: p.title ?? (games ? "Games" : "Books"), subtitle: games ? "What you've played" : "What you've read and listened to") {
                     PostButton(label: "Sync now", path: path + "/sync", help: "Fetch new activity from the connected services", done: reload)
-                    Button("Import or connect…") { state.open(.web(path)) }.buttonStyle(GhostButtonStyle())
+                    Button("Import or connect…") { state.open(.page(path)) }.buttonStyle(GhostButtonStyle())
                         .help("Upload an export file or connect a service, on the website's page")
                 }
                 JobsCard(jobs: p.jobs ?? [], reload: reload)
@@ -590,7 +590,7 @@ struct ShelfView: View {
                                 Text(Fmt.date(e.at)).font(.system(size: 12).monospacedDigit()).foregroundColor(Theme.muted).frame(width: 150, alignment: .leading)
                                 Text(e.kind ?? "").font(.system(size: 12)).foregroundColor(Theme.accent)
                                 if let id = e.itemId, id > 0 {
-                                    Button { state.open(.web("/item/\(id)")) } label: {
+                                    Button { state.open(.page("/item/\(id)")) } label: {
                                         Text(e.title ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1)
                                     }
                                     .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
@@ -622,7 +622,7 @@ struct ShelfView: View {
     }
 
     private func row(_ it: ShelfItem) -> some View {
-        Button { state.open(.web("/item/\(it.id)")) } label: {
+        Button { state.open(.page("/item/\(it.id)")) } label: {
             HStack(spacing: 10) {
                 Tag(text: it.mediaType ?? "", color: it.mediaType == "game" ? Theme.movie : Theme.episode)
                 VStack(alignment: .leading, spacing: 1) {
@@ -672,7 +672,7 @@ struct ComicsView: View {
         PageLoaded(path: "/comics", query: [("q", q.isEmpty ? nil : q), ("read", readOnly ? "1" : nil), ("offset", offset > 0 ? String(offset) : nil)]) { (p: ComicsPage, reload) in
             PageBody {
                 PageTitle(title: "Comics", subtitle: "From your CLZ Comics export") {
-                    Button("Import a CLZ file…") { state.open(.web("/comics")) }.buttonStyle(AccentButtonStyle())
+                    Button("Import a CLZ file…") { state.open(.page("/comics")) }.buttonStyle(AccentButtonStyle())
                         .help("Upload a CLZ Comics export on the website's page")
                 }
                 JobsCard(jobs: p.jobs ?? [], reload: reload)
@@ -690,7 +690,7 @@ struct ComicsView: View {
                     let list = p.comics ?? []
                     if list.isEmpty { EmptyNote(icon: "book.closed", text: q.isEmpty ? "No comics yet. Import a CLZ Comics export." : "Nothing matches.") }
                     ForEach(list) { c in
-                        Button { state.open(.web("/comics/\(c.id)")) } label: {
+                        Button { state.open(.page("/comics/\(c.id)")) } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: c.read == true ? "checkmark.circle.fill" : "circle").foregroundColor(c.read == true ? Theme.ok : Theme.line)
                                 Text((c.series ?? "") + (c.issue.map { " #\($0)" } ?? "")).font(.system(size: 13, weight: .semibold)).lineLimit(1)

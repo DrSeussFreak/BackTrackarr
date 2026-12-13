@@ -285,7 +285,6 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
             r
         }))
         linksBlock(app, page, info)
-        ui.add(page, ui.button("Open on the website", false) { app.openLink("/title/$id") }, 22)
         return scroll
     }
 
@@ -425,7 +424,6 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
         ratingsBlock(app, page, ratings, "Ratings (average of the episodes)")
         detailsBlock(app, page, info)
         linksBlock(app, page, info)
-        ui.add(page, ui.button("Open on the website", false) { app.openLink("/show" + Api.query("t" to show)) }, 22)
         return scroll
     }
 }

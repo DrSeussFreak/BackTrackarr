@@ -63,7 +63,7 @@ struct WatchlistButton: View {
         .disabled(busy || added)
         .help("Put \(title) on your watchlist. Right-click to add it to a list instead.")
         .contextMenu {
-            Button("Add to a list…") { state.open(.web(listsPage)) }
+            Button("Add to a list…") { state.open(.page(listsPage)) }
             Button("Open Watchlist") { state.select(.native("/watchlist")) }
         }
     }

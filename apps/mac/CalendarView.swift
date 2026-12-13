@@ -96,9 +96,9 @@ struct CalendarView: View {
         Task {
             do {
                 let r: CalLinkReply = try await API.shared.post("/calendar/link", form: [])
-                if let u = r.url, !u.isEmpty { feed = u; reload() } else { state.open(.web("/calendar")) }
+                if let u = r.url, !u.isEmpty { feed = u; reload() } else { state.open(.page("/calendar")) }
             } catch APIError.badReply {
-                state.open(.web("/calendar"))
+                state.open(.page("/calendar"))
             } catch APIError.signIn {
             } catch {
                 state.say(error.localizedDescription, bad: true)
@@ -162,7 +162,7 @@ struct CalendarView: View {
                 if p.noArr == true {
                     Card {
                         EmptyNote(icon: "calendar", text: "Connect Sonarr or Radarr to fill the calendar. Upcoming episodes come from Sonarr and movie releases from Radarr.")
-                        Button("Open Setup") { state.select(.web("/setup")) }.buttonStyle(AccentButtonStyle())
+                        Button("Open Setup") { state.select(.page("/setup")) }.buttonStyle(AccentButtonStyle())
                     }
                 } else {
                     grid(p.days ?? [], week: week)

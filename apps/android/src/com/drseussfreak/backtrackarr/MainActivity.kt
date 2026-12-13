@@ -101,7 +101,7 @@ abstract class DataScreen<T>(app: MainActivity) : Screen(app) {
 data class Person(val name: String, val display: String, val plays: Long)
 
 /**
- * The app: native pages for what people use most, the website for the rest.
+ * The app: every page native; only sign-in uses the website's own login page.
  * Sign-in happens on the site's own login page in a WebView, so the app never
  * handles a password; the API calls then carry that session's cookie.
  */
@@ -158,7 +158,7 @@ class MainActivity : Activity() {
         BaseWidget.refreshAll(this)
     }
 
-    /** Reads the hidden list again: when the app comes back, and after the website was open (Appearance saves there). */
+    /** Reads the hidden list again: when the app comes back, and after a drawn page such as Appearance was open. */
     fun refreshHidden() {
         if (me == null) return
         Api.async({ Api.json(this, "/api/sections") }, { applyHidden(it.optJSONArray("hidden")) }, { })
@@ -169,7 +169,7 @@ class MainActivity : Activity() {
         val t = tabs[i]
         val key = t.key ?: return
         confirm("Hide ${t.label}?", "It leaves the tabs, Home and search, here and on the website. Nothing is deleted. " +
-            "Show it again on the website's Appearance page.", "Hide") {
+            "Show it again on the Appearance page.", "Hide") {
             Api.async({ Api.post(this, "/sections", mapOf("key" to key, "hide" to "1")) }, { r ->
                 applyHidden(r.optJSONArray("hidden"))
                 toast("${t.label} is hidden. Show it again from Admin → Appearance.")
@@ -333,7 +333,7 @@ class MainActivity : Activity() {
     private fun render() {
         val next = modal ?: stack().last()
         if (next !== current) {
-            if (current is WebScreen) refreshHidden() // the Appearance page may have changed sections
+            if (current is BlocksScreen) refreshHidden() // the Appearance page may have changed sections
             current?.hidden()
             content.removeAllViews()
             val v = next.view()
@@ -658,7 +658,7 @@ class MainActivity : Activity() {
             // A hidden section still opens from a link, as a page rather than a tab.
             if (t >= 0 && tabs[t].key !in hidden && selectTabIfOther(t)) return
         }
-        push(nativeFor(raw) ?: WebScreen(this, raw))
+        push(nativeFor(raw) ?: BlocksScreen(this, raw))
     }
 
     fun openOutside(target: Uri) {

@@ -16,12 +16,10 @@ import java.util.Calendar
 import java.util.Locale
 
 // The website's main pages drawn natively from their "page JSON" (the page
-// asked with Accept: application/json). A server from before page JSON sends
-// HTML instead; then the page shows the website itself, as before.
+// asked with Accept: application/json).
 
-/** A native page fed by a website page's JSON, or that web page on an older server. */
+/** A native page fed by a website page's JSON. */
 abstract class PageScreen(app: MainActivity) : DataScreen<Api.Page>(app) {
-    private var web: WebScreen? = null
 
     /** The site path this page reads now, with its filters. */
     abstract fun path(): String
@@ -31,28 +29,8 @@ abstract class PageScreen(app: MainActivity) : DataScreen<Api.Page>(app) {
     override fun fetch(): Api.Page = Api.page(app, path())
 
     override fun render(d: Api.Page): View {
-        val j = d.json
-        if (j != null) {
-            web?.destroy()
-            web = null
-            return draw(j)
-        }
-        // An older server: the website's own page, signed in, as before.
-        val w = web ?: WebScreen(app, path()).also { web = it }
-        (w.view().parent as? FrameLayout)?.removeView(w.view())
-        return w.view()
-    }
-
-    override fun refresh() {
-        val w = web
-        if (w != null) w.refresh() else super.refresh()
-    }
-
-    override fun back(): Boolean = web?.back() ?: false
-
-    override fun destroy() {
-        web?.destroy()
-        web = null
+        val j = d.json ?: return ui.message("Update your server", "This page needs a newer BackTrackarr server to show in the app.", "Try again" to { load(false) })
+        return draw(j)
     }
 }
 
@@ -427,12 +405,12 @@ class CalendarScreen(app: MainActivity) : PageScreen(app) {
         return scroll
     }
 
-    /** A new private calendar link, shown once with Copy. An older server shows it on its web page. */
+    /** A new private calendar link, shown once with Copy. An older server shows it on the Calendar page. */
     private fun makeLink(button: View) {
         app.pressFor(button, "/calendar/link", emptyList(), "Made a new calendar link") { r ->
             val url = r.optString("url")
             if (url.isEmpty()) {
-                app.push(WebScreen(app, "/calendar"))
+                app.push(BlocksScreen(app, "/calendar"))
                 return@pressFor
             }
             load(true)
@@ -607,8 +585,8 @@ class StreamingScreen(app: MainActivity) : PageScreen(app) {
         pull.setOnClickListener { pressAndReload(pull, "/streaming/pull", emptyList(), "Pulling new plays. They appear in a minute or two.") }
         ui.add(page, pull, 10)
         page.addView(ui.muted("Connect Trakt and Simkl on the Sync page first.", 4))
-        ui.add(page, ui.button("Import a history file and set up add-ons", false) { app.push(WebScreen(app, "/streaming")) }, 18)
-        page.addView(ui.muted("Uploads and add-on setup open the website's page.", 4))
+        ui.add(page, ui.button("Import a history file and set up add-ons", false) { app.push(BlocksScreen(app, "/streaming")) }, 18)
+        
         return scroll
     }
 }
@@ -684,9 +662,9 @@ class LibraryScreen(app: MainActivity) : PageScreen(app) {
                 val listId = l.optLong("id")
                 ui.row(l.optString("title"), listOf(l.optString("kind").replaceFirstChar { it.uppercase() }, Fmt.plural(l.optInt("item_count"), "item"),
                     if (l.optBoolean("smart")) "smart" else "", l.optString("owner")).filter { it.isNotEmpty() }.joinToString(" · "), null,
-                    C.ACCENT, null, if (listId > 0) ({ app.push(WebScreen(app, "/library/lists/$listId")) }) else null)
+                    C.ACCENT, null, if (listId > 0) ({ app.push(BlocksScreen(app, "/library/lists/$listId")) }) else null)
             }), 6)
-            if (lists.size > 60) page.addView(ui.muted("And ${lists.size - 60} more on the website.", 4))
+            if (lists.size > 60) page.addView(ui.muted("And ${lists.size - 60} more.", 4))
         }
 
         ui.add(page, ui.heading("Archive"), 18)
@@ -708,7 +686,7 @@ class LibraryScreen(app: MainActivity) : PageScreen(app) {
             row.addView(sweep)
             page.addView(row)
         } else page.addView(ui.muted("Connect Plex in Setup to archive it.", 6))
-        ui.add(page, ui.button("Exports, Sonarr/Radarr archive and restore", false) { app.push(WebScreen(app, "/library")) }, 18)
+        ui.add(page, ui.button("Exports, Sonarr/Radarr archive and restore", false) { app.push(BlocksScreen(app, "/library")) }, 18)
         return scroll
     }
 }
@@ -747,7 +725,7 @@ class ShelfScreen(app: MainActivity, private val games: Boolean) : PageScreen(ap
 
         val items = j.list("Items")
         if (items.isEmpty()) ui.add(page, ui.empty(if (q.isNotEmpty() || status.isNotEmpty()) "Nothing matches" else "Nothing here yet",
-            if (q.isNotEmpty() || status.isNotEmpty()) "Try another search or status." else "Add sources on the website, then Read sources now."), 10)
+            if (q.isNotEmpty() || status.isNotEmpty()) "Try another search or status." else "Add sources below, then Read sources now."), 10)
         else ui.add(page, ui.list(items.map { it ->
             val t = it.optString("title")
             val y = it.optLong("year")
@@ -758,7 +736,7 @@ class ShelfScreen(app: MainActivity, private val games: Boolean) : PageScreen(ap
                 if (games && it.optLong("playtime_s") > 0) Fmt.hours(it.optLong("playtime_s")) else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
             val done = it.optLong("finishes") > 0
             ui.row(t, sub, if (done) (if (games) "✓ Finished" else "✓ Read") else null, C.OK, ui.thumb(t, it.optString("media_type"))) {
-                app.push(WebScreen(app, "/item/" + it.optLong("id")))
+                app.push(BlocksScreen(app, "/item/" + it.optLong("id")))
             }
         }), 10)
         val more = j.optBoolean("HasMore")
@@ -777,13 +755,13 @@ class ShelfScreen(app: MainActivity, private val games: Boolean) : PageScreen(ap
                 val t = e.optString("Title")
                 val itemId = e.optLong("item_id")
                 ui.row(t, listOf(e.optString("kind").replaceFirstChar { it.uppercase() }, Fmt.whenText(e.optLong("at"))).filter { it.isNotEmpty() }.joinToString(" · "), null,
-                    C.ACCENT, null, if (itemId > 0) ({ app.push(WebScreen(app, "/item/$itemId")) }) else null)
+                    C.ACCENT, null, if (itemId > 0) ({ app.push(BlocksScreen(app, "/item/$itemId")) }) else null)
             }), 6)
         }
         val sync = ui.button("Read sources now", false) {}
         sync.setOnClickListener { pressAndReload(sync, "$base/sync", emptyList(), "Reading sources in the background.") }
         ui.add(page, sync, 18)
-        ui.add(page, ui.button("Sources and file imports", false) { app.push(WebScreen(app, base)) }, 8)
+        ui.add(page, ui.button("Sources and file imports", false) { app.push(BlocksScreen(app, base)) }, 8)
         return scroll
     }
 }
@@ -807,7 +785,7 @@ class ComicsScreen(app: MainActivity) : PageScreen(app) {
         ui.add(page, ui.searchBox("Search series, titles and publishers", q) { q = it; offset = 0; load(false) }, 10)
         page.addView(ui.chips(listOf("all" to "All", "read" to "Only ones I've read"), if (readOnly) "read" else "all") { readOnly = it == "read"; offset = 0; load(false) })
         val comics = j.list("Comics")
-        if (comics.isEmpty()) ui.add(page, ui.empty(if (q.isNotEmpty()) "Nothing matches “$q”" else "No comics yet", if (q.isEmpty()) "Import your CLZ Comics file on the website." else null), 10)
+        if (comics.isEmpty()) ui.add(page, ui.empty(if (q.isNotEmpty()) "Nothing matches “$q”" else "No comics yet", if (q.isEmpty()) "Import your CLZ Comics file below." else null), 10)
         else ui.add(page, ui.list(comics.map { c ->
             val name = listOf(c.optString("series"), c.optString("issue").let { if (it.isNotEmpty()) "#$it" else "" }).filter { it.isNotEmpty() }.joinToString(" ")
                 .ifEmpty { c.optString("title") }
@@ -815,7 +793,7 @@ class ComicsScreen(app: MainActivity) : PageScreen(app) {
                 .filter { it.isNotEmpty() }.joinToString(" · ")
             val comicId = c.optLong("id")
             ui.row(name, sub, if (c.optBoolean("read") || c.optLong("reads") > 0) "✓ Read" else null, C.OK, ui.thumb(name, "comic"),
-                if (comicId > 0) ({ app.push(WebScreen(app, "/comics/$comicId")) }) else null)
+                if (comicId > 0) ({ app.push(BlocksScreen(app, "/comics/$comicId")) }) else null)
         }), 10)
         val more = j.optBoolean("HasMore")
         if (offset > 0 || more) {
@@ -830,14 +808,14 @@ class ComicsScreen(app: MainActivity) : PageScreen(app) {
             ui.add(page, ui.heading("Publishers"), 18)
             ui.add(page, ui.list(pubs.take(10).map { p -> ui.row(p.optString("name"), null, Fmt.num(p.optLong("count"))) }), 6)
         }
-        ui.add(page, ui.button("Import a CLZ file", false) { app.push(WebScreen(app, "/comics")) }, 18)
+        ui.add(page, ui.button("Import a CLZ file", false) { app.push(BlocksScreen(app, "/comics")) }, 18)
         return scroll
     }
 }
 
 // ---------- which site paths open natively ----------
 
-/** The native page for a site path, or null when only the website has it. */
+/** The native page made for a site path, or null to draw it from blocks. */
 fun MainActivity.nativeFor(raw: String): Screen? {
     val u = Uri.parse(raw)
     val path = (u.path ?: return null).trimEnd('/').ifEmpty { "/" }
