@@ -87,9 +87,10 @@ var settingInfo = map[string]Info{
 	"PLEKT_URL":        {"Your Plekt address.", "Importing watch history from Plekt. Skip if you don't use it.", optional},
 	"PLEKT_API_KEY":    {"Its API key.", "Importing watch history from Plekt.", optional},
 
-	"FRONTARR_URL":  {"Your Frontarr address.", "Play in Frontarr links on titles that are in Plex.", optional},
-	"SEERR_URL":     {"Your Jellyseerr or Overseerr address.", "The Request button on recommendations. Skip if you don't use one.", optional},
-	"SEERR_API_KEY": {"Its API key.", "The Request button on recommendations.", optional},
+	"FRONTARR_URL":     {"Your Frontarr address.", "Play in Frontarr links on titles that are in Plex.", optional},
+	"FRONTARR_API_KEY": {"The key Frontarr gave when pairing.", "Showing what is playing in Frontarr.", optional},
+	"SEERR_URL":        {"Your Jellyseerr or Overseerr address.", "The Request button on recommendations. Skip if you don't use one.", optional},
+	"SEERR_API_KEY":    {"Its API key.", "The Request button on recommendations.", optional},
 
 	"AUDIOBOOKSHELF_URL":   {"Your Audiobookshelf address.", "Tracking audiobooks. Skip if you don't use it.", optional},
 	"AUDIOBOOKSHELF_TOKEN": {"Its API token.", "Tracking audiobooks.", optional},

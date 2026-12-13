@@ -314,6 +314,7 @@ func buildSettings() {
 
 	g = "Requests"
 	add(g, "FRONTARR_URL", "Frontarr address", "url", "", "The address you open Frontarr at, for the Play in Frontarr links. For Frontarr to show suggestions from here, make an API key below and paste it into Frontarr under Connections.")
+	add(g, "FRONTARR_API_KEY", "Frontarr key", "secret", "", "Filled in by itself when you allow Frontarr at /frontarr/pair. It lets this app read what Frontarr is playing.")
 	add(g, "SEERR_URL", "Jellyseerr or Overseerr address", "url", "", "")
 	add(g, "SEERR_API_KEY", "Jellyseerr or Overseerr API key", "secret", "", "From Settings, General, API Key.")
 

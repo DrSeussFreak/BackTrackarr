@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -44,16 +45,17 @@ func (s *Server) frontarrPlay(w http.ResponseWriter, r *http.Request) {
 // Frontarr's address for the Play in Frontarr links.
 
 type pairAsk struct {
-	ID, Name, URL, Code, secret string
-	At                          time.Time
-	State                       string // waiting, allowed, denied, taken
-	token                       string
+	ID, Name, URL, Code, secret, key string
+	At                               time.Time
+	State                            string // waiting, allowed, denied, taken
+	token                            string
 }
 
 var pairing = struct {
 	sync.Mutex
 	asks map[string]*pairAsk
 	url  string // Frontarr's address once paired, before a restart reads it from settings
+	key  string // and the key it gave
 }{asks: map[string]*pairAsk{}}
 
 func (s *Server) frontarrAddr() string {
@@ -75,7 +77,7 @@ func pairTidy() {
 
 // pairAskIn is Frontarr's request. It carries no rights of its own.
 func (s *Server) pairAskIn(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name, URL, Code, Secret string }
+	var in struct{ Name, URL, Code, Secret, Key string }
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in) != nil || len(in.Secret) < 32 || len(in.Code) != 6 {
 		jsonError(w, http.StatusBadRequest, "That isn't a pairing request.")
 		return
@@ -92,7 +94,7 @@ func (s *Server) pairAskIn(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusTooManyRequests, "Too many pairing requests. Try again in a few minutes.")
 		return
 	}
-	a := &pairAsk{ID: auth.Token(8), Name: in.Name, URL: strings.TrimRight(in.URL, "/"), Code: in.Code, secret: store.HashSecret(in.Secret), At: time.Now(), State: "waiting"}
+	a := &pairAsk{ID: auth.Token(8), Name: in.Name, URL: strings.TrimRight(in.URL, "/"), Code: in.Code, secret: store.HashSecret(in.Secret), key: in.Key, At: time.Now(), State: "waiting"}
 	if len(a.Name) > 60 {
 		a.Name = a.Name[:60]
 	}
@@ -130,9 +132,10 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	var b strings.Builder
-	b.WriteString(`<!doctype html><meta name="viewport" content="width=device-width"><title>Pair with Frontarr</title><link rel="stylesheet" href="/static/app.css"><main style="max-width:640px;margin:40px auto;padding:0 16px"><h1>Pair with Frontarr</h1>`)
+	b.WriteString(`<!doctype html><meta name="viewport" content="width=device-width"><title>Frontarr</title><link rel="stylesheet" href="/static/app.css"><main style="max-width:640px;margin:40px auto;padding:0 16px"><h1>Frontarr</h1>`)
 	if a := s.frontarrAddr(); a != "" {
-		b.WriteString(`<p>Paired with Frontarr at ` + html.EscapeString(a) + `.</p>`)
+		b.WriteString(`<p>Paired with Frontarr at <a href="` + html.EscapeString(a) + `" target="_blank" rel="noopener">` + html.EscapeString(a) + `</a>.</p>`)
+		b.WriteString(s.frontarrNow(r.Context()))
 	}
 	if len(list) == 0 {
 		b.WriteString(`<p>No Frontarr is asking right now. In Frontarr, open Connections and choose Pair.</p>`)
@@ -167,9 +170,85 @@ func (s *Server) pairAnswer(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	a.State, a.token, pairing.url = "allowed", tok, a.URL
-	addr := a.URL
+	a.State, a.token, pairing.url, pairing.key = "allowed", tok, a.URL, a.key
+	addr, key := a.URL, a.key
 	pairing.Unlock()
-	s.saveSettings(r.Context(), map[string]string{"FRONTARR_URL": addr}, nil)
+	set := map[string]string{"FRONTARR_URL": addr}
+	if key != "" {
+		set["FRONTARR_API_KEY"] = key
+	}
+	s.saveSettings(r.Context(), set, nil)
 	s.flash(w, r, "/frontarr/pair", "Paired with Frontarr.")
+}
+
+func (s *Server) frontarrKey() string {
+	pairing.Lock()
+	defer pairing.Unlock()
+	if pairing.key != "" {
+		return pairing.key
+	}
+	return s.cfg.FrontarrKey
+}
+
+var frontarrClient = &http.Client{Timeout: 6 * time.Second}
+
+// frontarrGet reads Frontarr's API with the key it gave when pairing.
+func (s *Server) frontarrGet(ctx context.Context, path string, out any) error {
+	addr, key := s.frontarrAddr(), s.frontarrKey()
+	if addr == "" || key == "" {
+		return fmt.Errorf("not paired")
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", addr+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := frontarrClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("Frontarr isn't answering")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("Frontarr answered HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+}
+
+// frontarrNow is Frontarr's state and what is playing there now.
+func (s *Server) frontarrNow(ctx context.Context) string {
+	if s.frontarrKey() == "" {
+		return `<p class="muted">Pair again from Frontarr to see what it is playing here.</p>`
+	}
+	var me struct {
+		SignedIn bool   `json:"signedIn"`
+		Name     string `json:"name"`
+		Server   string `json:"server"`
+	}
+	if err := s.frontarrGet(ctx, "/api/me", &me); err != nil || !me.SignedIn {
+		msg := "Frontarr didn't accept the key. Pair again from Frontarr."
+		if err != nil {
+			msg = err.Error() + "."
+		}
+		return `<p class="bad">` + html.EscapeString(msg) + `</p>`
+	}
+	var act struct {
+		Streams []struct {
+			Who, Title, Show, Device, State, Mode string
+			Season, Episode                       int
+		} `json:"streams"`
+	}
+	s.frontarrGet(ctx, "/api/activity", &act)
+	var b strings.Builder
+	fmt.Fprintf(&b, `<p>Connected to Plex server <b>%s</b>, as %s.</p><h2>Playing now</h2>`, html.EscapeString(me.Server), html.EscapeString(me.Name))
+	if len(act.Streams) == 0 {
+		b.WriteString(`<p class="muted">Nothing is playing.</p>`)
+	}
+	for _, x := range act.Streams {
+		t := x.Title
+		if x.Show != "" {
+			t = fmt.Sprintf("%s S%02dE%02d %s", x.Show, x.Season, x.Episode, x.Title)
+		}
+		fmt.Fprintf(&b, `<p><b>%s</b> · %s on %s · %s, %s</p>`, html.EscapeString(t), html.EscapeString(x.Who), html.EscapeString(x.Device), html.EscapeString(x.State), html.EscapeString(x.Mode))
+	}
+	return b.String()
 }

@@ -109,6 +109,7 @@ type Config struct {
 
 	SeerrURL    string // Jellyseerr or Overseerr
 	FrontarrURL string // Frontarr, for "Play in Frontarr"
+	FrontarrKey string // the key Frontarr gave when pairing; it only reads
 	SeerrKey    string
 
 	// Other trackers whose history can be imported. All read-only.
@@ -290,6 +291,7 @@ func Load() *Config {
 		TimeZone:          env("TZ", ""),
 		SeerrURL:          strings.TrimRight(env("SEERR_URL", ""), "/"),
 		FrontarrURL:       strings.TrimRight(env("FRONTARR_URL", ""), "/"),
+		FrontarrKey:       env("FRONTARR_API_KEY", ""),
 		SeerrKey:          env("SEERR_API_KEY", ""),
 		TautulliURL:       strings.TrimRight(env("TAUTULLI_URL", ""), "/"),
 		TautulliKey:       env("TAUTULLI_API_KEY", ""),

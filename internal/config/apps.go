@@ -31,7 +31,7 @@ var fixedApps = []App{
 	{ID: "listenbrainz", Name: "ListenBrainz", Does: "Sends music plays there", Keys: []string{"LISTENBRAINZ_ENABLED", "LISTENBRAINZ_TOKEN"}},
 	{ID: "anilist", Name: "AniList", Does: "Updates your anime progress", Keys: []string{"ANILIST_ENABLED", "ANILIST_TOKEN"}},
 	{ID: "myanimelist", Name: "MyAnimeList", Does: "Updates your anime progress", Keys: []string{"MAL_ENABLED", "MAL_CLIENT_ID", "MAL_CLIENT_SECRET"}},
-	{ID: "frontarr", Name: "Frontarr", Does: "Play in Frontarr, and Frontarr shows suggestions from here", Keys: []string{"FRONTARR_URL"}},
+	{ID: "frontarr", Name: "Frontarr", Does: "Play in Frontarr, and Frontarr shows suggestions from here", Keys: []string{"FRONTARR_URL", "FRONTARR_API_KEY"}},
 	{ID: "seerr", Name: "Jellyseerr or Overseerr", Does: "The Request button", Keys: []string{"SEERR_URL", "SEERR_API_KEY"}},
 	{ID: "tmdb", Name: "TMDB", Does: "Artwork, details and where to watch", Keys: []string{"TMDB_API_KEY", "STREAMING_REGION", "MY_STREAMING_SERVICES"}},
 	{ID: "omdb", Name: "OMDb", Does: "IMDb and Rotten Tomatoes ratings", Keys: []string{"OMDB_API_KEY"}},

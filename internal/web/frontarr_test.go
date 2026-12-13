@@ -11,7 +11,7 @@ func TestFrontarrPairing(t *testing.T) {
 	h, st := newTestServer(t, "")
 	c := newClient(t, h, "10.0.0.3")
 	secret := strings.Repeat("s", 40)
-	w := c.do("POST", "/pair/frontarr", strings.NewReader(`{"name":"Frontarr","url":"http://10.0.0.9:8788","code":"123456","secret":"`+secret+`"}`), nil)
+	w := c.do("POST", "/pair/frontarr", strings.NewReader(`{"name":"Frontarr","url":"http://10.0.0.9:8788","code":"123456","secret":"`+secret+`","key":"fr_back"}`), nil)
 	var ask struct{ ID string }
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ask) != nil || ask.ID == "" {
 		t.Fatal(w.Code, w.Body.String())
@@ -43,6 +43,9 @@ func TestFrontarrPairing(t *testing.T) {
 	}
 	if w := c.do("GET", "/api/me", nil, map[string]string{"Authorization": "Bearer " + got.Token}); w.Code != 200 {
 		t.Error("the new key doesn't work:", w.Code)
+	}
+	if v, _ := st.Settings(context.Background()); v["FRONTARR_API_KEY"] != "fr_back" {
+		t.Error("Frontarr's key wasn't kept")
 	}
 	if v, _ := st.Settings(context.Background()); v["FRONTARR_URL"] != "http://10.0.0.9:8788" {
 		t.Error("Frontarr's address wasn't kept:", v["FRONTARR_URL"])
