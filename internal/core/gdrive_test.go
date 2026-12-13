@@ -330,8 +330,19 @@ func TestBackupSchedule(t *testing.T) {
 	if got := e.nextBackup(ctx, now); got != 5*time.Minute {
 		t.Fatalf("first backup in %v", got)
 	}
+	if err := os.MkdirAll(st.BackupsDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	last := func(ago time.Duration) {
-		if err := st.SetKV(ctx, backupLastKey, strconv.FormatInt(now.Add(-ago).Unix(), 10)); err != nil {
+		at := now.Add(-ago)
+		if err := st.SetKV(ctx, backupLastKey, strconv.FormatInt(at.Unix(), 10)); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(st.BackupsDir(), "backtrackarr-"+at.Format("20060102-150405")+".btbak")
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(f, at, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -343,6 +354,20 @@ func TestBackupSchedule(t *testing.T) {
 	e.cfg.BackupEvery = "6 hours"
 	if got := e.nextBackup(ctx, now); got != 2*time.Hour {
 		t.Fatalf("6 hours: %v", got)
+	}
+	// A saved time with no backup file behind it doesn't count: the newest
+	// file is 4 hours old, so this 6-hourly backup is due in 2 hours, not 6.
+	if err := st.SetKV(ctx, backupLastKey, strconv.FormatInt(now.Unix(), 10)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.nextBackup(ctx, now); got != 2*time.Hour {
+		t.Fatalf("the saved time ran ahead of the files: %v", got)
+	}
+	for _, b := range st.Backups(ctx) {
+		os.Remove(b.Path)
+	}
+	if got := e.nextBackup(ctx, now); got != 5*time.Minute {
+		t.Fatalf("no backup file at all: %v", got)
 	}
 	last(30 * 24 * time.Hour)
 	if got := e.nextBackup(ctx, now); got != 5*time.Minute {

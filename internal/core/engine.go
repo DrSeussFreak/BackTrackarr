@@ -654,7 +654,9 @@ func (e *Engine) ImportTrakt(ctx context.Context, user string, report func(strin
 // RunBackups writes a database snapshot shortly after start, then daily.
 func (e *Engine) RunBackups(ctx context.Context) {
 	e.scheduleRecompress(ctx)
-	t := time.NewTimer(e.nextBackup(ctx, time.Now()))
+	first := e.nextBackup(ctx, time.Now())
+	e.log.Info("backups scheduled", "next", time.Now().Add(first).Format("2006-01-02 15:04"), "every", e.cfg.BackupInterval())
+	t := time.NewTimer(first)
 	defer t.Stop()
 	for {
 		select {
@@ -689,12 +691,25 @@ func (e *Engine) backupSaved(ctx context.Context) bool {
 // neither add extra backups nor put the next one off. One that is due waits
 // a few minutes after start, while the app settles.
 func (e *Engine) nextBackup(ctx context.Context, now time.Time) time.Duration {
-	v, _ := e.st.GetKV(ctx, backupLastKey)
-	at, _ := strconv.ParseInt(v, 10, 64)
+	at := e.lastBackupAt(ctx)
 	if at == 0 {
 		return 5 * time.Minute
 	}
 	return max(time.Unix(at, 0).Add(e.cfg.BackupInterval()).Sub(now), 5*time.Minute)
+}
+
+// lastBackupAt is when the last backup was made: the saved time, but never
+// later than the newest backup file that is really there. A saved time with
+// no file to show for it (seen December 2026: no backup for two days, with
+// nothing logged) must not put the next backup off.
+func (e *Engine) lastBackupAt(ctx context.Context) int64 {
+	v, _ := e.st.GetKV(ctx, backupLastKey)
+	at, _ := strconv.ParseInt(v, 10, 64)
+	var newest int64
+	for _, b := range e.st.Backups(ctx) {
+		newest = max(newest, b.Made)
+	}
+	return min(at, newest)
 }
 
 // ---------- private libraries and per-kind rules ----------

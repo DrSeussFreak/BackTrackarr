@@ -322,9 +322,11 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 		r.Warnings = append(r.Warnings, "Only "+mb(f)+" of disk space is free. Backups and compacting need about twice the database's size.")
 	}
 	if e.cfg.BackupKeep > 0 {
-		v, _ := e.st.GetKV(ctx, backupLastKey)
-		if at, _ := strconv.ParseInt(v, 10, 64); at > 0 && now.Sub(time.Unix(at, 0)) > 2*e.cfg.BackupInterval()+time.Hour {
-			r.Warnings = append(r.Warnings, "The last backup is older than it should be.")
+		// A backup that is a quarter of its interval late (at least an hour,
+		// so 6 hours for daily ones) is worth knowing about.
+		every := e.cfg.BackupInterval()
+		if at := e.lastBackupAt(ctx); at > 0 && now.Sub(time.Unix(at, 0)) > every+max(every/4, time.Hour) {
+			r.Warnings = append(r.Warnings, "No backup since "+time.Unix(at, 0).Format("Jan 2 15:04")+", though one should be made every "+e.cfg.BackupEvery+". Press Back up now on Health, and check the log for \"backup\".")
 		}
 	}
 	save()
