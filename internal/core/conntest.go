@@ -553,6 +553,10 @@ func (e *Engine) connProbes() []*ConnProbe {
 		}},
 		{ID: "frontarr", Name: "Frontarr", Group: history, Keys: []string{"FRONTARR_URL"}, addr: "FRONTARR_URL", needs: []string{"FRONTARR_URL"},
 			run: func(t *connRun) { t.get(base(t.v("FRONTARR_URL"))+"/healthz", nil, nil) }},
+		simple("lidarr", "Lidarr", history, "LIDARR_URL", "LIDARR_API_KEY", arrStatus("/api/v1")),
+		simple("readarr", "Readarr", history, "READARR_URL", "READARR_API_KEY", arrStatus("/api/v1")),
+		simple("prowlarr", "Prowlarr", history, "PROWLARR_URL", "PROWLARR_API_KEY", arrStatus("/api/v1")),
+		simple("bazarr", "Bazarr", history, "BAZARR_URL", "BAZARR_API_KEY", arrStatus("/api")),
 		simple("seerr", "Jellyseerr or Overseerr", history, "SEERR_URL", "SEERR_API_KEY", func(t *connRun, b, k string) {
 			var st struct {
 				Version string `json:"version"`
@@ -1000,4 +1004,20 @@ func connFieldNames(keys []string) string {
 		}
 	}
 	return strings.Join(names, " and ")
+}
+
+// arrStatus checks one of the *arr apps Frontarr uses: it answers, and takes the key.
+func arrStatus(api string) func(*connRun, string, string) {
+	return func(t *connRun, b, k string) {
+		var st struct {
+			Version string `json:"version"`
+			Data    struct {
+				Version string `json:"bazarr_version"`
+			} `json:"data"`
+		}
+		if !t.get(b+api+"/system/status", map[string]string{"X-Api-Key": k}, &st) {
+			return
+		}
+		t.add("Version %s", st.Version+st.Data.Version)
+	}
 }

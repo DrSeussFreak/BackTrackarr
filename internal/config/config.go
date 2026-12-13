@@ -409,6 +409,14 @@ func loadMediaServers() []MediaServer {
 	return out
 }
 
+// Value is a setting as it stands now, saved on the Settings page or from the
+// environment, without waiting for a restart.
+func Value(k string) string { return env(k, "") }
+
+// ArrNow lists the Sonarr, Radarr and Whisparr servers as the settings stand
+// now, without waiting for a restart.
+func ArrNow() []ArrInstance { return loadArr() }
+
 // loadArr reads SONARR_URL / SONARR_API_KEY (and SONARR_2_URL ... SONARR_9_URL),
 // the same for RADARR and WHISPARR. Optional per instance: _NAME, _ADULT,
 // _ROOT_FOLDER, _QUALITY_PROFILE, _LINK_URL. Whisparr instances are always adult.

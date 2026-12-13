@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/auth"
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
@@ -251,4 +252,101 @@ func (s *Server) frontarrNow(ctx context.Context) string {
 		fmt.Fprintf(&b, `<p><b>%s</b> · %s on %s · %s, %s</p>`, html.EscapeString(t), html.EscapeString(x.Who), html.EscapeString(x.Device), html.EscapeString(x.State), html.EscapeString(x.Mode))
 	}
 	return b.String()
+}
+
+// The one set of *arr apps. They are kept here; a paired Frontarr reads them
+// with its key and hands over any it has that this app doesn't.
+
+var sharedArrKinds = map[string]string{"sonarr": "SONARR", "radarr": "RADARR", "lidarr": "LIDARR", "readarr": "READARR", "prowlarr": "PROWLARR", "bazarr": "BAZARR"}
+
+type sharedArr struct {
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	URL   string `json:"url"`
+	Key   string `json:"key"`
+	Adult bool   `json:"adult,omitempty"`
+}
+
+func sharedArrs() []sharedArr {
+	out := []sharedArr{}
+	for _, a := range config.ArrNow() {
+		if a.Kind == "sonarr" || a.Kind == "radarr" {
+			out = append(out, sharedArr{a.Kind, a.Name, a.URL, a.APIKey, a.Adult})
+		}
+	}
+	for _, k := range []string{"lidarr", "readarr", "prowlarr", "bazarr"} {
+		p := sharedArrKinds[k]
+		if u := strings.TrimRight(config.Value(p+"_URL"), "/"); u != "" {
+			out = append(out, sharedArr{Kind: k, Name: k, URL: u, Key: config.Value(p + "_API_KEY")})
+		}
+	}
+	return out
+}
+
+func (s *Server) sharedArrList(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"apps": sharedArrs()})
+}
+
+// sharedArrSave keeps one app's address and key. Without "replace" it only
+// fills in an app that isn't set up here yet, so nothing set here is lost.
+func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind, URL, Key string
+		Replace        bool
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	p, ok := sharedArrKinds[in.Kind]
+	u, err := url.Parse(strings.TrimSpace(in.URL))
+	if !ok || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.TrimSpace(in.Key) == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	addr, key := strings.TrimRight(u.String(), "/"), strings.TrimSpace(in.Key)
+	slot := "" // the settings prefix to write, e.g. RADARR_ or RADARR_2_
+	if in.Kind == "sonarr" || in.Kind == "radarr" {
+		match, first, free := "", "", ""
+		for n := 1; n <= 9 && match == ""; n++ {
+			q := p + "_"
+			if n > 1 {
+				q += strconv.Itoa(n) + "_"
+			}
+			switch have := strings.TrimRight(config.Value(q+"URL"), "/"); {
+			case have == addr:
+				match = q
+			case have == "":
+				if free == "" {
+					free = q
+				}
+			case first == "" && config.Value(q+"ADULT") != "true":
+				first = q
+			}
+		}
+		switch {
+		case match != "":
+			if in.Replace && config.Value(match+"API_KEY") != key {
+				slot = match
+			}
+		case first == "": // none here yet that isn't adult
+			slot = free
+		case in.Replace:
+			slot = first
+		}
+	} else if in.Replace || config.Value(p+"_URL") == "" {
+		slot = p + "_"
+	}
+	if slot == "" {
+		writeJSON(w, map[string]any{"ok": true, "changed": false})
+		return
+	}
+	if err := s.saveSettings(r.Context(), map[string]string{slot + "URL": addr, slot + "API_KEY": key}, nil); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if in.Kind == "sonarr" || in.Kind == "radarr" {
+		s.requestRestart() // the archive and auto-delete read them at start
+	}
+	writeJSON(w, map[string]any{"ok": true, "changed": true})
 }

@@ -51,3 +51,34 @@ func TestFrontarrPairing(t *testing.T) {
 		t.Error("Frontarr's address wasn't kept:", v["FRONTARR_URL"])
 	}
 }
+
+func TestSharedArrs(t *testing.T) {
+	h, _ := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.3")
+	list := func() []sharedArr {
+		var out struct{ Apps []sharedArr }
+		json.Unmarshal(c.do("GET", "/api/arr/shared", nil, nil).Body.Bytes(), &out)
+		return out.Apps
+	}
+	post := func(body string) string {
+		return c.do("POST", "/api/arr/shared", strings.NewReader(body), map[string]string{"Content-Type": "application/json"}).Body.String()
+	}
+	if b := post(`{"kind":"radarr","url":"http://10.0.0.5:7878/","key":"k1"}`); !strings.Contains(b, `"changed":true`) {
+		t.Fatal(b)
+	}
+	if b := post(`{"kind":"radarr","url":"http://10.0.0.6:7878","key":"k2"}`); !strings.Contains(b, `"changed":false`) {
+		t.Fatal("a second Radarr replaced the one here without being asked:", b)
+	}
+	post(`{"kind":"lidarr","url":"http://10.0.0.5:8686","key":"k3"}`)
+	got := list()
+	if len(got) != 2 || got[0].Kind != "radarr" || got[0].URL != "http://10.0.0.5:7878" || got[0].Key != "k1" || got[1].Kind != "lidarr" {
+		t.Fatalf("%+v", got)
+	}
+	post(`{"kind":"radarr","url":"http://10.0.0.6:7878","key":"k2","replace":true}`)
+	if got := list(); got[0].URL != "http://10.0.0.6:7878" || got[0].Key != "k2" {
+		t.Fatalf("not replaced: %+v", got)
+	}
+	if b := post(`{"kind":"whisparr","url":"http://x","key":"k"}`); !strings.Contains(b, "bad request") {
+		t.Fatal(b)
+	}
+}
