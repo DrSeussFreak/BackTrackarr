@@ -221,11 +221,12 @@ func (e *Engine) RunCheckIns(ctx context.Context) {
 
 // ---------- calendar ----------
 
-// Calendar is what Sonarr and Radarr expect between two times.
+// Calendar is what Sonarr and Radarr expect between two times, with album,
+// book and comic releases from Lidarr, Readarr and Mylar3.
 type Calendar struct {
 	Items   []ComingSoon `json:"items"`
 	Problem string       `json:"problem,omitempty"`
-	NoArr   bool         `json:"no_arr,omitempty"` // no Sonarr or Radarr is set up
+	NoArr   bool         `json:"no_arr,omitempty"` // no Sonarr, Radarr, Lidarr, Readarr or Mylar3 is set up
 }
 
 type calendarHit struct {
@@ -251,7 +252,7 @@ func (e *Engine) Calendar(ctx context.Context, from, to time.Time) Calendar {
 			have = true
 		}
 	}
-	if !have {
+	if !have && !e.hasMoreCalendar() {
 		out.NoArr = true
 		return out
 	}
@@ -332,6 +333,9 @@ func (e *Engine) Calendar(ctx context.Context, from, to time.Time) Calendar {
 		}
 		cancel()
 	}
+	more, moreFailed := e.moreCalendar(ctx, from, to)
+	out.Items = append(out.Items, more...)
+	failed = append(failed, moreFailed...)
 	sort.SliceStable(out.Items, func(a, b int) bool {
 		if out.Items[a].At != out.Items[b].At {
 			return out.Items[a].At < out.Items[b].At

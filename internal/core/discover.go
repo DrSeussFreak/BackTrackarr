@@ -30,6 +30,11 @@ var AppKinds = []AppKind{
 	{"sonarr", "Sonarr", []int{8989, 8990}, "/settings/general", "Settings, General, API Key"},
 	{"radarr", "Radarr", []int{7878, 7879}, "/settings/general", "Settings, General, API Key"},
 	{"whisparr", "Whisparr", []int{6969}, "/settings/general", "Settings, General, API Key"},
+	{"lidarr", "Lidarr", []int{8686}, "/settings/general", "Settings, General, API Key"},
+	{"readarr", "Readarr", []int{8787}, "/settings/general", "Settings, General, API Key"},
+	{"mylar", "Mylar3", []int{8090}, "/config", "Settings, Web Interface, API (turn it on), API Key"},
+	{"prowlarr", "Prowlarr", []int{9696}, "/settings/general", "Settings, General, API Key"},
+	{"bazarr", "Bazarr", []int{6767}, "/settings/general", "Settings, General, Security, API Key"},
 	{"seerr", "Jellyseerr / Overseerr", []int{5055}, "/settings", "Settings, General, API Key"},
 	{"tautulli", "Tautulli", []int{8181}, "/settings#tab_tabs-web_interface", "Settings, Web Interface, API key"},
 	{"floppy", "Floppy", []int{8000}, "/settings/integrations", "Settings, Integrations, API Token"},
@@ -103,7 +108,7 @@ func identifyApp(ctx context.Context, base string) string {
 		return ""
 	}
 	title, _, _ := strings.Cut(rest, "</title")
-	for _, k := range []string{"tautulli", "crosswatch", "plekt", "floppy", "seerr", "sonarr", "radarr", "whisparr", "komga", "kavita", "romm"} {
+	for _, k := range []string{"tautulli", "crosswatch", "plekt", "floppy", "seerr", "sonarr", "radarr", "whisparr", "lidarr", "readarr", "prowlarr", "bazarr", "mylar", "komga", "kavita", "romm"} {
 		if strings.Contains(title, k) {
 			return k
 		}
@@ -209,6 +214,12 @@ func TestApp(ctx context.Context, kind, base, key string) (string, error) {
 	switch kind {
 	case "sonarr", "radarr", "whisparr":
 		path, header = "/api/v3/system/status", "X-Api-Key"
+	case "lidarr", "readarr", "prowlarr":
+		path, header = "/api/v1/system/status", "X-Api-Key"
+	case "bazarr":
+		path, header = "/api/system/status", "X-API-KEY"
+	case "mylar":
+		path, header = "/api?"+url.Values{"apikey": {strings.TrimSpace(key)}, "cmd": {"getVersion"}}.Encode(), "X-Unused"
 	case "seerr":
 		path, header = "/api/v1/auth/me", "X-Api-Key"
 	case "tautulli":
@@ -253,7 +264,11 @@ func TestApp(ctx context.Context, kind, base, key string) (string, error) {
 	}
 	var info struct {
 		InstanceName string `json:"instanceName"`
+		Success      *bool  `json:"success"` // Mylar3 answers a wrong key with 200 and success false
 	}
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&info)
+	if kind == "mylar" && (info.Success == nil || !*info.Success) {
+		return "", errors.New("it rejected that key (is Mylar3's API turned on?)")
+	}
 	return strings.TrimSpace(info.InstanceName), nil
 }

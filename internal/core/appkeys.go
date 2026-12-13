@@ -32,7 +32,7 @@ const (
 
 func arrKindIn(s string) string {
 	s = strings.ToLower(s)
-	for _, k := range []string{"sonarr", "radarr", "whisparr"} {
+	for _, k := range []string{"sonarr", "radarr", "whisparr", "lidarr", "readarr", "prowlarr"} {
 		if strings.Contains(s, k) {
 			return k
 		}
@@ -92,6 +92,14 @@ func ScanConfigKeys(root string) []FoundKey {
 			if kind != "" {
 				out = append(out, FoundKey{kind, c.Port, c.Key, rel})
 			}
+		case "config.yaml": // Bazarr
+			if !strings.Contains(lower, "bazarr") {
+				return nil
+			}
+			if k := bazarrYAMLKey(readSmall(path)); k.Key != "" {
+				k.From = rel
+				out = append(out, k)
+			}
 		case "settings.json": // Jellyseerr, Overseerr
 			if !strings.Contains(lower, "seerr") {
 				return nil
@@ -104,11 +112,17 @@ func ScanConfigKeys(root string) []FoundKey {
 			if json.Unmarshal(readSmall(path), &c) == nil && c.Main.Key != "" {
 				out = append(out, FoundKey{"seerr", 5055, c.Main.Key, rel})
 			}
-		case "config.ini": // Tautulli
-			if !strings.Contains(lower, "tautulli") {
+		case "config.ini": // Tautulli, Mylar3, older Bazarr
+			kind := ""
+			for _, c := range []string{"tautulli", "mylar", "bazarr"} {
+				if strings.Contains(lower, c) {
+					kind = c
+				}
+			}
+			if kind == "" {
 				return nil
 			}
-			k := FoundKey{Kind: "tautulli", From: rel}
+			k := FoundKey{Kind: kind, From: rel}
 			for _, line := range strings.Split(string(readSmall(path)), "\n") {
 				name, val, ok := strings.Cut(line, "=")
 				if !ok {
@@ -116,9 +130,9 @@ func ScanConfigKeys(root string) []FoundKey {
 				}
 				val = strings.Trim(strings.TrimSpace(val), `"'`)
 				switch strings.TrimSpace(name) {
-				case "api_key":
+				case "api_key", "apikey":
 					k.Key = val
-				case "http_port":
+				case "http_port", "port":
 					k.Port, _ = strconv.Atoi(val)
 				}
 			}
@@ -149,4 +163,34 @@ func KeyFor(keys []FoundKey, kind string, port int) (FoundKey, bool) {
 		return same[0], true
 	}
 	return FoundKey{}, false
+}
+
+// bazarrYAMLKey reads auth.apikey and general.port from Bazarr's
+// config.yaml without a YAML library: both are plain "key: value" lines
+// one level under their section.
+func bazarrYAMLKey(raw []byte) FoundKey {
+	k := FoundKey{Kind: "bazarr"}
+	section := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if !strings.HasPrefix(line, " ") {
+			section = strings.TrimSuffix(strings.TrimSpace(line), ":")
+			continue
+		}
+		name, val, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		switch {
+		case section == "auth" && name == "apikey":
+			k.Key = val
+		case section == "general" && name == "port":
+			k.Port, _ = strconv.Atoi(val)
+		}
+	}
+	return k
 }

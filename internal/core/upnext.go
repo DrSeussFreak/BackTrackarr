@@ -42,7 +42,7 @@ type NextMovie struct {
 
 // ComingSoon is an episode or movie Sonarr or Radarr expects.
 type ComingSoon struct {
-	Kind     string `json:"kind"` // episode | movie
+	Kind     string `json:"kind"` // episode | movie | album | book | comic
 	Title    string `json:"title"`
 	Detail   string `json:"detail,omitempty"` // S02E05 and the episode's name
 	What     string `json:"what"`             // airs | in cinemas | digital release | physical release

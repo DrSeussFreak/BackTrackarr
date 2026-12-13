@@ -555,6 +555,27 @@ func (e *Engine) connProbes() []*ConnProbe {
 			run: func(t *connRun) { t.get(base(t.v("FRONTARR_URL"))+"/healthz", nil, nil) }},
 		simple("lidarr", "Lidarr", history, "LIDARR_URL", "LIDARR_API_KEY", arrStatus("/api/v1")),
 		simple("readarr", "Readarr", history, "READARR_URL", "READARR_API_KEY", arrStatus("/api/v1")),
+		simple("mylar", "Mylar3", history, "MYLAR_URL", "MYLAR_API_KEY", func(t *connRun, b, k string) {
+			var v struct {
+				Success bool `json:"success"`
+				Data    struct {
+					Version string `json:"current_version"`
+				} `json:"data"`
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if !t.get(b+"/api?"+url.Values{"apikey": {k}, "cmd": {"getVersion"}}.Encode(), nil, &v) {
+				return
+			}
+			if !v.Success {
+				t.fail("Mylar3 refused the key", "Turn the API on in Mylar3's Settings, Web Interface, and copy its API key here.")
+				return
+			}
+			if v.Data.Version != "" {
+				t.add("Version %s", v.Data.Version)
+			}
+		}),
 		simple("prowlarr", "Prowlarr", history, "PROWLARR_URL", "PROWLARR_API_KEY", arrStatus("/api/v1")),
 		simple("bazarr", "Bazarr", history, "BAZARR_URL", "BAZARR_API_KEY", arrStatus("/api")),
 		simple("seerr", "Jellyseerr or Overseerr", history, "SEERR_URL", "SEERR_API_KEY", func(t *connRun, b, k string) {

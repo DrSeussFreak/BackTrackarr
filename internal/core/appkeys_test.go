@@ -22,6 +22,8 @@ func TestScanConfigKeys(t *testing.T) {
 	write("jellyseerr/settings.json", `{"main":{"apiKey":"seerr-key"}}`)
 	write("tautulli/config.ini", "[General]\nhttp_port = 8181\napi_key = \"tautulli-key\"\n")
 	write("other/settings.json", `{"main":{"apiKey":"not-seerr"}}`)
+	write("bazarr/config/config.yaml", "general:\n  port: 6767\n  ip: 0.0.0.0\nauth:\n  apikey: bazarr-key\n  type: null\n")
+	write("mylar3/config.ini", "[Interface]\nhttp_port = 8090\n[API]\napi_enabled = True\napi_key = mylar-key\n")
 	write("sonarr/a/b/c/d/config.xml", `<Config><ApiKey>too-deep</ApiKey><InstanceName>Sonarr</InstanceName></Config>`)
 	write("broken/sonarr/config.xml", `not xml at all`)
 
@@ -31,7 +33,8 @@ func TestScanConfigKeys(t *testing.T) {
 		got[k.From] = k.Kind + ":" + k.Key
 	}
 	want := map[string]string{"sonarr/config.xml": "sonarr:sonarr-key", "radarr/config.xml": "radarr:radarr-key", "radarr4k/config.xml": "radarr:radarr4k-key",
-		"jellyseerr/settings.json": "seerr:seerr-key", "tautulli/config.ini": "tautulli:tautulli-key"}
+		"jellyseerr/settings.json": "seerr:seerr-key", "tautulli/config.ini": "tautulli:tautulli-key", "prowlarr/config.xml": "prowlarr:prowlarr-key",
+		"bazarr/config/config.yaml": "bazarr:bazarr-key", "mylar3/config.ini": "mylar:mylar-key"}
 	if len(got) != len(want) {
 		t.Fatalf("found %v", got)
 	}

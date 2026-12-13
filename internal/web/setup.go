@@ -352,7 +352,9 @@ func (s *Server) setupScan(w http.ResponseWriter, r *http.Request) {
 		add(m.URL)
 	}
 	c := s.cfg.Shelf
-	for _, u := range []string{s.cfg.SeerrURL, s.cfg.TautulliURL, s.cfg.CrossWatchURL, s.cfg.PlektURL, c.AudiobookshelfURL, c.KomgaURL, c.KavitaURL, c.RommURL} {
+	m := s.cfg.More
+	for _, u := range []string{s.cfg.SeerrURL, s.cfg.TautulliURL, s.cfg.CrossWatchURL, s.cfg.PlektURL, c.AudiobookshelfURL, c.KomgaURL, c.KavitaURL, c.RommURL,
+		m.LidarrURL, m.ReadarrURL, m.ProwlarrURL, m.BazarrURL, m.MylarURL} {
 		if u != "" {
 			add(u)
 		}
@@ -407,6 +409,9 @@ func appKeys(kind, addr string) (urlKey, keyKey, nameKey string, ok bool) {
 		return "SEERR_URL", "SEERR_API_KEY", "", true
 	case "tautulli":
 		return "TAUTULLI_URL", "TAUTULLI_API_KEY", "", true
+	case "lidarr", "readarr", "prowlarr", "bazarr", "mylar":
+		p := strings.ToUpper(kind)
+		return p + "_URL", p + "_API_KEY", "", true
 	case "floppy":
 		return "FLOPPY_URL", "FLOPPY_TOKEN", "", true
 	case "crosswatch":

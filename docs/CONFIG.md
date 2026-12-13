@@ -70,7 +70,8 @@ your network instead of going out and back in.
 **`APP_CONFIG_DIR`**: Where are your other apps' config folders mounted?
 Optional. Default `/configs`. Mount the folder that holds them read-only, for
 example `- /opt/appdata:/configs:ro`, and Setup connects Sonarr, Radarr,
-Whisparr, Jellyseerr or Overseerr, and Tautulli in one click, reading each
+Whisparr, Lidarr, Readarr, Prowlarr, Bazarr, Mylar3, Jellyseerr or Overseerr,
+and Tautulli in one click, reading each
 key from that app's own config file (`config.xml`, `settings.json`,
 `config.ini`). Nothing there is ever written, and a key is only sent to the
 app it belongs to. Other apps still need their key pasted once.
@@ -254,6 +255,22 @@ press **Turn on** for an instance. That adds a connection named
 there. The app tests the address before saving, so set `PRIVATE_URL` first
 if it can't reach `BASE_URL`. To add it by hand, create a Webhook connection
 with the address Setup shows. The scheduled scan keeps running as a backup.
+
+### Lidarr, Readarr, Mylar3, Prowlarr and Bazarr (optional)
+
+BackTrackarr only reads these. Setup's **Find my apps** finds them, and with
+`APP_CONFIG_DIR` mounted it reads their keys too (`config.xml`, Bazarr's
+`config.yaml`, Mylar3's `config.ini`).
+
+| Setting | What it does |
+|---|---|
+| `LIDARR_URL`, `LIDARR_API_KEY` | Album releases on the Calendar. |
+| `READARR_URL`, `READARR_API_KEY` | Book releases on the Calendar. |
+| `MYLAR_URL`, `MYLAR_API_KEY` | New comic issues on the Calendar. Turn the API on in Mylar3's Settings, Web Interface. |
+| `PROWLARR_URL`, `PROWLARR_API_KEY` | Indexer problems on the Health page. |
+| `BAZARR_URL`, `BAZARR_API_KEY` | What's missing subtitles, on the Health page. |
+
+Frontarr uses the same connections through BackTrackarr.
 
 ---
 

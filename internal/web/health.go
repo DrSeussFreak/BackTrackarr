@@ -52,7 +52,8 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 		chosen[k] = true
 	}
 	rep := s.eng.LastHealth(ctx)
-	data := M{"Title": "Health", "Nav": "health", "Flash": takeFlash(w, r), "Report": rep, "Backups": rows,
+	others := s.eng.MoreArrHealth(ctx)
+	data := M{"Title": "Health", "Nav": "health", "Flash": takeFlash(w, r), "Report": rep, "Others": others, "Backups": rows,
 		"Size": size(stats.Size), "WAL": size(stats.WAL), "Free": size(stats.DiskFree), "Wasted": size(stats.Wasted()), "HasWaste": stats.Wasted() > 16<<20,
 		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups()),

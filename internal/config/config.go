@@ -112,6 +112,10 @@ type Config struct {
 	FrontarrKey string // the key Frontarr gave when pairing; it only reads
 	SeerrKey    string
 
+	// More *arr apps. Read-only: the Calendar, Health and Connections pages
+	// read them, and Frontarr uses them through BackTrackarr.
+	More MoreArrs
+
 	// Other trackers whose history can be imported. All read-only.
 	TautulliURL     string
 	TautulliKey     string
@@ -293,12 +297,19 @@ func Load() *Config {
 		FrontarrURL:       strings.TrimRight(env("FRONTARR_URL", ""), "/"),
 		FrontarrKey:       env("FRONTARR_API_KEY", ""),
 		SeerrKey:          env("SEERR_API_KEY", ""),
-		TautulliURL:       strings.TrimRight(env("TAUTULLI_URL", ""), "/"),
-		TautulliKey:       env("TAUTULLI_API_KEY", ""),
-		CrossWatchURL:     strings.TrimRight(env("CROSSWATCH_URL", ""), "/"),
-		CrossWatchToken:   env("CROSSWATCH_TOKEN", ""),
-		PlektURL:          strings.TrimRight(env("PLEKT_URL", ""), "/"),
-		PlektKey:          env("PLEKT_API_KEY", ""),
+		More: MoreArrs{
+			LidarrURL: strings.TrimRight(env("LIDARR_URL", ""), "/"), LidarrKey: env("LIDARR_API_KEY", ""),
+			ReadarrURL: strings.TrimRight(env("READARR_URL", ""), "/"), ReadarrKey: env("READARR_API_KEY", ""),
+			ProwlarrURL: strings.TrimRight(env("PROWLARR_URL", ""), "/"), ProwlarrKey: env("PROWLARR_API_KEY", ""),
+			BazarrURL: strings.TrimRight(env("BAZARR_URL", ""), "/"), BazarrKey: env("BAZARR_API_KEY", ""),
+			MylarURL: strings.TrimRight(env("MYLAR_URL", ""), "/"), MylarKey: env("MYLAR_API_KEY", ""),
+		},
+		TautulliURL:     strings.TrimRight(env("TAUTULLI_URL", ""), "/"),
+		TautulliKey:     env("TAUTULLI_API_KEY", ""),
+		CrossWatchURL:   strings.TrimRight(env("CROSSWATCH_URL", ""), "/"),
+		CrossWatchToken: env("CROSSWATCH_TOKEN", ""),
+		PlektURL:        strings.TrimRight(env("PLEKT_URL", ""), "/"),
+		PlektKey:        env("PLEKT_API_KEY", ""),
 
 		MDBListEnabled:      envBool("MDBLIST_ENABLED", false),
 		MDBListKey:          env("MDBLIST_API_KEY", ""),
@@ -536,4 +547,13 @@ func (c *Config) BackupInterval() time.Duration {
 		return d
 	}
 	return 24 * time.Hour
+}
+
+// MoreArrs are the *arr apps besides Sonarr, Radarr and Whisparr.
+type MoreArrs struct {
+	LidarrURL, LidarrKey     string // music: album releases on the Calendar
+	ReadarrURL, ReadarrKey   string // books: book releases on the Calendar
+	ProwlarrURL, ProwlarrKey string // indexers: problems on Health
+	BazarrURL, BazarrKey     string // subtitles: what's missing, on Health
+	MylarURL, MylarKey       string // comics: new issues on the Calendar
 }

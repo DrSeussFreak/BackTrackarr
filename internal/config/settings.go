@@ -318,10 +318,20 @@ func buildSettings() {
 	add(g, "SEERR_URL", "Jellyseerr or Overseerr address", "url", "", "")
 	add(g, "SEERR_API_KEY", "Jellyseerr or Overseerr API key", "secret", "", "From Settings, General, API Key.")
 
-	g = "Lidarr, Readarr, Prowlarr, Bazarr"
-	for _, k := range [][2]string{{"LIDARR", "Lidarr"}, {"READARR", "Readarr"}, {"PROWLARR", "Prowlarr"}, {"BAZARR", "Bazarr"}} {
-		add(g, k[0]+"_URL", k[1]+" address", "url", "", "Kept here for Frontarr, which shows its queue and health and adds titles with it. Frontarr fills it in by itself when you pair them.")
-		add(g, k[0]+"_API_KEY", k[1]+" API key", "secret", "", "From "+k[1]+"'s Settings, General.")
+	g = "Music, books, comics, indexers and subtitles"
+	for _, k := range [][3]string{
+		{"LIDARR", "Lidarr", "Album releases go on the Calendar."},
+		{"READARR", "Readarr", "Book releases go on the Calendar."},
+		{"MYLAR", "Mylar3", "New comic issues go on the Calendar."},
+		{"PROWLARR", "Prowlarr", "Indexer problems show on Health."},
+		{"BAZARR", "Bazarr", "Missing subtitles show on Health."},
+	} {
+		add(g, k[0]+"_URL", k[1]+" address", "url", "", k[2]+" Setup's Find my apps fills it in, and Frontarr uses it through here.")
+		where := "From " + k[1] + "'s Settings, General."
+		if k[0] == "MYLAR" {
+			where = "From Mylar3's Settings, Web Interface, API (turn the API on)."
+		}
+		add(g, k[0]+"_API_KEY", k[1]+" API key", "secret", "", where)
 	}
 
 	g = "Books and audiobooks"

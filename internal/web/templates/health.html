@@ -35,6 +35,17 @@
     <span class="muted small">Runs every night around 4 a.m. A thorough check, with a test of every backup, runs weekly.</span></form>
 </section>
 
+{{with .Others}}
+<section class="panel">
+  <h2>Indexers and subtitles</h2>
+  {{range .}}
+  <p><b>{{.App}}</b> <span class="{{if .OK}}ok{{else}}warn{{end}}">{{if .OK}}●{{else}}▲{{end}} {{.Headline}}</span></p>
+  {{with .Details}}<ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{end}}
+  <p class="muted small">Read from Prowlarr and Bazarr, at most every five minutes. Fix anything listed in that app.</p>
+</section>
+{{end}}
+
 <section class="panel">
   <h2>Backups</h2>
   {{if .Backups}}
