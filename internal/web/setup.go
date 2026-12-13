@@ -50,6 +50,9 @@ func (s *Server) routesSetup(admin *http.ServeMux) {
 	admin.HandleFunc("GET /setup/arr/hooks", s.setupArrHooks)
 	admin.HandleFunc("POST /setup/arr/hooks", s.setupArrHookOn)
 	admin.HandleFunc("POST /recs/{id}/seerr", s.recToSeerr)
+	admin.HandleFunc("GET /frontarr/play", s.frontarrPlay)
+	admin.HandleFunc("GET /frontarr/pair", s.pairPage)
+	admin.HandleFunc("POST /frontarr/pair/{id}/{do}", s.pairAnswer)
 }
 
 func jsonFail(w http.ResponseWriter, code int, msg string) {

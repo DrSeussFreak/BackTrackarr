@@ -118,7 +118,7 @@
         <div class="rec-main">
         <div class="rec-head"><span class="tag {{if eq .Kind "movie"}}movie{{else}}episode{{end}}">{{.Kind}}</span>{{if .InPlex}}<a class="title" href="{{kindurl .Kind .Title .Year}}"><b>{{.Title}}</b></a>{{else}}<a class="title" href="{{if .IMDB}}https://www.imdb.com/title/{{.IMDB}}/{{else}}{{imdbfind .Title}}{{end}}" target="_blank" rel="noopener"><b>{{.Title}}</b></a>{{end}}{{if .Year}} <span class="muted">({{.Year}})</span>{{end}}</div>
         <div>
-          {{if .InPlex}}<span class="tag" title="Already in your Plex library">in Plex</span>{{end}}
+          {{if .InPlex}}<span class="tag" title="Already in your Plex library">in Plex</span>{{if $.HasFrontarr}} <a class="tag" href="/frontarr/play?kind={{.Kind}}&amp;title={{.Title}}&amp;year={{.Year}}" target="_blank" rel="noopener" title="Open it in Frontarr">Play in Frontarr</a>{{end}}{{end}}
           {{$t := .Title}}{{$b := badges .Providers}}
           {{range $b.Show}}<a class="tag {{if mine .}}ok{{end}}" href="{{watchlink . $t}}" target="_blank" rel="noopener" title="Find it on {{.}}">{{.}}</a>{{end}}
           {{if $b.More}}<details class="more-tags"><summary>+ {{len $b.More}} more</summary>{{range $b.More}}<a class="tag" href="{{watchlink . $t}}" target="_blank" rel="noopener" title="Find it on {{.}}">{{.}}</a>{{end}}</details>{{end}}

@@ -197,7 +197,7 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	every := s.eng.RecRefreshEvery()
 	data := M{"Title": "Recommendations", "Nav": "recs", "Users": users, "User": user,
-		"Providers": s.eng.AIProviders(), "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "Cfg": s.cfg,
+		"Providers": s.eng.AIProviders(), "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "HasFrontarr": s.frontarrAddr() != "", "Cfg": s.cfg,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r),
 		"SourceGroups": groups, "SourcesChecked": checked, "SourcesTotal": len(sources), "Ignored": ignored, "IgnoredTotal": ignoredTotal, "IgnoredFind": find, "IgnoredShown": ignoredShown,
 		"Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "LastRun": last, "RefreshHours": int(every.Hours()),

@@ -551,6 +551,8 @@ func (e *Engine) connProbes() []*ConnProbe {
 				t.warn("Kodi answers, but reading it is switched off", "Turn on Read Kodi in Settings.")
 			}
 		}},
+		{ID: "frontarr", Name: "Frontarr", Group: history, Keys: []string{"FRONTARR_URL"}, addr: "FRONTARR_URL", needs: []string{"FRONTARR_URL"},
+			run: func(t *connRun) { t.get(base(t.v("FRONTARR_URL"))+"/healthz", nil, nil) }},
 		simple("seerr", "Jellyseerr or Overseerr", history, "SEERR_URL", "SEERR_API_KEY", func(t *connRun, b, k string) {
 			var st struct {
 				Version string `json:"version"`

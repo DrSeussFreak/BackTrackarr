@@ -107,8 +107,9 @@ type Config struct {
 
 	Shelf ShelfConfig // books, audiobooks and games
 
-	SeerrURL string // Jellyseerr or Overseerr
-	SeerrKey string
+	SeerrURL    string // Jellyseerr or Overseerr
+	FrontarrURL string // Frontarr, for "Play in Frontarr"
+	SeerrKey    string
 
 	// Other trackers whose history can be imported. All read-only.
 	TautulliURL     string
@@ -288,6 +289,7 @@ func Load() *Config {
 		EnvFile:           envFile,
 		TimeZone:          env("TZ", ""),
 		SeerrURL:          strings.TrimRight(env("SEERR_URL", ""), "/"),
+		FrontarrURL:       strings.TrimRight(env("FRONTARR_URL", ""), "/"),
 		SeerrKey:          env("SEERR_API_KEY", ""),
 		TautulliURL:       strings.TrimRight(env("TAUTULLI_URL", ""), "/"),
 		TautulliKey:       env("TAUTULLI_API_KEY", ""),

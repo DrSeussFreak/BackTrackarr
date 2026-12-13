@@ -313,6 +313,7 @@ func buildSettings() {
 	add(g, "MAL_CLIENT_SECRET", "MyAnimeList client secret", "secret", "", "Only if your MyAnimeList app has one (web apps do).")
 
 	g = "Requests"
+	add(g, "FRONTARR_URL", "Frontarr address", "url", "", "The address you open Frontarr at, for the Play in Frontarr links. For Frontarr to show suggestions from here, make an API key below and paste it into Frontarr under Connections.")
 	add(g, "SEERR_URL", "Jellyseerr or Overseerr address", "url", "", "")
 	add(g, "SEERR_API_KEY", "Jellyseerr or Overseerr API key", "secret", "", "From Settings, General, API Key.")
 
