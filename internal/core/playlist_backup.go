@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -102,14 +104,32 @@ func (e *Engine) WritePlaylistBackup(ctx context.Context, w io.Writer) error {
 
 // writePlaylistBackup writes every playlist. created "" makes a fingerprint
 // of the contents instead of a file: no time made and no last-seen times.
+//
+// It writes one playlist at a time: holding them all, with every earlier
+// version, took more than a 128 MB container has, so it was stopped and
+// restarted every few minutes (December 2026).
 func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created string) error {
 	lists, err := e.st.Lists(ctx, "", "playlist", "")
 	if err != nil {
 		return err
 	}
-	b := PlaylistBackup{Format: PlaylistBackupFormat, Version: 1, Created: created,
-		App: "BackTrackarr " + model.Version, Playlists: []BackupPlaylist{}}
+	bw := bufio.NewWriter(w)
+	head, err := json.Marshal(PlaylistBackup{Format: PlaylistBackupFormat, Version: 1, Created: created, App: "BackTrackarr " + model.Version})
+	if err != nil {
+		return err
+	}
+	// {"format":…,"app":…,"playlists":null} becomes {…,"playlists":[ … ]}.
+	const tail = `"playlists":null}`
+	if !bytes.HasSuffix(head, []byte(tail)) {
+		return errors.New("playlists backup: unexpected header")
+	}
+	bw.Write(head[:len(head)-len(tail)])
+	bw.WriteString("\"playlists\":[\n")
+	first := true
 	for _, short := range lists {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		l, err := e.st.GetList(ctx, short.ID)
 		if err != nil {
 			return err
@@ -129,11 +149,20 @@ func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created s
 			// archiver last saw the playlist, which moves on every run.
 			l.SeenAt = 0
 		}
-		b.Playlists = append(b.Playlists, BackupPlaylist{PlexList: *l, Versions: vs})
+		one, err := json.Marshal(BackupPlaylist{PlexList: *l, Versions: vs})
+		if err != nil {
+			return err
+		}
+		if !first {
+			bw.WriteString(",\n")
+		}
+		first = false
+		if _, err := bw.Write(one); err != nil {
+			return err
+		}
 	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", " ")
-	return enc.Encode(b)
+	bw.WriteString("\n]}\n")
+	return bw.Flush()
 }
 
 // ReadPlaylistBackup reads a playlists backup file.
