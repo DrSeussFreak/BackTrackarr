@@ -19,7 +19,9 @@
 >   be redirected to another host.
 > - **Docker user:** BackTrackarr starts as root just long enough to make `/data`
 >   its own, then runs as uid 65532 for good (`PUID`/`PGID` change it). No busybox
->   helper or `user:` line is needed; an old helper in a stack still works.
+>   helper or `user:` line is needed; an old helper in a stack still works. A stack
+>   that runs it as root on purpose (`user: "0:0"` with `cap_drop: ALL`) stays root
+>   as before; `PUID=0` says so outright.
 > - **Locked out by a saved value?** Start once with `SETTINGS_IGNORE=true` and
 >   `ADMIN_PASSWORD` set. Saved values are kept but not used until you remove it.
 >

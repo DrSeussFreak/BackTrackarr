@@ -39,6 +39,11 @@ jobs:
           docker run -d --name bt-puid -p 8792:8787 -e PUID=1000 -e PGID=1000 -v /tmp/bt-puid:/data backtrackarr:test
           up 8792 bt-puid && notroot bt-puid
           [ "$(stat -c %u:%g /tmp/bt-puid)" = 1000:1000 ]
+          # A stack that runs it as root with only DAC_OVERRIDE keeps working as root.
+          sudo mkdir -p /tmp/bt-caps && sudo touch /tmp/bt-caps/old.db && sudo chown -R root:root /tmp/bt-caps
+          docker run -d --name bt-caps -p 8793:8787 --user 0:0 --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges:true -v /tmp/bt-caps:/data backtrackarr:test
+          up 8793 bt-caps
+          docker logs bt-caps 2>&1 | grep -q "Staying root, as before"
 
   image:
     needs: test

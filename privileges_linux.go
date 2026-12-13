@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -68,9 +69,17 @@ func ownAll(dir string, uid, gid int) (int, error) {
 }
 
 // dropRoot runs before anything is opened.
+//
+// A stack that runs it as root on purpose keeps working as before: PUID=0
+// says so, and so does a container that may not change owners or users
+// (cap_drop: ALL, keeping only DAC_OVERRIDE to read other apps' files).
 func dropRoot() error {
 	dir := os.Getenv("DATA_DIR")
-	if os.Getuid() != 0 || dir == "" {
+	if os.Getuid() != 0 || dir == "" || os.Getenv("PUID") == "0" {
+		return nil
+	}
+	keep := func(why error) error {
+		fmt.Fprintf(os.Stderr, "Staying root, as before: %v. Give the container CHOWN, SETUID and SETGID, or set PUID=0 to hide this.\n", why)
 		return nil
 	}
 	uid, gid := idFromEnv("PUID"), idFromEnv("PGID")
@@ -78,6 +87,9 @@ func dropRoot() error {
 		return fmt.Errorf("data folder %s: %w", dir, err)
 	}
 	n, err := ownAll(dir, uid, gid)
+	if errors.Is(err, syscall.EPERM) {
+		return keep(fmt.Errorf("not allowed to change who owns %s", dir))
+	}
 	if err != nil {
 		return fmt.Errorf("couldn't make the data folder %s belong to %d:%d: %w", dir, uid, gid, err)
 	}
@@ -86,13 +98,14 @@ func dropRoot() error {
 	}
 	// Go applies these to every thread of the program.
 	if err := syscall.Setgroups(nil); err != nil {
-		return fmt.Errorf("setgroups: %w", err)
+		return keep(fmt.Errorf("not allowed to change user: %w", err))
 	}
 	if err := syscall.Setgid(gid); err != nil {
-		return fmt.Errorf("setgid: %w", err)
+		return keep(fmt.Errorf("not allowed to change user: %w", err))
 	}
 	if err := syscall.Setuid(uid); err != nil {
-		return fmt.Errorf("setuid: %w", err)
+		syscall.Setgid(0)
+		return keep(fmt.Errorf("not allowed to change user: %w", err))
 	}
 	if os.Getuid() == 0 || os.Geteuid() == 0 {
 		return fmt.Errorf("still root after giving it up")
