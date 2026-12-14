@@ -1,8 +1,15 @@
 {{define "content"}}
 <div class="head"><h1>Settings</h1></div>
-<p class="row"><a class="btn ghost" href="/appearance">🎨 Appearance</a> <span class="muted small">Colours, font, text size, light or dark, and custom CSS.</span></p>
 {{if .Ignored}}<p class="flash">SETTINGS_IGNORE is on, so saved settings are not being used. Remove it and restart when you're done.</p>{{end}}
-<p class="muted small">Saved values replace environment variables and apply within a few seconds, with no redeploy. Secrets are never shown again: leave a secret blank to keep it. They are stored unencrypted in the database and its backups, so keep the data volume private.</p>
+<nav class="tabs" id="settings-tabs" aria-label="Parts of Settings">
+  <a href="#apps" data-tab="apps">Apps</a>
+  <a href="#people" data-tab="people">People</a>
+  <a href="#account" data-tab="account">Sign-in and backup</a>
+  <a href="#all-settings" data-tab="all">All settings</a>
+  <a href="/appearance">Appearance ↗</a>
+  <a href="/notifications">Notifications ↗</a>
+</nav>
+<div class="tabpane" data-pane="apps">
 <section class="panel" id="apps">
   <h2>Connected apps</h2>
   <p class="small">Every app and service BackTrackarr uses now. Stopped using one? Press <b>Remove</b>: its address, keys and sign-in are cleared everywhere, and nothing more is sent to it. History it already brought in stays.</p>
@@ -38,6 +45,8 @@
 </section>
 {{end}}
 
+</div>
+<div class="tabpane" data-pane="people">
 {{with .People}}
 <section class="panel" id="people">
   <h2>People</h2>
@@ -82,8 +91,10 @@
     </div>
   </form>
 </section>
+{{else}}<p class="muted" id="people">Nobody to list yet.</p>
 {{end}}
-
+</div>
+<div class="tabpane" data-pane="account" id="account">
 <div class="grid2">
   <section class="panel">
     <h2>Sign-in password</h2>
@@ -110,8 +121,17 @@
   </section>
 </div>
 
+<section class="panel danger-zone">
+  <h2 class="bad">⚠ Advanced: Dangerous</h2>
+  <p class="small">Erase data for good: purge history, ratings, recommendations or any other section, for one person, several, or everyone, one section at a time or all at once. Also remove duplicate watches. Every action shows what it would erase first, needs a typed confirmation, and makes a backup before it starts.</p>
+  <a class="btn ghost bad" href="/settings/dangerous">Open the Dangerous page</a>
+</section>
+<p class="muted small">Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p>
+</div>
+<div class="tabpane" data-pane="all">
 <h2 id="all-settings">All settings</h2>
 <div class="settings-filter small" role="group" aria-label="Filter settings">
+  <input type="search" id="settings-search" placeholder="Search settings" aria-label="Search settings">
   <label><b>For:</b> <select id="settings-app" aria-label="Show settings for one app"><option value="">Every app</option>{{range .AppNames}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
   <b>Show:</b>
   <button type="button" class="level-filter" data-filter="all">All</button>
@@ -121,18 +141,22 @@
   <button type="button" class="level-filter level Advanced" data-filter="Advanced">Advanced</button>
   <span class="muted" id="settings-filter-note" role="status"></span>
 </div>
-<p class="muted small">Only need the basics? Click <b>Essential</b> and fill in what's there. Changes save on their own when you leave a field, except sign-in, address, webhook token and Plex write access, which need <b>Save and apply</b>. Hidden settings keep their values. Each app has a <b>Test</b> button, or see them all on <a href="/connections">Connections</a>.</p>
+<details class="small muted how-saved"><summary>How saving works</summary>
+<p>Only need the basics? Click <b>Essential</b> and fill in what's there. Changes save on their own when you leave a field, except sign-in, address, webhook token and Plex write access, which need <b>Save and apply</b>. Hidden settings keep their values. Each app has a <b>Test</b> button, or see them all on <a href="/connections">Connections</a>.</p>
+<p>Saved values replace environment variables and apply within a few seconds, with no redeploy. Secrets are never shown again: leave a secret blank to keep it. They are stored unencrypted in the database and its backups, so keep the data volume private.</p>
+</details>
 <form method="post" action="/settings" autocomplete="off" novalidate id="settings-form" data-probes="{{.ConnProbes}}">
   {{range .Groups}}
   <details class="panel" {{if eq .Name "General"}}open{{end}}>
     <summary><b>{{.Name}}</b>{{with .Help}}<span class="muted small">{{.}}</span>{{end}}</summary>
     <table>
       {{range .Rows}}
-      {{$key := .Key}}
-      <tr data-level="{{.Info.Level}}" data-key="{{.Key}}" data-type="{{.Type}}" data-app="{{.App}}">
-        <td><div class="for-app">{{.App}}</div><label for="{{.Key}}"><b>{{.Label}}</b></label>{{with .Info.Level}}<span class="level {{.}}">{{.}}</span>{{end}}
+      {{$key := .Key}}{{$inst := .Instance}}
+      {{with .AddMore}}<tr class="add-more" data-add="{{$inst}}"><td colspan="3"><button type="button" class="ghost">+ Add another {{.}}</button></td></tr>{{end}}
+      <tr data-level="{{.Info.Level}}" data-key="{{.Key}}" data-type="{{.Type}}" data-app="{{.App}}"{{if .Spare}} class="spare" data-spare="{{.Instance}}"{{end}}>
+        <td><label for="{{.Key}}"><b>{{.Label}}</b></label>{{with .Info.Level}}<span class="level {{.}}">{{.}}</span>{{end}}
           <div class="needed">{{.Info.What}}</div>
-          <div class="muted small"><b>Needed for:</b> {{.Info.Needed}}</div>{{if .Help}}<div class="muted small">{{.Help}}</div>{{end}}<div class="muted small mono">{{.Key}}</div></td>
+          <details class="more"><summary>More</summary><div class="muted small"><b>For:</b> {{.App}}. <b>Needed for:</b> {{.Info.Needed}}</div>{{if .Help}}<div class="muted small">{{.Help}}</div>{{end}}<div class="muted small mono">{{.Key}}</div></details></td>
         <td>
           {{if ne .Type "secret"}}<input type="hidden" name="was_{{.Key}}" value="{{.Value}}">{{end}}
           {{if eq .Type "bool"}}
@@ -172,11 +196,6 @@
   </div>
 </form>
 {{range .ModelPickers}}<form method="post" action="/settings/ai-models/refresh" id="ai-refresh-{{.Provider}}" hidden><input type="hidden" name="provider" value="{{.Provider}}"></form>
-{{end}}<p class="muted small">Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p>
-<section class="panel danger-zone">
-  <h2 class="bad">⚠ Advanced: Dangerous</h2>
-  <p class="small">Erase data for good: purge history, ratings, recommendations or any other section, for one person, several, or everyone, one section at a time or all at once. Also remove duplicate watches. Every action shows what it would erase first, needs a typed confirmation, and makes a backup before it starts.</p>
-  <a class="btn ghost bad" href="/settings/dangerous">Open the Dangerous page</a>
-</section>
+{{end}}</div>
 <script src="{{asset "settings.js"}}" defer></script>
 {{end}}

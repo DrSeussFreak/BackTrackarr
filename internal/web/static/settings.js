@@ -4,6 +4,42 @@
   const form = document.getElementById("settings-form");
   if (!form) return;
 
+  // ---------- parts of the page, one at a time ----------
+  const tabs = [...document.querySelectorAll("#settings-tabs [data-tab]")];
+  const panes = [...document.querySelectorAll(".tabpane")];
+  const paneOf = (hash) => {
+    const id = (hash || "").replace("#", "");
+    if (!id) return "";
+    if (id === "all-settings") return "all";
+    const el = document.getElementById(id);
+    return el ? (el.closest(".tabpane")?.dataset.pane || "") : "";
+  };
+  function showTab(name, save) {
+    if (!panes.some((p) => p.dataset.pane === name)) name = "apps";
+    panes.forEach((p) => p.classList.toggle("on", p.dataset.pane === name));
+    tabs.forEach((t) => {
+      t.classList.toggle("on", t.dataset.tab === name);
+      if (t.dataset.tab === name) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
+    });
+    if (save) { try { localStorage.setItem("settings-tab", name); } catch { /* optional */ } }
+  }
+  if (tabs.length) {
+    document.documentElement.classList.add("settings-tabbed");
+    let start = paneOf(location.hash);
+    if (!start) { try { start = localStorage.getItem("settings-tab") || ""; } catch { start = ""; } }
+    showTab(start || "apps", false);
+    tabs.forEach((t) => t.addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", t.getAttribute("href")); showTab(t.dataset.tab, true); window.scrollTo(0, 0); }));
+    window.addEventListener("hashchange", () => { const p = paneOf(location.hash); if (p) showTab(p, false); });
+  }
+
+  // ---------- one server shown, more on request ----------
+  form.querySelectorAll("tr.add-more button").forEach((b) => b.addEventListener("click", () => {
+    const row = b.closest("tr");
+    form.querySelectorAll('tr.spare[data-spare="' + row.dataset.add + '"]').forEach((r) => r.classList.remove("spare"));
+    row.remove();
+    form.querySelector('tr[data-spare="' + row.dataset.add + '"] input')?.focus();
+  }));
+
   // ---------- filter ----------
   const buttons = [...document.querySelectorAll("[data-filter]")];
   const groups = [...form.querySelectorAll("details.panel")];
@@ -11,22 +47,28 @@
   const note = document.getElementById("settings-filter-note");
   const remember = (v) => { try { localStorage.setItem("settings-filter", v); } catch { /* optional */ } };
   const appPick = document.getElementById("settings-app");
+  const search = document.getElementById("settings-search");
   let level = "all";
   const recalled = () => { try { return localStorage.getItem("settings-filter") || "all"; } catch { return "all"; } };
 
   function applyFilter(want, save) {
     level = buttons.some((b) => b.dataset.filter === want) ? want : "all";
     const app = appPick ? appPick.value : "";
+    const words = (search ? search.value : "").toLowerCase().split(/\s+/).filter(Boolean);
+    const filtered = level !== "all" || app || words.length > 0;
     let shown = 0;
     groups.forEach((g) => {
       let inGroup = 0;
       g.querySelectorAll("tr[data-level]").forEach((row) => {
-        const match = (level === "all" || row.dataset.level === level) && (!app || row.dataset.app === app);
+        const text = words.length ? row.textContent.toLowerCase() + " " + row.dataset.app.toLowerCase() : "";
+        const match = (level === "all" || row.dataset.level === level) && (!app || row.dataset.app === app) && words.every((w) => text.includes(w)) &&
+          !(row.classList.contains("spare") && filtered);
         row.hidden = !match;
         if (match) inGroup++;
       });
       g.hidden = inGroup === 0;
-      g.open = level === "all" && !app ? defaultOpen.get(g) : inGroup > 0;
+      g.open = !filtered ? defaultOpen.get(g) : inGroup > 0;
+      g.querySelectorAll("tr.add-more").forEach((r) => { r.hidden = filtered; });
       shown += inGroup;
     });
     buttons.forEach((b) => {
@@ -34,14 +76,17 @@
       b.classList.toggle("on", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    if (note) note.textContent = level === "all" && !app ? "" : shown + (level === "all" ? "" : " " + level) + " setting" + (shown === 1 ? "" : "s") + (app ? " for " + app : "");
+    if (note) note.textContent = !filtered ? "" : shown + (level === "all" ? "" : " " + level) + " setting" + (shown === 1 ? "" : "s") + (app ? " for " + app : "");
     if (save) remember(level);
   }
   buttons.forEach((b) => b.addEventListener("click", () => applyFilter(b.dataset.filter, true)));
   applyFilter(recalled(), false);
   appPick?.addEventListener("change", () => applyFilter(level, false));
+  search?.addEventListener("input", () => applyFilter(level, false));
   document.querySelectorAll(".show-app").forEach((b) => b.addEventListener("click", () => {
     appPick.value = b.dataset.app;
+    if (search) search.value = "";
+    showTab("all", false);
     applyFilter("all", false); // all of this app's settings, whatever was picked before
     document.getElementById("all-settings")?.scrollIntoView({ block: "start" });
   }));

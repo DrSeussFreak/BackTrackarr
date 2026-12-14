@@ -88,6 +88,13 @@ func (s *Server) frontarrUseChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, frontarrChannel{ID: ch.ID, Name: ch.Name})
 }
 
+// frontarrBackups tells Frontarr how BackTrackarr's own backups stand.
+func (s *Server) frontarrBackups(w http.ResponseWriter, r *http.Request) {
+	at, good := s.eng.BackupStatus(r.Context())
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"last_at": at, "last_good": good, "every_hours": s.cfg.BackupInterval().Hours()})
+}
+
 // frontarrNotify posts one message from Frontarr to a channel in the list.
 func (s *Server) frontarrNotify(w http.ResponseWriter, r *http.Request) {
 	var in struct {

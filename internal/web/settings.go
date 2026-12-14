@@ -37,6 +37,11 @@ type settingRow struct {
 	Info   config.Info
 	App    string       // the app this setting is for
 	Model  *modelSelect // set for AI model settings
+	// Spare: part of the next empty numbered server, kept out of sight
+	// until Add another is pressed. AddMore, on its first row, is the name
+	// that button carries ("Radarr").
+	Spare   bool
+	AddMore string
 }
 
 type settingGroup struct {
@@ -45,8 +50,9 @@ type settingGroup struct {
 	Rows []settingRow
 }
 
-// visibleSettings hides numbered servers until the one before is configured,
-// so the page shows one empty slot per kind rather than nine.
+// visibleSettings shows each kind's first server and the ones that are set
+// up. The next empty one comes along marked spare: the page keeps it out of
+// sight behind an Add another button, rather than showing nine empty slots.
 func visibleSettings() []settingGroup {
 	all := config.Settings()
 	hasURL := map[string]bool{}
@@ -59,13 +65,22 @@ func visibleSettings() []settingGroup {
 	}
 	var out []settingGroup
 	for _, c := range all {
-		alwaysSecond := c.Number == 2 && (c.Instance == "SONARR" || c.Instance == "RADARR")
-		if c.Instance != "" && c.Number > 1 && !alwaysSecond &&
-			!hasURL[c.Instance+"|"+string(rune('0'+c.Number))] && !hasURL[c.Instance+"|"+string(rune('0'+c.Number-1))] {
-			continue
+		spare := false
+		if c.Instance != "" && c.Number > 1 && !hasURL[c.Instance+"|"+string(rune('0'+c.Number))] {
+			// Empty: only the one right after the last server in use is offered.
+			if c.Number > 2 && !hasURL[c.Instance+"|"+string(rune('0'+c.Number-1))] {
+				continue
+			}
+			spare = true
 		}
 		v, src := config.Current(c)
-		row := settingRow{Setting: c, Value: v, Source: src, IsSet: v != "", Info: config.InfoFor(c), App: config.AppName(c.Key)}
+		row := settingRow{Setting: c, Value: v, Source: src, IsSet: v != "", Info: config.InfoFor(c), App: config.AppName(c.Key), Spare: spare}
+		if spare && v != "" {
+			row.Spare = false // something is saved for it, so it must be seen
+		}
+		if row.Spare && strings.HasSuffix(c.Key, "_URL") {
+			row.AddMore = c.Instance[:1] + strings.ToLower(c.Instance[1:])
+		}
 		if c.Type == "secret" {
 			row.Value = ""
 		}

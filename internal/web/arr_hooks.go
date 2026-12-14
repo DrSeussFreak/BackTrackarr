@@ -123,6 +123,21 @@ func (s *Server) arrWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, M{"ok": true, "result": msg})
 }
 
+// appWebhook takes a message from any other app: Lidarr, Readarr, Prowlarr,
+// Bazarr, Jellyseerr, Tautulli, or anything that can call a webhook.
+func (s *Server) appWebhook(w http.ResponseWriter, r *http.Request) {
+	if !s.tokenOK(r) {
+		http.NotFound(w, r)
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "could not read the request", http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, M{"ok": true, "result": s.eng.AppEvent(r.Context(), r.PathValue("name"), raw)})
+}
+
 func (s *Server) setupArrHooks(w http.ResponseWriter, r *http.Request) {
 	base := s.privateURL(r)
 	rows := []arrHookRow{}

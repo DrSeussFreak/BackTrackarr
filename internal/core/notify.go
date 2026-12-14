@@ -33,6 +33,8 @@ var NotifyEvents = []NotifyEventInfo{
 	{"playing", "Someone started playing", "Playback started. Pauses and resumes don't count again.", 0x58a6ff, true},
 	{"ready", "A new episode is ready", "An episode Sonarr expected has aired and its file has arrived.", 0xfb923c, false},
 	{"digest", "Coming soon, once a day", "Each morning, what airs or releases in the next two days.", 0xa371f7, false},
+	{"backup", "A backup finished", "Each scheduled backup of BackTrackarr's own database that was made and passed its check.", 0x3fb950, false},
+	{"backup_failed", "A backup failed", "A scheduled backup couldn't be made, or its copy failed its check twice.", 0xf85149, false},
 	{"deleted", "Auto-delete removed a recording", "Each DVR recording auto-delete or Delete now removes from Plex. Files removed through Sonarr or Radarr are announced by those apps, below.", 0x8b949e, false},
 	{"delete_failed", "Auto-delete couldn't remove a file", "A delete that Sonarr, Radarr or Plex refused.", 0xf85149, false},
 	{"alert", "Something needs attention", "The alerts shown at the top of every page: backups, health checks, the database.", 0xf85149, false},

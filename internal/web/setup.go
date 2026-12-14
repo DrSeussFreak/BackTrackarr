@@ -64,6 +64,7 @@ func (s *Server) routesSetup(admin *http.ServeMux) {
 	admin.HandleFunc("GET /api/frontarr/notify/channels", s.frontarrChannels)
 	admin.HandleFunc("POST /api/frontarr/notify/channels", s.frontarrUseChannel)
 	admin.HandleFunc("POST /api/frontarr/notify", s.frontarrNotify)
+	admin.HandleFunc("GET /api/frontarr/backups", s.frontarrBackups)
 }
 
 func jsonFail(w http.ResponseWriter, code int, msg string) {

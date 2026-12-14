@@ -65,6 +65,24 @@ type arrPayload struct {
 		Title string `json:"title"`
 		Year  int    `json:"year"`
 	} `json:"movie"`
+	Artist *struct {
+		Name string `json:"name"`
+	} `json:"artist"`
+	Albums []struct {
+		Title string `json:"title"`
+	} `json:"albums"`
+	Album *struct {
+		Title string `json:"title"`
+	} `json:"album"`
+	Author *struct {
+		Name string `json:"name"`
+	} `json:"author"`
+	Books []struct {
+		Title string `json:"title"`
+	} `json:"books"`
+	Book *struct {
+		Title string `json:"title"`
+	} `json:"book"`
 	Episodes []struct {
 		Season  int    `json:"seasonNumber"`
 		Episode int    `json:"episodeNumber"`
@@ -107,7 +125,17 @@ func arrTrigger(p arrPayload) string {
 			return "upgrade"
 		}
 		return "import"
-	case "Rename":
+	case "AlbumDownload", "TrackDownload", "BookDownload", "BookFileImported":
+		return "import"
+	case "DownloadFailure", "ImportFailure", "DownloadFailed", "ImportFailed":
+		return "manual"
+	case "ArtistAdd", "ArtistAdded", "AuthorAdd", "AuthorAdded", "AlbumAdd", "BookAdd":
+		return "added"
+	case "ArtistDelete", "AlbumDelete", "AuthorDelete", "BookDelete":
+		return "deleted"
+	case "TrackFileDelete", "BookFileDelete":
+		return "file_deleted"
+	case "Rename", "Retag", "TrackRetag", "BookRetag":
 		return "rename"
 	case "SeriesAdd", "MovieAdded", "MovieAdd":
 		return "added"
@@ -159,6 +187,24 @@ func arrSubject(p arrPayload) (subject, link string) {
 			subject += fmt.Sprintf(" (%d)", p.Movie.Year)
 		}
 		link = "/find?" + url.Values{"kind": {"movie"}, "q": {p.Movie.Title}}.Encode()
+	case p.Artist != nil && p.Artist.Name != "":
+		subject = p.Artist.Name
+		if p.Album != nil && p.Album.Title != "" {
+			subject += ": " + p.Album.Title
+		} else if len(p.Albums) == 1 {
+			subject += ": " + p.Albums[0].Title
+		} else if len(p.Albums) > 1 {
+			subject += fmt.Sprintf(", %d albums", len(p.Albums))
+		}
+	case p.Author != nil && p.Author.Name != "":
+		subject = p.Author.Name
+		if p.Book != nil && p.Book.Title != "" {
+			subject += ": " + p.Book.Title
+		} else if len(p.Books) == 1 {
+			subject += ": " + p.Books[0].Title
+		} else if len(p.Books) > 1 {
+			subject += fmt.Sprintf(", %d books", len(p.Books))
+		}
 	}
 	return subject, link
 }
@@ -278,24 +324,9 @@ func arrNotice(instance string, body []byte) (n Notice, trigger string, ok bool)
 
 // notifyArr announces one webhook event, if its instance and trigger are on.
 func (e *Engine) notifyArr(ctx context.Context, instance string, body []byte) {
-	rule, ok := e.NotifySettings(ctx).Arr[instance]
-	if !ok || !rule.On {
-		return
-	}
 	n, trigger, ok := arrNotice(instance, body)
 	if !ok {
 		return
 	}
-	t := rule.Triggers[trigger]
-	if t.Off {
-		return
-	}
-	n.Channel, n.Mention = rule.Channel, rule.Mention
-	if t.Channel != "" {
-		n.Channel = t.Channel
-	}
-	if n.Channel == "" {
-		return
-	}
-	e.Notify(n)
+	e.sendFrom(ctx, instance, trigger, n)
 }

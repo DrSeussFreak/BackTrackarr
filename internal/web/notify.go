@@ -28,6 +28,11 @@ const discordPick = "discord:"
 // notifyArrRow is one Sonarr, Radarr or Whisparr on the page.
 type notifyArrRow struct {
 	Name, Kind string
+	Key        string // its key in the saved settings and the form
+	App        bool   // not a Sonarr, Radarr or Whisparr instance
+	Address    string // where the app sends to; "" needs none
+	Steps      string
+	LastSeen   int64
 	Rule       core.ArrNotify
 	Hook       core.ArrHook
 	Triggers   []notifyTriggerRow
@@ -71,9 +76,27 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	var arrs []notifyArrRow
 	for _, in := range s.cfg.Arr {
-		row := notifyArrRow{Name: in.Name, Kind: in.Kind, Rule: set.Arr[in.Name], Hook: hooks[in.Name]}
+		row := notifyArrRow{Name: in.Name, Key: in.Name, Kind: in.Kind, Rule: set.Arr[in.Name], Hook: hooks[in.Name]}
 		for _, t := range core.ArrTriggers {
 			row.Triggers = append(row.Triggers, notifyTriggerRow{t, row.Rule.Triggers[t.ID]})
+		}
+		arrs = append(arrs, row)
+	}
+	// Every other app that can report here.
+	for _, a := range s.eng.AppSenders(ctx) {
+		row := notifyArrRow{Name: a.Name, Key: a.Key(), App: true, Rule: set.Arr[a.Key()], Steps: a.Steps, LastSeen: a.LastSeen}
+		if a.Steps != "" {
+			row.Address = core.AppHookURL(s.privateURL(r), a.ID, s.cfg.WebhookToken)
+			if a.Scheme != "" { // Apprise: json:// for http, jsons:// for https
+				row.Address = strings.Replace(strings.Replace(row.Address, "https://", a.Scheme+"s://", 1), "http://", a.Scheme+"://", 1)
+			}
+		}
+		for _, t := range a.Triggers {
+			tr, saved := row.Rule.Triggers[t.ID]
+			if !saved && a.ID == "plex" && t.ID == "added" {
+				tr.Off = true // new episodes are already announced
+			}
+			row.Triggers = append(row.Triggers, notifyTriggerRow{t, tr})
 		}
 		arrs = append(arrs, row)
 	}
@@ -285,7 +308,7 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		if !valid[a.Channel] {
 			a.Channel, a.On = "", false
 		}
-		for _, t := range core.ArrTriggers {
+		for _, t := range s.eng.SenderTriggers(ctx, name) {
 			tr := core.ArrTriggerRule{Off: r.PostForm.Get("arr_t|"+name+"|"+t.ID) != "1", Channel: r.PostForm.Get("arr_tc|" + name + "|" + t.ID)}
 			if !valid[tr.Channel] {
 				tr.Channel = ""

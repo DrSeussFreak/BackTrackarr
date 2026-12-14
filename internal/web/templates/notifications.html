@@ -64,26 +64,30 @@
   </table></div>
   <p class="muted small">@mention: <code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). "Only for": pick nobody for everyone. The same event about the same title isn't repeated within 10 minutes.</p>
   {{if .Arrs}}
-  <h2 id="arr">From Sonarr and Radarr</h2>
-  <p class="muted small">Each app tells BackTrackarr what it does, and BackTrackarr tells you, so the apps need no Discord connection of their own. Tick an app, choose its channel, then untick anything you don't want or send it somewhere else.</p>
+  <h2 id="arr">From your other apps</h2>
+  <p class="muted small">Each app tells BackTrackarr what it does, and BackTrackarr tells you, so the apps need no Discord connection of their own. Switch an app on, choose its channel, then untick anything you don't want or send it somewhere else.</p>
   {{range .Arrs}}{{$a := .}}
   <fieldset class="arr-notify">
-    <input type="hidden" name="arr" value="{{.Name}}">
+    <input type="hidden" name="arr" value="{{.Key}}">
     <div class="row">
-      <label class="check switch"><input type="checkbox" name="arr_on|{{.Name}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
-      <label class="small">to <select name="arr_channel|{{.Name}}" aria-label="Channel for {{.Name}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
-      <label class="small">@mention <input name="arr_mention|{{.Name}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
+      <label class="check switch"><input type="checkbox" name="arr_on|{{.Key}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
+      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
+      <label class="small">@mention <input name="arr_mention|{{.Key}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
     </div>
-    {{if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
+    {{if .App}}
+      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.</p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
+      {{if .Address}}<details class="small"><summary>How to connect it</summary><p>{{.Steps}}</p><p><input readonly value="{{.Address}}" aria-label="Address for {{.Name}}" onfocus="this.select()" style="width:100%"></p><p class="muted">Anyone with this address can post here, so keep it private.</p></details>
+      {{else}}<p class="muted small">Sent through the webhook Plex already has, set on <a href="/setup#plex">Setup</a>. Plex only sends these with a Plex Pass.</p>{{end}}
+    {{else if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
     {{else if eq .Hook.State "error"}}<p class="warn small">{{.Hook.Problem}}</p>
     {{else}}<p class="warn small">{{.Name}} isn't telling BackTrackarr anything yet, so nothing can be sent. <button class="ghost" form="hook-{{.Name}}">Connect it</button></p>{{end}}
-    <details {{if .Rule.On}}open{{end}}>
+    <details>
       <summary class="small">What {{.Name}} sends</summary>
       <div class="scroll"><table>
         <thead><tr><th>Send</th><th>To</th></tr></thead>
         <tbody>{{range .Triggers}}{{$t := .}}<tr>
-          <td><label class="check"><input type="checkbox" name="arr_t|{{$a.Name}}|{{.ID}}" value="1" {{if not .Rule.Off}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
-          <td><select name="arr_tc|{{$a.Name}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
+          <td><label class="check"><input type="checkbox" name="arr_t|{{$a.Key}}|{{.ID}}" value="1" {{if not .Rule.Off}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
+          <td><select name="arr_tc|{{$a.Key}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
         </tr>{{end}}</tbody>
       </table></div>
     </details>
@@ -92,6 +96,6 @@
   <button>Save</button>
   {{end}}
 </form>
-{{range .Arrs}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}
+{{range .Arrs}}{{if not .App}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}{{end}}
 {{end}}
 {{end}}

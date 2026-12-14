@@ -146,6 +146,7 @@ func (e *Engine) HandlePlexWebhook(ctx context.Context, raw []byte) error {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return fmt.Errorf("bad payload: %w", err)
 	}
+	e.plexNotice(ctx, raw)
 	act, ok := webhookActions[p.Event]
 	if !ok {
 		return nil
@@ -664,15 +665,20 @@ func (e *Engine) RunBackups(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		wait := time.Duration(0)
+		wait, failed := time.Duration(0), false
 		if err := e.BackupNow(ctx, func(msg string) { e.log.Info("backup", "status", msg) }); err != nil {
 			e.log.Error("backup", "err", err)
+			failed = true
+			e.Notify(Notice{Event: "backup_failed", Title: "BackTrackarr's backup failed", Description: err.Error(), URL: "/health", Dedupe: "backup"})
 			if ctx.Err() == nil && !e.backupSaved(ctx) {
 				wait = min(time.Hour, e.cfg.BackupInterval()) // nothing was saved: try again soon
 			}
 		}
 		if wait == 0 {
 			wait = e.nextBackup(ctx, time.Now())
+			if _, good := e.BackupStatus(ctx); !failed {
+				e.Notify(Notice{Event: "backup", Title: "BackTrackarr backed itself up", Fields: [][2]string{{"Copy", good}}, URL: "/health"})
+			}
 		}
 		t.Reset(wait)
 	}

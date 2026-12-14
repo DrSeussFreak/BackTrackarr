@@ -192,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("POST /webhook/plex/{token}", s.plexWebhook)
 	root.HandleFunc("POST /webhook/arr/{instance}/{token}", s.arrWebhook)
+	root.HandleFunc("POST /webhook/app/{name}/{token}", s.appWebhook)
 	root.HandleFunc("POST /pair/frontarr", s.pairAskIn)
 	root.HandleFunc("GET /pair/frontarr/{id}", s.pairCheck)
 	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

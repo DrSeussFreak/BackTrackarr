@@ -433,6 +433,16 @@ Webhooks*; it reads no messages.
 Every channel picker on the page also lists the Discord channels not added
 yet; choosing one adds it when you save.
 
+Every other app reports the same way, each to its own channel: Lidarr,
+Readarr and Prowlarr through a webhook connection, Bazarr through its JSON
+notifier, Jellyseerr, Overseerr and Tautulli through their webhooks, and
+anything else that can call a webhook or uses Apprise, at
+`/webhook/app/<name>/<token>`. The Notifications page shows each connected
+app with the address to paste and where to paste it. Plex's own events (its
+database backup, a damaged database, a new device, something new in a
+library) come through the webhook Plex already sends. BackTrackarr's own
+backups can be announced too, when one finishes and when one fails.
+
 A paired Frontarr uses the same channels through BackTrackarr and holds no
 Discord token or webhook address of its own:
 `GET /api/frontarr/notify/channels` lists them,
