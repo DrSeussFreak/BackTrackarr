@@ -109,6 +109,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 		data["DiscordNew"] = fresh
 		if invite, err := s.eng.DiscordInvite(dctx); err == nil {
 			data["Invite"] = invite
+			data["InviteFull"], _ = s.eng.DiscordInviteFull(dctx)
 		}
 		cancel()
 	}

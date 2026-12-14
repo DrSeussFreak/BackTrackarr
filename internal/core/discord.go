@@ -72,6 +72,17 @@ func (e *Engine) discordDo(ctx context.Context, token, method, path string, in, 
 	return nil
 }
 
+// discordFullPerms is Administrator: the bot then sees every channel, the
+// private ones included, without being let into each by hand.
+const discordFullPerms = "8"
+
+// DiscordInviteFull is DiscordInvite's link asking for full access. Used on
+// a server the bot is already in, it raises the bot's access there.
+func (e *Engine) DiscordInviteFull(ctx context.Context) (string, error) {
+	link, err := e.DiscordInvite(ctx)
+	return strings.Replace(link, "permissions="+discordInvitePerms, "permissions="+discordFullPerms, 1), err
+}
+
 // DiscordInvite is the link that adds the bot to a server with just the
 // permissions it needs.
 func (e *Engine) DiscordInvite(ctx context.Context) (string, error) {

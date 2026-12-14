@@ -186,6 +186,9 @@ func TestDiscordChannelsAreReadAndUsed(t *testing.T) {
 	if link, err := e.DiscordInvite(ctx); err != nil || !strings.Contains(link, "client_id=42") || !strings.Contains(link, "permissions=536871936") {
 		t.Fatalf("invite: %q %v", link, err)
 	}
+	if link, err := e.DiscordInviteFull(ctx); err != nil || !strings.Contains(link, "client_id=42") || !strings.HasSuffix(link, "permissions=8") {
+		t.Fatalf("full invite: %q %v", link, err)
+	}
 	for i := 0; i < 2; i++ {
 		ch, err := e.DiscordUseChannel(ctx, "c1")
 		if err != nil || ch.Name != "#tv" || ch.ID == "" || ch.DiscordID != "c1" {

@@ -32,7 +32,8 @@
     </form>
     <p class="muted small">BackTrackarr makes its own webhook in the channel you pick. Nothing is posted until you choose what goes there. Every channel picker below also lists your Discord channels: choose one there and it's added when you save.</p>
     {{else if not .BotProblem}}<p class="warn small">The bot isn't in any server yet.</p>{{end}}
-    {{with .Invite}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Invite the bot to a server</b> ↗</a> <span class="muted">It asks for two permissions only: see channels, and manage webhooks.</span></p>{{end}}
+    {{with .Invite}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Invite the bot to a server</b> ↗</a> <span class="muted">It asks for two permissions only: see channels, and manage webhooks. It then sees the channels everyone can see.</span></p>{{end}}
+    {{with .InviteFull}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Give the bot full access to a server</b> ↗</a> <span class="muted">Channels missing from the list? This asks for Administrator, so the bot sees every channel, private ones included. Use it on a server the bot is already in to raise its access there. Only for servers you run.</span></p>{{end}}
     <form method="post" action="/notifications/discord" class="inline" onsubmit="return confirm('Forget the bot token? Channels you already added keep working.')"><input type="hidden" name="forget" value="1"><button class="ghost">Forget the bot token</button></form>
   {{else}}
   <p class="muted small">With a bot of your own, BackTrackarr reads your server's channel list, so you pick channels here and never copy a webhook address. It's used only to list channels and make webhooks; it reads no messages.</p>
