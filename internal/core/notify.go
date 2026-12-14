@@ -33,7 +33,7 @@ var NotifyEvents = []NotifyEventInfo{
 	{"playing", "Someone started playing", "Playback started. Pauses and resumes don't count again.", 0x58a6ff, true},
 	{"ready", "A new episode is ready", "An episode Sonarr expected has aired and its file has arrived.", 0xfb923c, false},
 	{"digest", "Coming soon, once a day", "Each morning, what airs or releases in the next two days.", 0xa371f7, false},
-	{"deleted", "Auto-delete removed a file", "Each file auto-delete or Delete now removes.", 0x8b949e, false},
+	{"deleted", "Auto-delete removed a recording", "Each DVR recording auto-delete or Delete now removes from Plex. Files removed through Sonarr or Radarr are announced by those apps, below.", 0x8b949e, false},
 	{"delete_failed", "Auto-delete couldn't remove a file", "A delete that Sonarr, Radarr or Plex refused.", 0xf85149, false},
 	{"alert", "Something needs attention", "The alerts shown at the top of every page: backups, health checks, the database.", 0xf85149, false},
 	{"job_failed", "A job failed", "An import, archive, backup or other job ended with an error.", 0xd29922, false},
@@ -66,6 +66,11 @@ type NotifySettings struct {
 	Channels   []NotifyChannel       `json:"channels"`
 	Rules      map[string]NotifyRule `json:"rules"`
 	DigestHour int                   `json:"digest_hour"` // local hour for the daily digest
+	// Arr is what each Sonarr, Radarr or Whisparr instance's own events do.
+	Arr map[string]ArrNotify `json:"arr,omitempty"`
+	// BotToken lets BackTrackarr read your Discord servers' channels, so a
+	// channel is picked from a list rather than pasted. A secret.
+	BotToken string `json:"bot_token,omitempty"`
 }
 
 const (
@@ -131,6 +136,11 @@ type Notice struct {
 	Person      string // who it is about, for rules limited to some people
 	Dedupe      string // the same Dedupe within the cooldown is sent once
 	At          time.Time
+	// Channel sends the notice to that channel whatever the rules say, with
+	// Mention; Color replaces the event's own. For notices that carry their
+	// own rule, like an instance's events.
+	Channel, Mention string
+	Color            int
 }
 
 type notifier struct {
@@ -193,6 +203,10 @@ func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) erro
 	s := e.NotifySettings(ctx)
 	rule := s.Rules[n.Event]
 	chID := rule.Channel
+	if n.Channel != "" {
+		rule = NotifyRule{On: true, Channel: n.Channel, Mention: n.Mention}
+		chID = n.Channel
+	}
 	if onlyChannel != "" {
 		chID, rule.On = onlyChannel, true
 	}
@@ -204,7 +218,7 @@ func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) erro
 	}
 	var ch *NotifyChannel
 	for i := range s.Channels {
-		if s.Channels[i].ID == chID || (chID == "" && i == 0) {
+		if s.Channels[i].ID == chID || (chID == "" && i == 0 && n.Channel == "") {
 			ch = &s.Channels[i]
 			break
 		}
@@ -239,6 +253,13 @@ func colorFor(event string) int {
 	return 0x8b949e
 }
 
+func noticeColor(n Notice) int {
+	if n.Color != 0 {
+		return n.Color
+	}
+	return colorFor(n.Event)
+}
+
 // mentionText turns what was typed into what Discord expects.
 func mentionText(m string) string {
 	m = strings.TrimSpace(m)
@@ -264,7 +285,7 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 	}
 	embed := map[string]any{
 		"title":     cut(n.Title, 250),
-		"color":     colorFor(n.Event),
+		"color":     noticeColor(n),
 		"timestamp": n.At.UTC().Format(time.RFC3339),
 		"footer":    map[string]string{"text": "BackTrackarr"},
 	}

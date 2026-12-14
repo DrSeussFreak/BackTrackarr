@@ -186,6 +186,7 @@ label.switch input:checked { background: var(--accent); border-color: var(--acce
 label.switch input:checked::after { transform: translateX(16px); background: var(--accent-ink); }
 label.switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .titledelete { margin: 4px 0 10px; }
+.arr-notify { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; margin: 0 0 12px; min-width: 0; }
 .fields { display: grid; gap: 10px; max-width: 460px; }
 .fields label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
 .fields input { color: var(--ink); width: 100%; box-sizing: border-box; }

@@ -411,6 +411,26 @@ set to go as a whole: once every episode is watched and the show has ended, it
 is removed from Sonarr with all its files. See
 [docs/MEDIA_SOURCES.md](docs/MEDIA_SOURCES.md).
 
+## Notifications
+
+The Notifications page posts to Discord when things happen: a watch, a new
+episode, an alert, a failed job. Each kind goes to the channel you choose.
+
+Sonarr, Radarr and Whisparr can also report through BackTrackarr rather than
+each having its own Discord connection. They send their events to
+BackTrackarr's webhook, and BackTrackarr posts them: grabs, imports,
+upgrades, titles added or deleted, files deleted, renames, downloads that
+need you, health problems and recoveries, and app updates. Each app has its
+own channel, and any one kind of event can go to a different channel or be
+switched off. **Connect it** on that page adds the webhook to the app with
+everything switched on. A file auto-delete removes through one of these apps
+is announced by the app's own event, once.
+
+Channels are added by pasting a Discord webhook address, or, with a Discord
+bot of your own, picked from your server's channel list: BackTrackarr then
+makes the webhook itself. The bot needs only *View Channels* and *Manage
+Webhooks*; it reads no messages.
+
 ## Recommendations (Claude and Gemini)
 
 **For you** sends a taste profile to Claude and/or Gemini, using your own

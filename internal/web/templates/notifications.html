@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>Notifications</h1></div>
-<p class="muted">Messages to Discord when things happen: someone watches something, a new episode arrives, auto-delete removes a file, something needs attention. Each kind can go to its own channel and @mention someone, as Notifiarr does, but BackTrackarr posts straight to Discord: nothing passes through anyone else.</p>
+<p class="muted">Messages to Discord when things happen: someone watches something, a new episode arrives, something needs attention, and everything Sonarr and Radarr do. Each kind can go to its own channel and @mention someone, as Notifiarr does, but BackTrackarr posts straight to Discord: nothing passes through anyone else.</p>
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
 <section class="panel">
@@ -18,6 +18,34 @@
     <button>Add channel</button>
   </form>
   <p class="muted small">In Discord: open the channel's settings, <b>Integrations</b>, <b>Webhooks</b>, <b>New Webhook</b>, then <b>Copy Webhook URL</b>. Anyone with that address can post to the channel, so it's kept private here and never shown again in full.</p>
+
+  <h3 id="discord-channels">Or pick from your Discord channels</h3>
+  {{if .HasBot}}
+    {{with .BotProblem}}<p class="bad small">{{.}}</p>{{end}}
+    {{if .Servers}}
+    <form method="post" action="/notifications/discord/add" class="row">
+      <select name="channel" aria-label="A Discord channel" required>
+        <option value="">Choose a channel…</option>
+        {{range .Servers}}<optgroup label="{{.Name}}">{{range .Channels}}<option value="{{.ID}}">#{{.Name}}{{with .Category}} ({{.}}){{end}}</option>{{end}}</optgroup>{{end}}
+      </select>
+      <button>Add this channel</button>
+    </form>
+    <p class="muted small">BackTrackarr makes its own webhook in the channel you pick. Nothing is posted until you choose what goes there.</p>
+    {{else if not .BotProblem}}<p class="warn small">The bot isn't in any server yet.</p>{{end}}
+    {{with .Invite}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Invite the bot to a server</b> ↗</a> <span class="muted">It asks for two permissions only: see channels, and manage webhooks.</span></p>{{end}}
+    <form method="post" action="/notifications/discord" class="inline" onsubmit="return confirm('Forget the bot token? Channels you already added keep working.')"><input type="hidden" name="forget" value="1"><button class="ghost">Forget the bot token</button></form>
+  {{else}}
+  <p class="muted small">With a bot of your own, BackTrackarr reads your server's channel list, so you pick channels here and never copy a webhook address. It's used only to list channels and make webhooks; it reads no messages.</p>
+  <ol class="muted small">
+    <li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Discord's developer page ↗</a> and press <b>New Application</b>. Name it BackTrackarr.</li>
+    <li>Open <b>Bot</b>, press <b>Reset Token</b>, and copy the token.</li>
+    <li>Paste it here and save. An invite link then appears to add the bot to your server.</li>
+  </ol>
+  <form method="post" action="/notifications/discord" class="row" autocomplete="off">
+    <input name="token" type="password" placeholder="Bot token" size="44" required aria-label="Discord bot token">
+    <button>Save token</button>
+  </form>
+  {{end}}
 </section>
 
 {{if .Channels}}
@@ -34,7 +62,35 @@
     </tr>{{end}}</tbody>
   </table></div>
   <p class="muted small">@mention: <code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). "Only for": pick nobody for everyone. The same event about the same title isn't repeated within 10 minutes.</p>
+  {{if .Arrs}}
+  <h2 id="arr">From Sonarr and Radarr</h2>
+  <p class="muted small">Each app tells BackTrackarr what it does, and BackTrackarr tells you, so the apps need no Discord connection of their own. Tick an app, choose its channel, then untick anything you don't want or send it somewhere else.</p>
+  {{range .Arrs}}{{$a := .}}
+  <fieldset class="arr-notify">
+    <input type="hidden" name="arr" value="{{.Name}}">
+    <div class="row">
+      <label class="check switch"><input type="checkbox" name="arr_on|{{.Name}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
+      <label class="small">to <select name="arr_channel|{{.Name}}" aria-label="Channel for {{.Name}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <label class="small">@mention <input name="arr_mention|{{.Name}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
+    </div>
+    {{if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
+    {{else if eq .Hook.State "error"}}<p class="warn small">{{.Hook.Problem}}</p>
+    {{else}}<p class="warn small">{{.Name}} isn't telling BackTrackarr anything yet, so nothing can be sent. <button class="ghost" form="hook-{{.Name}}">Connect it</button></p>{{end}}
+    <details {{if .Rule.On}}open{{end}}>
+      <summary class="small">What {{.Name}} sends</summary>
+      <div class="scroll"><table>
+        <thead><tr><th>Send</th><th>To</th></tr></thead>
+        <tbody>{{range .Triggers}}{{$t := .}}<tr>
+          <td><label class="check"><input type="checkbox" name="arr_t|{{$a.Name}}|{{.ID}}" value="1" {{if not .Rule.Off}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
+          <td><select name="arr_tc|{{$a.Name}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</select></td>
+        </tr>{{end}}</tbody>
+      </table></div>
+    </details>
+  </fieldset>
+  {{end}}
   <button>Save</button>
+  {{end}}
 </form>
+{{range .Arrs}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}
 {{end}}
 {{end}}

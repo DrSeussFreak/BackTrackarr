@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
@@ -14,6 +16,22 @@ func (s *Server) routesNotify(admin *http.ServeMux) {
 	admin.HandleFunc("POST /notifications/channel", s.notifyAddChannel)
 	admin.HandleFunc("POST /notifications/channel/remove", s.notifyRemoveChannel)
 	admin.HandleFunc("POST /notifications/test", s.notifyTest)
+	admin.HandleFunc("POST /notifications/discord", s.notifyBotToken)
+	admin.HandleFunc("POST /notifications/discord/add", s.notifyUseChannel)
+	admin.HandleFunc("POST /notifications/arr/hook", s.notifyArrHook)
+}
+
+// notifyArrRow is one Sonarr, Radarr or Whisparr on the page.
+type notifyArrRow struct {
+	Name, Kind string
+	Rule       core.ArrNotify
+	Hook       core.ArrHook
+	Triggers   []notifyTriggerRow
+}
+
+type notifyTriggerRow struct {
+	core.ArrTriggerInfo
+	Rule core.ArrTriggerRule
 }
 
 type notifyChannelRow struct {
@@ -42,8 +60,82 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	for _, ev := range core.NotifyEvents {
 		events = append(events, notifyEventRow{ev, set.Rules[ev.ID]})
 	}
-	s.render(w, "notifications", M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Events": events,
-		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r)})
+	// Each instance, with whether it sends its events here at all.
+	hooks := map[string]core.ArrHook{}
+	for _, h := range s.eng.ArrHooks(ctx, s.privateURL(r)) {
+		hooks[h.Instance] = h
+	}
+	var arrs []notifyArrRow
+	for _, in := range s.cfg.Arr {
+		row := notifyArrRow{Name: in.Name, Kind: in.Kind, Rule: set.Arr[in.Name], Hook: hooks[in.Name]}
+		for _, t := range core.ArrTriggers {
+			row.Triggers = append(row.Triggers, notifyTriggerRow{t, row.Rule.Triggers[t.ID]})
+		}
+		arrs = append(arrs, row)
+	}
+	// Your Discord channels, when a bot token lets them be read.
+	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Events": events, "Arrs": arrs,
+		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r),
+		"HasBot": set.BotToken != ""}
+	if set.BotToken != "" {
+		dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		servers, err := s.eng.DiscordServers(dctx)
+		if err != nil {
+			data["BotProblem"] = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
+		}
+		data["Servers"] = servers
+		if invite, err := s.eng.DiscordInvite(dctx); err == nil {
+			data["Invite"] = invite
+		}
+		cancel()
+	}
+	s.render(w, "notifications", data)
+}
+
+// notifyBotToken saves (or, left blank with forget ticked, removes) the bot
+// token that lets BackTrackarr read the Discord channel list.
+func (s *Server) notifyBotToken(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	set := s.eng.NotifySettings(ctx)
+	token := strings.TrimSpace(r.FormValue("token"))
+	if r.FormValue("forget") == "1" {
+		token = ""
+	} else if token == "" || strings.ContainsAny(token, " \t\r\n") {
+		s.flash(w, r, "/notifications", "Paste the bot's token first.")
+		return
+	}
+	set.BotToken = token
+	if err := s.eng.SetNotifySettings(ctx, set); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if token == "" {
+		s.flash(w, r, "/notifications", "Forgotten. The channels you already added keep working.")
+		return
+	}
+	s.flash(w, r, "/notifications", "Saved. If the bot isn't in your server yet, use the invite link, then pick a channel.")
+}
+
+// notifyUseChannel adds a channel picked from the list Discord gave.
+func (s *Server) notifyUseChannel(w http.ResponseWriter, r *http.Request) {
+	name, err := s.eng.DiscordUseChannel(r.Context(), r.FormValue("channel"))
+	if err != nil {
+		s.flash(w, r, "/notifications", "Not added: "+err.Error()+".")
+		return
+	}
+	s.flash(w, r, "/notifications", "Added "+name+". Choose what goes there below.")
+}
+
+// notifyArrHook points one instance's webhook here with every trigger on.
+// That changes the other app's settings, so it only runs from its button.
+func (s *Server) notifyArrHook(w http.ResponseWriter, r *http.Request) {
+	instance := r.FormValue("instance")
+	if err := s.eng.SetArrHook(r.Context(), instance, s.privateURL(r)); err != nil {
+		s.flash(w, r, "/notifications", strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
+		return
+	}
+	s.log.Info("arr webhook set from notifications", "instance", instance)
+	s.flash(w, r, "/notifications", instance+" now tells BackTrackarr everything it does.")
 }
 
 func (s *Server) notifyAddChannel(w http.ResponseWriter, r *http.Request) {
@@ -82,6 +174,18 @@ func (s *Server) notifyRemoveChannel(w http.ResponseWriter, r *http.Request) {
 			set.Rules[k] = rule
 		}
 	}
+	for name, a := range set.Arr {
+		if a.Channel == id {
+			a.Channel, a.On = "", false
+		}
+		for t, tr := range a.Triggers {
+			if tr.Channel == id {
+				tr.Channel = "" // back to the instance's own channel
+				a.Triggers[t] = tr
+			}
+		}
+		set.Arr[name] = a
+	}
 	if err := s.eng.SetNotifySettings(ctx, set); err != nil {
 		s.fail(w, err)
 		return
@@ -119,9 +223,42 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		}
 		set.Rules[ev.ID] = rule
 	}
+	// Each instance's own events. Only instances the form carried change.
+	valid := map[string]bool{}
+	for _, c := range set.Channels {
+		valid[c.ID] = true
+	}
+	arrOn := 0
+	for _, name := range r.PostForm["arr"] {
+		if set.Arr == nil {
+			set.Arr = map[string]core.ArrNotify{}
+		}
+		a := core.ArrNotify{On: r.PostForm.Get("arr_on|"+name) == "1", Channel: r.PostForm.Get("arr_channel|" + name),
+			Mention: strings.TrimSpace(r.PostForm.Get("arr_mention|" + name)), Triggers: map[string]core.ArrTriggerRule{}}
+		if !valid[a.Channel] {
+			a.Channel, a.On = "", false
+		}
+		for _, t := range core.ArrTriggers {
+			tr := core.ArrTriggerRule{Off: r.PostForm.Get("arr_t|"+name+"|"+t.ID) != "1", Channel: r.PostForm.Get("arr_tc|" + name + "|" + t.ID)}
+			if !valid[tr.Channel] {
+				tr.Channel = ""
+			}
+			if tr.Off || tr.Channel != "" {
+				a.Triggers[t.ID] = tr
+			}
+		}
+		if a.On {
+			arrOn++
+		}
+		set.Arr[name] = a
+	}
 	if err := s.eng.SetNotifySettings(ctx, set); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.flash(w, r, "/notifications", "Saved. "+strconv.Itoa(on)+plural(on, " kind of notification is", " kinds of notification are")+" on.")
+	msg := "Saved. " + strconv.Itoa(on) + plural(on, " kind of notification is", " kinds of notification are") + " on."
+	if arrOn > 0 {
+		msg += " " + strconv.Itoa(arrOn) + plural(arrOn, " app's", " apps'") + " own events are sent too."
+	}
+	s.flash(w, r, "/notifications", msg)
 }

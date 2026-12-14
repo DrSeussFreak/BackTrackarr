@@ -190,8 +190,10 @@ func TestArrWebhookIsAddedAndKeptCurrent(t *testing.T) {
 	if h["onDownload"] != true || h["onRename"] != true || h["onMovieDelete"] != true {
 		t.Fatalf("library events should be on: %v", h)
 	}
-	if h["onGrab"] == true || h["onSeriesDelete"] == true {
-		t.Fatalf("grabs and unsupported events stay off: %v", h)
+	// Everything the app supports is on, grabs included, so its events can
+	// be announced; what it doesn't support stays off.
+	if h["onGrab"] != true || h["onSeriesDelete"] == true {
+		t.Fatalf("supported events on, unsupported off: %v", h)
 	}
 	if _, has := h["presets"]; has {
 		t.Fatal("presets must not be sent back")

@@ -1104,6 +1104,11 @@ func (e *Engine) logDelete(ctx context.Context, r store.DeleteLogRow) {
 	status := strings.TrimSpace(r.Status)
 	switch {
 	case strings.HasPrefix(status, "deleted"):
+		// Sonarr and Radarr announce their own deletes (notify_arr.go), so
+		// one that went through them isn't announced a second time here.
+		if _, err := e.arr(r.Instance); err == nil {
+			return
+		}
 		e.Notify(Notice{Event: "deleted", Title: r.Title + " " + r.Item, URL: "/autodelete", Dedupe: r.Instance + "|" + r.Title + "|" + r.Item,
 			Fields: [][2]string{{"From", r.Instance}, {"Watched by", r.Users}}})
 	case strings.HasPrefix(status, "failed"):

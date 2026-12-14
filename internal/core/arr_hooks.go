@@ -63,6 +63,7 @@ func (e *Engine) ArrEvent(ctx context.Context, instance string, body []byte) (st
 		return "", fmt.Errorf("bad JSON: %w", err)
 	}
 	_ = e.st.SetKV(ctx, arrHookSeenKV+instance, strconv.FormatInt(time.Now().Unix(), 10))
+	e.notifyArr(ctx, instance, body)
 	it := arrHookItem{instance: instance}
 	switch {
 	case ev.Series != nil:
@@ -140,15 +141,13 @@ func (e *Engine) refreshArrItem(ctx context.Context, it arrHookItem, deleted boo
 type ArrHook struct {
 	Instance string `json:"instance"`
 	Kind     string `json:"kind"`
-	State    string `json:"state"`             // on | off | moved | error
+	State    string `json:"state"` // on | off | moved | error
+	// Partial: the webhook is on but leaves out some of what the app can
+	// report (it was added before notifications used it).
+	Partial  bool   `json:"partial,omitempty"`
 	Problem  string `json:"problem,omitempty"` // plain sentence when State is error
 	LastSeen int64  `json:"last_seen,omitempty"`
 }
-
-// arrHookEvents are the events that change what an instance holds. Each is
-// switched on only where the app offers it.
-var arrHookEvents = []string{"Download", "Upgrade", "ImportComplete", "Rename", "SeriesAdd", "SeriesDelete", "EpisodeFileDelete",
-	"EpisodeFileDeleteForUpgrade", "MovieAdded", "MovieDelete", "MovieFileDelete", "MovieFileDeleteForUpgrade"}
 
 func hookField(n map[string]any, name string) string {
 	fields, _ := n["fields"].([]any)
@@ -171,6 +170,19 @@ func setHookField(n map[string]any, name string, value any) {
 		}
 	}
 	n["fields"] = append(fields, map[string]any{"name": name, "value": value})
+}
+
+// hookLeavesOut reports whether a webhook has something the app supports
+// switched off.
+func hookLeavesOut(n map[string]any) bool {
+	for k, v := range n {
+		if ok, _ := v.(bool); ok && strings.HasPrefix(k, "supportsOn") {
+			if on, _ := n["on"+strings.TrimPrefix(k, "supportsOn")].(bool); !on {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // findHook returns this app's webhook in an instance, if it has one.
@@ -210,6 +222,7 @@ func (e *Engine) ArrHooks(ctx context.Context, base string) []ArrHook {
 				out[i].State = "off"
 			case hookField(n, "url") == ArrHookURL(base, in.Name, e.cfg.WebhookToken):
 				out[i].State = "on"
+				out[i].Partial = hookLeavesOut(n)
 			default:
 				out[i].State = "moved" // set up for an older address or token
 			}
@@ -257,10 +270,15 @@ func (e *Engine) SetArrHook(ctx context.Context, instance, base string) error {
 	}
 	setHookField(n, "url", ArrHookURL(base, instance, e.cfg.WebhookToken))
 	setHookField(n, "method", 1) // POST
-	for _, ev := range arrHookEvents {
-		if ok, _ := n["supportsOn"+ev].(bool); ok {
-			n["on"+ev] = true
+	// Everything the app can report is switched on: what changes the
+	// library and what is only worth announcing.
+	for k, v := range n {
+		if ok, _ := v.(bool); ok && strings.HasPrefix(k, "supportsOn") {
+			n["on"+strings.TrimPrefix(k, "supportsOn")] = true
 		}
+	}
+	if _, has := n["includeHealthWarnings"]; has {
+		n["includeHealthWarnings"] = true
 	}
 	if err := a.do(ctx, method, "/notification"+path, nil, n, nil); err != nil {
 		// The reply can quote the address, which holds the private token.
