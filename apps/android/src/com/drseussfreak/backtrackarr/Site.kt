@@ -271,8 +271,8 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
             return scroll
         }
         page.addView(ui.text("New titles are added to your For you list. A long list fills in over a few minutes.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), ui.dp(4)) })
-        Regex("(?s)<p class=\"bad small\"><b>The last request didn't work.</b>(.*?)<span").find(d)?.let {
-            ui.add(page, ui.text("The last request didn't work: " + Html.text(it.groupValues[1]), 14f, C.BAD), 6)
+        Regex("(?s)<p class=\"muted small\">(No new titles last time.*?)</p>").find(d)?.let {
+            ui.add(page, ui.text(Html.text(it.groupValues[1]), 14f, C.MUTED), 6)
         }
         val card = ui.card().apply { setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(14)) }
         val labels = mapOf("user" to "Whose taste", "provider" to "Which AI service to ask", "kind" to "What kind")

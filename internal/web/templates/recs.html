@@ -57,8 +57,8 @@
 
 {{with .Problem}}
 <section class="panel">
-  <p class="bad small"><b>The last request didn't work.</b> {{.Error}} <span class="muted">{{.Provider}} · {{.Model}} · {{ts .CreatedAt}}</span></p>
-  {{if .ErrorDetail}}<details class="small muted"><summary>Technical details</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}
+  <p class="muted small">No new titles last time ({{ts .CreatedAt}}): none of the AI services answered. It tries again at the next refresh.</p>
+  <details class="small muted"><summary>Why</summary><p>{{.Error}}</p>{{if .ErrorDetail}}<pre class="rec-detail">{{.ErrorDetail}}</pre>{{end}}</details>
 </section>
 {{end}}
 
@@ -174,8 +174,8 @@
         <tr>
           <td>{{ts .CreatedAt}}</td>
           <td>{{.Provider}} · {{.Model}}</td>
-          <td>{{if .Error}}<span class="bad">{{.Error}}</span>{{else}}{{.Count}} added{{end}}
-            {{if .ErrorDetail}}<details class="small muted"><summary>{{if .Error}}Technical details{{else}}Notes{{end}}</summary><pre class="rec-detail">{{.ErrorDetail}}</pre></details>{{end}}</td>
+          <td>{{if .Error}}<span class="muted">Passed to the next service</span>{{else}}{{.Count}} added{{end}}
+            {{if or .Error .ErrorDetail}}<details class="small muted"><summary>{{if .Error}}Why{{else}}Notes{{end}}</summary>{{if .Error}}<p>{{.Error}}</p>{{end}}{{if .ErrorDetail}}<pre class="rec-detail">{{.ErrorDetail}}</pre>{{end}}</details>{{end}}</td>
         </tr>
       {{end}}
       </tbody>

@@ -253,8 +253,9 @@ private struct RecommendForm: View {
 
         if let problem { FlashLine(text: problem, bad: true) }
         if let p = page.problem, let e = p.error, !e.isEmpty {
-            Text("The last request didn't work. \(e) · \([p.provider ?? "", p.model ?? "", Fmt.date(p.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))")
-                .font(.system(size: 12)).foregroundColor(Theme.bad).fixedSize(horizontal: false, vertical: true)
+            Text("No new titles last time (\(Fmt.date(p.createdAt))): none of the AI services answered. It tries again at the next refresh.")
+                .font(.system(size: 12)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                .help(e)
         }
 
         HStack {

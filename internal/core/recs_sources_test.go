@@ -220,8 +220,8 @@ func TestOneProviderFailingKeepsTheOther(t *testing.T) {
 	if g == nil || g.Error != "" || len(g.Recs) != 3 {
 		t.Fatalf("gemini run: %+v", g)
 	}
-	if last := said[len(said)-1]; !strings.Contains(last, "done with Gemini. Before it: Claude's reply couldn't be read") {
-		t.Fatalf("the job should say one provider had a problem: %q", last)
+	if all := strings.Join(said, "|"); !strings.HasSuffix(all, "Gemini (gemini-8.5-pro): 3 new recommendations") || strings.Contains(all, "couldn't") {
+		t.Fatalf("a failure passes quietly to the next service: %q", all)
 	}
 }
 
@@ -383,7 +383,7 @@ func TestServiceFallsBackToTheOtherOne(t *testing.T) {
 	if len(runs) != 2 || runs[0].Provider != "gemini" || len(runs[0].Recs) != 3 || runs[1].Error != "Claude is busy right now. Try again in a few minutes." {
 		t.Fatalf("runs: %+v %+v", runs[0], runs[1])
 	}
-	if last := said[len(said)-1]; !strings.Contains(last, "done with Gemini") {
+	if last := said[len(said)-1]; !strings.Contains(last, "Gemini (") {
 		t.Fatalf("job message: %q", last)
 	}
 }
@@ -391,11 +391,13 @@ func TestServiceFallsBackToTheOtherOne(t *testing.T) {
 func TestBadKeyDoesNotTryOtherModels(t *testing.T) {
 	f := &aiFake{}
 	f.claudeStatus = func(string, string) (int, string) { return 401, `{"error":{"message":"invalid x-api-key"}}` }
-	eng, _ := recEngine(t, f)
+	eng, st := recEngine(t, f)
 	eng.cfg.AnthropicModel, eng.cfg.GeminiKey = ModelAuto, ""
-	err := eng.Recommend(context.Background(), RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport)
-	if err == nil || err.Error() != "Claude rejected the API key. Check it in Settings." {
+	if err := eng.Recommend(context.Background(), RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
 		t.Fatalf("err: %v", err)
+	}
+	if runs, _ := st.RecRuns(context.Background(), 1); runs[0].Error != "Claude rejected the API key. Check it in Settings." {
+		t.Fatalf("why it failed is kept in the log: %+v", runs[0])
 	}
 	if len(f.claudeModels) != 1 {
 		t.Fatalf("a rejected key shouldn't be retried on another model: %v", f.claudeModels)
@@ -561,8 +563,9 @@ func TestClaudeIsNeverUsedWithoutAnOK(t *testing.T) {
 	f := &aiFake{quotaGemini: "gemini"}
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
-	// Claude first without the OK: Claude is passed over, the next is asked.
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err == nil || !strings.Contains(err.Error(), "Allow Claude") {
+	// Claude first without the OK: Claude is passed over, the next is asked,
+	// and a failure there ends quietly.
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err != nil {
 		t.Fatalf("claude first without OK: %v", err)
 	}
 	// With only Claude set up, nothing is sent without the OK.
@@ -573,9 +576,8 @@ func TestClaudeIsNeverUsedWithoutAnOK(t *testing.T) {
 	}
 	eng.cfg.GeminiKey = gk
 	// Gemini first; when it fails, Claude is not a silent fallback.
-	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 5}, noReport)
-	if err == nil || !strings.Contains(err.Error(), "Allow Claude") {
-		t.Fatalf("expected a prompt to allow Claude, got %v", err)
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 5}, noReport); err != nil {
+		t.Fatalf("a failing service ends quietly: %v", err)
 	}
 	// "Both" without the OK is Gemini only.
 	_ = eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", Count: 5}, noReport)
@@ -1083,7 +1085,27 @@ func TestOpenAIIsAskedInOrder(t *testing.T) {
 	if runs[0].Provider != "openai" || runs[1].Provider != "gemini" || runs[1].Error == "" {
 		t.Fatalf("runs: %+v / %+v", runs[0], runs[1])
 	}
-	if !strings.Contains(strings.Join(said, "|"), "Gemini didn't work, moving on to OpenAI") {
+	if all := strings.Join(said, "|"); !strings.Contains(all, "asking OpenAI…") || strings.Contains(all, "didn't") {
 		t.Fatal(said)
+	}
+}
+
+func TestPartwayStopIsFilledByTheNext(t *testing.T) {
+	f := &aiFake{followUps: true}
+	// Claude's first answer works; asking it for more fails.
+	f.claudeStatus = func(_, body string) (int, string) {
+		if strings.Contains(body, "You already suggested these") {
+			return 529, `{"error":{"type":"overloaded_error"}}`
+		}
+		return 0, ""
+	}
+	eng, st := recEngine(t, f)
+	ctx := context.Background()
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, noReport); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := st.RecRuns(ctx, 5)
+	if len(runs) != 2 || runs[1].Provider != "claude" || runs[0].Provider != "gemini" || len(f.geminiBodies) == 0 {
+		t.Fatalf("Gemini should fill in what Claude didn't: %d runs, %d gemini calls", len(runs), len(f.geminiBodies))
 	}
 }

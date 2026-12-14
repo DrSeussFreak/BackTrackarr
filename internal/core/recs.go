@@ -331,8 +331,12 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	}
 	// Ask for plenty: for a heavy viewer most picks are already watched or owned.
 	askFor := func(left int) int { return min(recBatch, max(left*3, 20)) }
+	// cutShort: the last service stopped partway, with found titles added;
+	// the next service is asked for the rest.
+	cutShort, found := false, 0
 	run := func(p string) string {
-		report("asking " + p + "…")
+		cutShort, found = false, 0
+		report("asking " + AIName(p) + "…")
 		prompt := promptFor(askFor(req.Count))
 		run := &store.RecRun{User: req.User, Provider: p, Prompt: prompt}
 		choice := map[string]string{"claude": req.ClaudeModel, "gemini": req.GeminiModel, "openai": req.OpenAIModel}[p]
@@ -346,13 +350,13 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 				if isKeyError(err) {
 					break
 				}
-				report(fmt.Sprintf("%s: %s didn't work, trying %s…", p, run.Model, model))
+				report(fmt.Sprintf("asking %s with %s…", AIName(p), model))
 				e.log.Warn("AI model failed, trying another", "provider", p, "from", run.Model, "to", model, "err", friendlyAIError(p, err))
 			}
 			run.Model = model
 			if text, err = e.askProvider(ctx, p, model, prompt); err == nil {
 				if recs, err = parseRecs(text); errors.Is(err, errUnreadableReply) {
-					report(p + ": reply couldn't be read, asking again…")
+					report("asking " + AIName(p) + " again for a tidier reply…")
 					var retry string
 					if retry, err = e.askProvider(ctx, p, model, prompt+"\n\nReply with only the JSON, nothing else."); err == nil {
 						text = retry
@@ -395,7 +399,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		offered := recs
 		empty := 0
 		for round := 0; round < recRounds(req.Count) && got < req.Count && len(recs) > 0 && empty < 3 && ctx.Err() == nil; round++ {
-			report(fmt.Sprintf("%s: %d of %d found so far, asking for more…", p, got, req.Count))
+			report(fmt.Sprintf("%s: %d of %d found so far, asking for more…", AIName(p), got, req.Count))
 			var b strings.Builder
 			b.WriteString(promptFor(askFor(req.Count-got)) + "\n\nYou already suggested these. The viewer has seen or owns most of them, so suggest different titles, and look further from the obvious picks:\n")
 			for _, r := range offered {
@@ -404,7 +408,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 			more, merr := e.askProvider(ctx, p, run.Model, b.String())
 			if merr != nil && strings.Contains(merr.Error(), "429") && recRatePause > 0 {
 				// A free plan allows only a few calls a minute: wait once, then go on.
-				report(fmt.Sprintf("%s: %d of %d found so far, waiting a moment for the service's rate limit…", p, got, req.Count))
+				report(fmt.Sprintf("%s: %d of %d found so far, waiting a moment…", AIName(p), got, req.Count))
 				select {
 				case <-ctx.Done():
 				case <-time.After(recRatePause):
@@ -418,7 +422,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 				// Keep what was found, and say why it stopped short.
 				note := fmt.Sprintf("Stopped at %d of %d. %s", got, req.Count, friendlyAIError(p, merr))
 				_ = e.st.SetRecRunError(ctx, run.ID, "", strings.TrimSpace(run.ErrorDetail+"\n\n"+note+"\n"+merr.Error()))
-				report(p + ": " + note)
+				cutShort, found = true, got
 				break
 			}
 			offered = append(offered, recs...)
@@ -435,29 +439,27 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 			}
 			got += len(add)
 		}
-		report(fmt.Sprintf("%s (%s): %d new recommendations", p, run.Model, got))
+		report(fmt.Sprintf("%s (%s): %d new recommendations", AIName(p), run.Model, got))
 		return ""
 	}
-	// Ask each service in order until one works. A failure isn't the end: the
-	// next one is asked, and what went wrong is noted.
-	var errs []string
-	for i, p := range providers {
-		if i > 0 {
-			report(fmt.Sprintf("%s didn't work, moving on to %s…", AIName(providers[i-1]), AIName(p)))
-		}
-		problem := run(p)
-		if problem == "" {
-			if len(errs) > 0 {
-				report(fmt.Sprintf("done with %s. Before it: %s", AIName(p), strings.Join(errs, " ")))
+	// Ask each service in order until one works. A service that fails isn't
+	// an error: the next one is asked. Why it failed is kept in the request
+	// log, out of the way.
+	added := false
+	for _, p := range providers {
+		if run(p) == "" {
+			if !cutShort || req.Count-found < 1 {
+				return nil
 			}
-			return nil
+			added = true
+			req.Count -= found // the next service fills in the rest
 		}
-		errs = append(errs, problem)
 	}
-	if !req.AllowClaude && e.AIKey("claude") != "" && !slices.Contains(providers, "claude") {
-		errs = append(errs, "Claude is next. To use it, tick \"Allow Claude\" and press Recommend.")
+	if added {
+		return nil
 	}
-	return errors.New(strings.Join(errs, " "))
+	report("no new titles this time: none of the services answered. It tries again at the next refresh.")
+	return nil
 }
 
 // CheckRecRequest reports, before a job starts, why a request can't run as
