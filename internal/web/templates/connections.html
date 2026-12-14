@@ -18,7 +18,7 @@
         <div class="conn-when muted small">{{if .At}}Last tested {{ts .At}}{{end}}</div>
       </div>
       <button type="button" class="ghost conn-test" {{if eq .Status "off"}}hidden{{end}} aria-label="Test {{.Name}}">Test</button>
-      {{if eq .Status "off"}}<a class="btn ghost conn-setup" href="/settings">Set up</a>{{end}}
+      {{if eq .ID "frontarr"}}<a class="btn ghost" href="/frontarr/pair">Pair and addresses</a>{{else if eq .Status "off"}}<a class="btn ghost conn-setup" href="/settings">Set up</a>{{end}}
     </div>
   {{end}}
   </div>

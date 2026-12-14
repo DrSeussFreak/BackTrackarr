@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"html/template"
 	"io"
 	"net"
 	"net/http"
@@ -220,10 +221,8 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	pairing.Unlock()
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	var b strings.Builder
-	b.WriteString(`<!doctype html><meta name="viewport" content="width=device-width"><title>Frontarr</title><link rel="stylesheet" href="/static/app.css"><main style="max-width:640px;margin:40px auto;padding:0 16px"><h1>Frontarr</h1>`)
 	if a := s.frontarrAddr(); a != "" {
 		if r.URL.Query().Get("refind") != "" {
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -247,8 +246,7 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 			html.EscapeString(a.Name), html.EscapeString(a.URL), a.Code, a.ID, a.ID)
 	}
 	b.WriteString(s.frontarrFindPart(r))
-	b.WriteString(`</main>`)
-	io.WriteString(w, b.String())
+	s.render(w, "frontarr", M{"Title": "Frontarr", "Nav": "frontarr", "Flash": takeFlash(w, r), "Body": template.HTML(b.String())})
 }
 
 func (s *Server) pairAnswer(w http.ResponseWriter, r *http.Request) {
