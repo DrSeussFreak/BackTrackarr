@@ -103,7 +103,7 @@ watched it.
 
 **Whole show.** Each show also has a *whole show* box. With it ticked, the
 show itself is removed from Sonarr, with every file, once all of these hold:
-Sonarr says the show has ended; everyone chosen has watched every aired
+Sonarr says the show has ended and lists no episode still to come; TMDB agrees it is over (ended or cancelled, not in production, no next episode), and if TMDB can't be asked the show stays; everyone chosen has watched every aired
 episode, and any special that still has a file; and nobody is playing it. It
 waits the title's own wait first and shows under *What would be deleted now*
 as "Whole show", where **Keep** stops it. Ticked on its own, no episode is

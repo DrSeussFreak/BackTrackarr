@@ -19,6 +19,7 @@ import (
 type wholeArr struct {
 	mu     sync.Mutex
 	status string
+	toCome bool // Sonarr lists an episode that hasn't aired
 	calls  []string
 }
 
@@ -33,7 +34,7 @@ func (f *wholeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `[{"id":1,"seasonNumber":1,"episodeNumber":1,"episodeFileId":10,"hasFile":true,"airDateUtc":"2020-01-01T00:00:00Z"},
 		 {"id":2,"seasonNumber":1,"episodeNumber":2,"episodeFileId":20,"hasFile":true,"airDateUtc":"2020-01-08T00:00:00Z"},
 		 {"id":3,"seasonNumber":1,"episodeNumber":3,"episodeFileId":0,"hasFile":false,"airDateUtc":"2020-01-15T00:00:00Z"},
-		 {"id":4,"seasonNumber":1,"episodeNumber":4,"episodeFileId":0,"hasFile":false,"airDateUtc":"2999-01-01T00:00:00Z"},
+		 `+map[bool]string{true: `{"id":4,"seasonNumber":1,"episodeNumber":4,"episodeFileId":0,"hasFile":false,"airDateUtc":"2999-01-01T00:00:00Z"},`}[f.toCome]+`
 		 {"id":5,"seasonNumber":0,"episodeNumber":1,"episodeFileId":0,"hasFile":false,"airDateUtc":"2019-01-01T00:00:00Z"}]`)
 	case "GET /api/v3/series/5":
 		io.WriteString(w, `{"status":"`+f.status+`","path":"/tv/Andor"}`)
@@ -59,8 +60,17 @@ func (f *wholeArr) setStatus(s string) {
 // A show set to go as a whole is removed from Sonarr only once it has ended
 // and every aired episode has been watched by everyone; until then nothing
 // of it is touched.
+// tmdbAgrees stands in for the second opinion, so a test is about Sonarr.
+func tmdbAgrees(t *testing.T) {
+	t.Helper()
+	old := showOverElsewhere
+	showOverElsewhere = func(*Engine, context.Context, store.DeleteRule) (bool, string) { return true, "" }
+	t.Cleanup(func() { showOverElsewhere = old })
+}
+
 func TestWholeShowGoesOnlyWhenFinished(t *testing.T) {
-	arr := &wholeArr{status: "continuing"}
+	tmdbAgrees(t)
+	arr := &wholeArr{status: "continuing", toCome: true}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
 	e, st := deleteEngine(t, srv.URL)
@@ -108,6 +118,13 @@ func TestWholeShowGoesOnlyWhenFinished(t *testing.T) {
 	}
 	// It ends: the whole show is the one thing ready.
 	arr.setStatus("ended")
+	// Sonarr calls it ended yet still lists an episode to come: it stays.
+	if p := preview(); len(p.Ready) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Why != episodesToCome {
+		t.Fatalf("an episode is still to come: %+v", p)
+	}
+	arr.mu.Lock()
+	arr.toCome = false
+	arr.mu.Unlock()
 	p = preview()
 	if len(p.Ready) != 1 || !p.Ready[0].Whole || p.Ready[0].Item != WholeShowItem || p.Ready[0].Key != "arr|sonarr|show|5" || p.Ready[0].Path != "/tv/Andor" {
 		t.Fatalf("ended and watched: %+v", p.Ready)
@@ -151,6 +168,7 @@ func TestWholeShowGoesOnlyWhenFinished(t *testing.T) {
 // With both boxes on, watched episodes still go one by one, and when the
 // show goes as a whole its remaining files are not deleted a second time.
 func TestWholeShowWithEpisodes(t *testing.T) {
+	tmdbAgrees(t)
 	arr := &wholeArr{status: "ended"}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()
@@ -186,6 +204,7 @@ func TestWholeShowWithEpisodes(t *testing.T) {
 // Saving a rule the old way leaves the whole-show choice alone, a movie
 // can't have it, and with nobody chosen it switches off.
 func TestWholeShowIsSavedWithTheRule(t *testing.T) {
+	tmdbAgrees(t)
 	e, st := deleteEngine(t, "http://127.0.0.1:1")
 	_ = e
 	ctx := context.Background()
@@ -221,5 +240,75 @@ func TestWholeShowIsSavedWithTheRule(t *testing.T) {
 	st.SaveDeleteRule(ctx, "sonarr", 5, nil, true, 10)
 	if whole("sonarr", 5) {
 		t.Fatal("nobody chosen should switch it off")
+	}
+}
+
+// Sonarr's word alone never removes a show: TMDB must also say it is over,
+// and when TMDB can't be asked the show stays.
+func TestWholeShowNeedsASecondSourceToAgree(t *testing.T) {
+	answer := `{"status":"Returning Series","in_production":true,"next_episode_to_air":null}`
+	var mu sync.Mutex
+	tmdb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if answer == "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		io.WriteString(w, answer)
+	}))
+	defer tmdb.Close()
+	arr := &wholeArr{status: "ended"}
+	srv := httptest.NewServer(arr)
+	defer srv.Close()
+	e, st := deleteEngine(t, srv.URL)
+	ctx := context.Background()
+	if err := st.SaveDeleteRuleWhole(ctx, "sonarr", 5, []string{"Alex"}, false, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	e.SetAutoDelete(ctx, true)
+	for ep := 1; ep <= 3; ep++ {
+		watch(t, st, "Alex", ep, time.Hour)
+	}
+	rule, err := st.DeleteRuleOf(ctx, "sonarr", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.TMDB = 83867
+	why := func() string {
+		t.Helper()
+		_, w := e.tmdbShowOver(ctx, rule)
+		return w
+	}
+	if w := why(); !strings.Contains(w, "TMDB key") {
+		t.Fatalf("no key: %q", w)
+	}
+	// With no key the show is skipped, not deleted.
+	p, err := e.PreviewDeletes(ctx)
+	if err != nil || len(p.Ready) != 0 || len(p.Skipped) != 1 || !strings.Contains(p.Skipped[0].Why, "TMDB key") {
+		t.Fatalf("without a second source it stays: %+v %v", p, err)
+	}
+	e.cfg.TMDBKey, e.cfg.TMDBURL = "k", tmdb.URL
+	set := func(a string) { mu.Lock(); answer = a; mu.Unlock() }
+	for a, want := range map[string]string{
+		`{"status":"Returning Series","in_production":true,"next_episode_to_air":null}`: "Returning Series",
+		`{"status":"Ended","in_production":true}`:                                       "in production",
+		`{"status":"Ended","in_production":false,"next_episode_to_air":{"id":1}}`:       "another episode",
+		`{"status":"In Production"}`:                                                    "In Production",
+		"":                                                                              "couldn't be asked",
+	} {
+		set(a)
+		if w := why(); !strings.Contains(w, want) {
+			t.Errorf("%s: %q, want %q", a, w, want)
+		}
+	}
+	for _, a := range []string{`{"status":"Ended","in_production":false,"next_episode_to_air":null}`, `{"status":"Canceled","in_production":false}`} {
+		set(a)
+		if ok, w := e.tmdbShowOver(ctx, rule); !ok {
+			t.Errorf("%s should count as over: %q", a, w)
+		}
+	}
+	if got := arr.writes(); len(got) != 0 {
+		t.Fatalf("nothing should have been deleted: %v", got)
 	}
 }

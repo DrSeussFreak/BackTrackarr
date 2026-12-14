@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -24,6 +26,51 @@ import (
 
 // WholeShowItem is what the waiting list and the history call a whole show.
 const WholeShowItem = "Whole show"
+
+const episodesToCome = "Every episode so far is watched, but Sonarr lists episodes still to come, so the whole show stays"
+
+// showOverElsewhere is the second opinion: a source other than Sonarr must
+// also say the show is over. A var so tests can stand in for it.
+var showOverElsewhere = (*Engine).tmdbShowOver
+
+// tmdbShowOver asks TMDB whether a show is finished for good: ended or
+// cancelled, not in production, and with no next episode. If TMDB can't be
+// asked, or doesn't know the show, the answer is no: a whole show is never
+// deleted on Sonarr's word alone.
+func (e *Engine) tmdbShowOver(ctx context.Context, r store.DeleteRule) (bool, string) {
+	const stays = ", so the whole show stays"
+	if e.cfg.TMDBKey == "" {
+		return false, "Whether the show is over can't be double-checked without a TMDB key (Settings)" + stays
+	}
+	id := r.TMDB
+	if id == 0 {
+		id = e.tmdbFind(ctx, "tv", model.IDs{TVDB: r.TVDB, IMDB: r.IMDB})
+	}
+	if id == 0 {
+		return false, "TMDB doesn't know this show, so whether it is over can't be double-checked" + stays
+	}
+	var tv struct {
+		Status       string          `json:"status"`
+		InProduction bool            `json:"in_production"`
+		Next         json.RawMessage `json:"next_episode_to_air"`
+	}
+	if err := e.tmdbDo(ctx, "/tv/"+strconv.Itoa(id), url.Values{}, &tv); err != nil {
+		return false, "TMDB couldn't be asked whether the show is over" + stays + " for now"
+	}
+	switch {
+	case tv.Status != "Ended" && tv.Status != "Canceled":
+		status := tv.Status
+		if status == "" {
+			status = "nothing about it ending"
+		}
+		return false, "Sonarr says the show ended, but TMDB says: " + status + stays
+	case tv.InProduction:
+		return false, "Sonarr says the show ended, but TMDB lists it as still in production" + stays
+	case len(tv.Next) > 0 && string(tv.Next) != "null":
+		return false, "Sonarr says the show ended, but TMDB lists another episode to air" + stays
+	}
+	return true, ""
+}
 
 const stillRunning = "Every episode so far is watched, but Sonarr says the show hasn't ended, so the whole show stays for now"
 
@@ -53,10 +100,14 @@ func (e *Engine) wholeSeriesCandidate(ctx context.Context, a arrClient, r store.
 	var last int64
 	var withFile [][2]int
 	needed := 0
+	toCome := false // Sonarr lists a regular episode that hasn't aired, dated or not
 	for _, ep := range eps {
 		aired := false
 		if at, err := time.Parse(time.RFC3339, ep.AirDateUTC); err == nil {
 			aired = at.Before(now)
+		}
+		if ep.SeasonNumber > 0 && !aired && !ep.HasFile {
+			toCome = true
 		}
 		// Specials count only while their file is here; an episode that never
 		// aired and has no file is nothing anyone could have watched.
@@ -79,14 +130,24 @@ func (e *Engine) wholeSeriesCandidate(ctx context.Context, a arrClient, r store.
 		return nil, nil, nil // nothing to go on: never delete a show on no evidence
 	}
 	var show struct {
-		Status string `json:"status"`
-		Path   string `json:"path"`
+		Status     string `json:"status"`
+		Ended      *bool  `json:"ended"`
+		NextAiring string `json:"nextAiring"`
+		Path       string `json:"path"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/series/"+id, nil, nil, &show); err != nil {
 		return nil, nil, err
 	}
-	if show.Status != "ended" {
+	// A whole show goes only when nothing says more could come. Every one
+	// of these must agree; any doubt keeps the show.
+	if show.Status != "ended" || (show.Ended != nil && !*show.Ended) {
 		return nil, &DeleteSkip{r.Title, WholeShowItem, stillRunning}, nil
+	}
+	if toCome || show.NextAiring != "" {
+		return nil, &DeleteSkip{r.Title, WholeShowItem, episodesToCome}, nil
+	}
+	if ok, why := showOverElsewhere(e, ctx, r); !ok {
+		return nil, &DeleteSkip{r.Title, WholeShowItem, why}, nil
 	}
 	rule := r
 	return &DeleteCandidate{Instance: r.Instance, Kind: "series", ArrID: r.ArrID, Title: r.Title, Item: WholeShowItem, Whole: true,
