@@ -53,6 +53,7 @@ func (s *Server) routesSetup(admin *http.ServeMux) {
 	admin.HandleFunc("GET /frontarr/play", s.frontarrPlay)
 	admin.HandleFunc("GET /frontarr/pair", s.pairPage)
 	admin.HandleFunc("POST /frontarr/pair/{id}/{do}", s.pairAnswer)
+	admin.HandleFunc("POST /frontarr/invite", s.frontarrInvite)
 	admin.HandleFunc("GET /api/arr/shared", s.sharedArrList)
 	admin.HandleFunc("POST /api/arr/shared", s.sharedArrSave)
 	admin.HandleFunc("POST /api/frontarr/changed", s.frontarrChanged)

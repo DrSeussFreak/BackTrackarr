@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -78,7 +79,7 @@ func pairTidy() {
 
 // pairAskIn is Frontarr's request. It carries no rights of its own.
 func (s *Server) pairAskIn(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Name, URL, Code, Secret, Key string }
+	var in struct{ Name, URL, Away, Code, Secret, Key, Invite string }
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in) != nil || len(in.Secret) < 32 || len(in.Code) != 6 {
 		jsonError(w, http.StatusBadRequest, "That isn't a pairing request.")
 		return
@@ -100,7 +101,30 @@ func (s *Server) pairAskIn(w http.ResponseWriter, r *http.Request) {
 		a.Name = a.Name[:60]
 	}
 	pairing.asks[a.ID] = a
+	if in.Invite != "" && takeInvite(in.Invite) {
+		// The admin chose this Frontarr here a moment ago.
+		if err := s.pairAllow(r.Context(), a); err != nil {
+			jsonError(w, http.StatusInternalServerError, "Couldn't make a key.")
+			return
+		}
+		s.log.Info("paired with Frontarr from an invite", "url", a.URL)
+	}
 	answerJSON(w, M{"id": a.ID, "allow": "/frontarr/pair"})
+}
+
+// pairAllow makes the key for an ask and keeps Frontarr's address and key.
+// pairing must be locked.
+func (s *Server) pairAllow(ctx context.Context, a *pairAsk) error {
+	tok := "bt_" + auth.Token(32)
+	if err := s.st.AddAPIToken(ctx, store.HashSecret(tok), s.cfg.AdminUser, "Frontarr"); err != nil {
+		return err
+	}
+	a.State, a.token, pairing.url, pairing.key = "allowed", tok, a.URL, a.key
+	set := map[string]string{"FRONTARR_URL": a.URL}
+	if a.key != "" {
+		set["FRONTARR_API_KEY"] = a.key
+	}
+	return s.saveSettings(ctx, set, nil)
 }
 
 // pairCheck tells Frontarr how its request stands, and hands the key over once.
@@ -138,8 +162,8 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 		b.WriteString(`<p>Paired with Frontarr at <a href="` + html.EscapeString(a) + `" target="_blank" rel="noopener">` + html.EscapeString(a) + `</a>.</p>`)
 		b.WriteString(s.frontarrNow(r.Context()))
 	}
-	if len(list) == 0 {
-		b.WriteString(`<p>No Frontarr is asking right now. In Frontarr, open Connections and choose Pair.</p>`)
+	if len(list) == 0 && s.frontarrAddr() == "" {
+		b.WriteString(`<p>No Frontarr is asking right now. In Frontarr, open Connections and choose Pair, or look for it from here.</p>`)
 	}
 	for _, a := range list {
 		fmt.Fprintf(&b, `<section style="margin:20px 0;padding:16px;border:1px solid #8884;border-radius:10px"><p><b>%s</b> at %s wants to pair.</p><p>Check that Frontarr shows the code <b style="font-size:1.4em;letter-spacing:.15em">%s</b>.</p>`+
@@ -147,6 +171,7 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 			`<form method="post" action="/frontarr/pair/%s/deny" style="display:inline"><button class="ghost">Deny</button></form></section>`,
 			html.EscapeString(a.Name), html.EscapeString(a.URL), a.Code, a.ID, a.ID)
 	}
+	b.WriteString(s.frontarrFindPart(r))
 	b.WriteString(`</main>`)
 	io.WriteString(w, b.String())
 }
@@ -165,20 +190,12 @@ func (s *Server) pairAnswer(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/frontarr/pair", "Denied.")
 		return
 	}
-	tok := "bt_" + auth.Token(32)
-	if err := s.st.AddAPIToken(r.Context(), store.HashSecret(tok), s.cfg.AdminUser, "Frontarr"); err != nil {
-		pairing.Unlock()
+	err := s.pairAllow(r.Context(), a)
+	pairing.Unlock()
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	a.State, a.token, pairing.url, pairing.key = "allowed", tok, a.URL, a.key
-	addr, key := a.URL, a.key
-	pairing.Unlock()
-	set := map[string]string{"FRONTARR_URL": addr}
-	if key != "" {
-		set["FRONTARR_API_KEY"] = key
-	}
-	s.saveSettings(r.Context(), set, nil)
 	s.flash(w, r, "/frontarr/pair", "Paired with Frontarr.")
 }
 
@@ -418,4 +435,38 @@ func (s *Server) frontarrChanged(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// frontarrFindPart looks for Frontarr on the network when asked, and offers
+// Pair for each one found or for a typed address.
+func (s *Server) frontarrFindPart(r *http.Request) string {
+	var b strings.Builder
+	title := "Look for Frontarr"
+	if s.frontarrAddr() != "" {
+		title = "Pair again, or with another Frontarr"
+	}
+	b.WriteString(`<section style="margin:20px 0"><h2>` + title + `</h2>`)
+	pair := func(addr, label string) {
+		fmt.Fprintf(&b, `<form method="post" action="/frontarr/invite" style="margin:8px 0"><input type="hidden" name="url" value="%s">%s <button>Pair</button></form>`, html.EscapeString(addr), label)
+	}
+	if r.URL.Query().Get("find") != "" {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = r.Host
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		found := findFrontarr(ctx, host, frontarrLooksQuick)
+		cancel()
+		if len(found) == 0 {
+			b.WriteString(`<p class="muted">No Frontarr answered on this network. Type its address below.</p>`)
+		}
+		for _, u := range found {
+			pair(u, "Found Frontarr at <b>"+html.EscapeString(u)+"</b>")
+		}
+	} else {
+		b.WriteString(`<form method="get" action="/frontarr/pair"><input type="hidden" name="find" value="1"><button>Look on the network</button></form>`)
+	}
+	b.WriteString(`<form method="post" action="/frontarr/invite" style="margin:12px 0"><input name="url" type="url" placeholder="http://192.168.1.20:8788" style="min-width:260px"> <button class="ghost">Pair with this address</button></form>`)
+	b.WriteString(`<p class="muted">Pair opens Frontarr; sign in there as its owner and it pairs by itself.</p></section>`)
+	return b.String()
 }
