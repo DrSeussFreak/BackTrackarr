@@ -129,7 +129,7 @@
   // Ticking a title with nobody chosen fills in the default people.
   function onTick(box) {
     const row = box.closest("tr");
-    row.classList.toggle("on", box.checked);
+    row.classList.toggle("on", !!row.querySelector(".tick:checked, .whole:checked"));
     const people = row.querySelector("input.people");
     if (box.checked && !people.value.trim() && fallback) {
       people.value = fallback.value;
@@ -141,6 +141,8 @@
   }
   form.addEventListener("change", (e) => {
     if (e.target.classList.contains("tick")) onTick(e.target);
+    // The whole-show box needs people too, and marks the row as on.
+    if (e.target.classList.contains("whole")) onTick(e.target);
     if (e.target.id !== "tick-all") dirty();
   });
   const all = document.getElementById("tick-all");
@@ -160,7 +162,8 @@
     const k = keyOf(row);
     if (!k) return;
     const all = load();
-    all[k] = { on: field(row, "on|").checked, people: field(row, "people|").value, grace: field(row, "grace|").value,
+    const whole = field(row, "whole|");
+    all[k] = { on: field(row, "on|").checked, whole: !!(whole && whole.checked), people: field(row, "people|").value, grace: field(row, "grace|").value,
       was: field(row, "was|").value, title: (row.querySelector("b") || {}).textContent || k };
     keep(all);
     count();
@@ -178,7 +181,8 @@
     const c = stored[keyOf(row)];
     if (!c) return;
     field(row, "on|").checked = c.on;
-    row.classList.toggle("on", c.on);
+    if (field(row, "whole|")) field(row, "whole|").checked = !!c.whole;
+    row.classList.toggle("on", c.on || !!c.whole);
     const people = field(row, "people|");
     people.value = c.people;
     if (draws.get(people)) draws.get(people)();
@@ -201,6 +205,7 @@
       if (here.has(k)) return;
       add("row", k); add("was|" + k, c.was); add("people|" + k, c.people); add("grace|" + k, c.grace);
       if (c.on) add("on|" + k, "1");
+      if (c.whole) add("whole|" + k, "1");
     });
     try { sessionStorage.removeItem(STORE); } catch (e) { /* nothing kept */ }
   });

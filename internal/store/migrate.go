@@ -25,7 +25,8 @@ import (
 //	13: autodelete_rules.grace_hours: each title's own wait is in hours, not days
 //	14: plays.product and sessions.product: the player app (e.g. Plezy) from Plex sessions
 //	15: autodelete_rules.grace_minutes: waits are in minutes; once, every ticked title's wait became 5 minutes
-const schemaVersion = 15
+//	16: autodelete_rules.whole_series: remove the whole show once every episode is watched
+const schemaVersion = 16
 
 func hasTable(db *sql.DB, name string) (bool, error) {
 	var n int
@@ -133,6 +134,11 @@ func migrate(db *sql.DB) error {
 			if _, err := db.Exec(`UPDATE autodelete_rules SET grace_minutes = CASE WHEN enabled=1 THEN 5 ELSE grace_hours * 60 END`); err != nil {
 				return fmt.Errorf("to version 15: %w", err)
 			}
+		}
+	}
+	if ver < 16 {
+		if err := addColumn(db, "autodelete_rules", "whole_series", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("to version 16: %w", err)
 		}
 	}
 	return nil

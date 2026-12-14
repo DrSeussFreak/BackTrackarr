@@ -406,7 +406,9 @@ browser scrobbler. **Auto-delete** can remove an episode or movie through Sonarr
 or Radarr after every user you assign has watched it. It deletes nothing unless
 you turn it on. Its preview also lists files that have been watched but are
 still inside their wait, so you can delete one early, and **Auto-Delete
-History** on the same page lists everything it has deleted. See
+History** on the same page lists everything it has deleted. A show can also be
+set to go as a whole: once every episode is watched and the show has ended, it
+is removed from Sonarr with all its files. See
 [docs/MEDIA_SOURCES.md](docs/MEDIA_SOURCES.md).
 
 ## Recommendations (Claude and Gemini)

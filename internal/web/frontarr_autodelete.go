@@ -21,6 +21,9 @@ type frontarrRule struct {
 	Users       []string `json:"users"`
 	WaitMinutes int      `json:"wait_minutes"`
 	Tagged      bool     `json:"tagged"`
+	// WholeSeries: remove the whole show once every episode is watched and
+	// the show has ended. Left out when saving, it stays as it was.
+	WholeSeries *bool `json:"whole_series,omitempty"`
 }
 
 func (s *Server) frontarrAutoDelete(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +46,12 @@ func (s *Server) frontarrAutoDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []frontarrRule{}
 	for _, t := range rules {
-		out = append(out, frontarrRule{t.Instance, t.ArrID, t.Title, t.Year, t.Enabled, t.Users, t.GraceMinutes, t.Tagged})
+		row := frontarrRule{Instance: t.Instance, ArrID: t.ArrID, Title: t.Title, Year: t.Year, Enabled: t.Enabled, Users: t.Users, WaitMinutes: t.GraceMinutes, Tagged: t.Tagged}
+		if kind == "series" {
+			whole := t.WholeSeries
+			row.WholeSeries = &whole
+		}
+		out = append(out, row)
 	}
 	people := s.knownUsers(ctx)
 	if people == nil {
@@ -71,11 +79,17 @@ func (s *Server) frontarrAutoDeleteSave(w http.ResponseWriter, r *http.Request) 
 		jsonFail(w, http.StatusBadRequest, "the wait is out of range")
 		return
 	}
-	if in.Enabled && len(users) == 0 {
+	if (in.Enabled || (in.WholeSeries != nil && *in.WholeSeries)) && len(users) == 0 {
 		jsonFail(w, http.StatusBadRequest, "Choose who has to watch it first.")
 		return
 	}
-	if err := s.st.SaveDeleteRule(ctx, in.Instance, in.ArrID, users, in.Enabled, in.WaitMinutes); err != nil {
+	var err error
+	if in.WholeSeries != nil {
+		err = s.st.SaveDeleteRuleWhole(ctx, in.Instance, in.ArrID, users, in.Enabled, *in.WholeSeries, in.WaitMinutes)
+	} else {
+		err = s.st.SaveDeleteRule(ctx, in.Instance, in.ArrID, users, in.Enabled, in.WaitMinutes)
+	}
+	if err != nil {
 		jsonFail(w, http.StatusBadRequest, "Not saved: "+err.Error())
 		return
 	}

@@ -116,7 +116,7 @@
 
 <section class="panel step" id="catalog">
   <h2>Your shows and movies</h2>
-  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. The wait is the minutes after the last watch before the files go: <b>0 deletes as soon as it has been watched</b>, 60 deletes an hour after. While it waits, a file can be kept with Keep under "What would be deleted now".</p>
+  <p class="small">Everything in Sonarr and Radarr. Tick a show or movie to delete its files after the people next to it have watched. Each title has its own people and its own wait. The wait is the minutes after the last watch before the files go: <b>0 deletes as soon as it has been watched</b>, 60 deletes an hour after. While it waits, a file can be kept with Keep under "What would be deleted now". For a show, <b>whole show</b> removes the show itself from Sonarr, with every file, once every episode has been watched and the show has ended. Tick it on its own to keep every episode until then, or with the first box to also delete episodes as they're watched.</p>
   <form method="get" action="/autodelete#catalog" class="filters" id="catalog-filters">
     <span class="suggest">
       <input type="search" name="q" id="catalog-q" value="{{.Filter.Search}}" placeholder="Type a show or movie name" aria-label="Find a show or movie" autocomplete="off">
@@ -165,13 +165,14 @@
       <span class="muted small" id="unsaved" hidden>You have unsaved changes.</span>
     </div>
     <div class="scroll"><table class="catalog">
-      <thead><tr><th><a href="{{.SortName}}#catalog" title="Sort by name">Delete after watching{{if eq .Filter.Sort ""}} ↑{{else if eq .Filter.Sort "name-z"}} ↓{{end}}</a></th><th><a href="{{.SortSource}}#catalog" title="Sort by Sonarr or Radarr">From{{if eq .Filter.Sort "source"}} ↑{{end}}</a></th><th><a href="{{.SortTicked}}#catalog" title="Ticked titles first">Watched by all of{{if eq .Filter.Sort "ticked"}} ↓{{end}}</a></th><th><a href="{{.SortWait}}#catalog" title="Longest wait first">Then wait{{if eq .Filter.Sort "wait"}} ↓{{end}}</a></th></tr></thead>
+      <thead><tr><th><a href="{{.SortName}}#catalog" title="Sort by name">Delete after watching{{if eq .Filter.Sort ""}} ↑{{else if eq .Filter.Sort "name-z"}} ↓{{end}}</a></th><th><a href="{{.SortSource}}#catalog" title="Sort by Sonarr or Radarr">From{{if eq .Filter.Sort "source"}} ↑{{end}}</a></th><th title="Removes the show itself from Sonarr, with every file, once every episode is watched and the show has ended">Whole show when finished</th><th><a href="{{.SortTicked}}#catalog" title="Ticked titles first">Watched by all of{{if eq .Filter.Sort "ticked"}} ↓{{end}}</a></th><th><a href="{{.SortWait}}#catalog" title="Longest wait first">Then wait{{if eq .Filter.Sort "wait"}} ↓{{end}}</a></th></tr></thead>
       <tbody>
       {{range .Rows}}{{$k := printf "%s|%d" .Instance .ArrID}}
-      <tr class="{{if .Enabled}}on{{end}}">
+      <tr class="{{if or .Enabled .Whole}}on{{end}}">
         <td><input type="hidden" name="row" value="{{$k}}"><input type="hidden" name="was|{{$k}}" value="{{.Was}}">
           <label class="check"><input type="checkbox" class="tick" name="on|{{$k}}" value="1" {{if .Enabled}}checked{{end}}> <b>{{.Title}}</b>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</label></td>
         <td class="small nowrap"><span class="tag {{if eq .Kind "series"}}episode{{else}}movie{{end}}">{{if eq .Kind "series"}}show{{else}}movie{{end}}</span> {{.Instance}}</td>
+        <td class="small nowrap">{{if eq .Kind "series"}}<label class="check"><input type="checkbox" class="whole" name="whole|{{$k}}" value="1" {{if .Whole}}checked{{end}} aria-label="Remove all of {{.Title}} once every episode is watched"> whole show</label>{{end}}</td>
         <td><input name="people|{{$k}}" class="people" value="{{.People}}" size="22" placeholder="nobody yet" aria-label="People who must watch {{.Title}}"></td>
         <td class="small nowrap"><input type="number" name="grace|{{$k}}" min="0" value="{{.GraceMinutes}}" style="width:4.5em" aria-label="Minutes to wait for {{.Title}}"> min</td>
       </tr>

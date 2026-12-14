@@ -101,6 +101,17 @@ give a title a tag in Sonarr or Radarr (`autodelete` by default; the name is a
 setting). A tagged title is deleted after the people chosen for tags have
 watched it.
 
+**Whole show.** Each show also has a *whole show* box. With it ticked, the
+show itself is removed from Sonarr, with every file, once all of these hold:
+Sonarr says the show has ended; everyone chosen has watched every aired
+episode, and any special that still has a file; and nobody is playing it. It
+waits the title's own wait first and shows under *What would be deleted now*
+as "Whole show", where **Keep** stops it. Ticked on its own, no episode is
+deleted until then; ticked together with the first box, episodes also go as
+they are watched. The show is added to Sonarr's import list exclusions, so a
+list can't add it back and download it again; you can still add it by hand.
+A show that is still running is never removed this way.
+
 **Checks before every delete**
 
 1. Everyone on the rule has a play recorded here, matched by id.

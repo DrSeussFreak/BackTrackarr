@@ -214,8 +214,10 @@ type DeleteCandidate struct {
 	Note      string // why it goes, when that isn't "everyone watched it"
 	Scheduled bool   // on the waiting list
 	DueAt     int64  // when it will be deleted
+	Whole     bool   // the whole show, removed from Sonarr with its files
 	eps       [][2]int
-	series    *store.ArrItem // for a replaced recording: the Sonarr series to ask again just before deleting
+	series    *store.ArrItem    // for a replaced recording: the Sonarr series to ask again just before deleting
+	rule      *store.DeleteRule // for a whole show: its rule, checked again just before deleting
 }
 
 func allWatched(users []string, got map[string]int64, cutoff int64) (int64, bool) {
@@ -269,6 +271,7 @@ func (e *Engine) tagRules(ctx context.Context, a arrClient, opts DeleteOptions) 
 			r.GraceMinutes = opts.NewWaitMinutes() // no rule of its own, so no wait of its own
 		}
 		r.Enabled = true
+		r.WholeSeries = false // a tag is about watched files; the whole show is the title's own choice
 		out = append(out, r)
 	}
 	return out, nil
@@ -407,19 +410,38 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		now := time.Now()
 		cutoff := now.Add(-time.Duration(r.GraceMinutes) * time.Minute).Unix()
 		var found []DeleteCandidate
-		if r.Kind == "series" {
-			found, err = e.seriesCandidates(ctx, a, r, now.Unix())
-		} else {
+		switch {
+		case r.Kind != "series":
 			found, err = e.movieCandidates(ctx, a, r, now.Unix())
+		case r.Enabled: // a show set to go only as a whole keeps its watched files until then
+			found, err = e.seriesCandidates(ctx, a, r, now.Unix())
 		}
 		if err != nil {
 			res.problem = r.Title + ": couldn't read it from " + r.Instance
 			return
 		}
-		found, held := holdPlaying(found, playing)
 		for i := range found {
 			found[i].Tagged = r.Tagged
 			found[i].Key = fmt.Sprintf("arr|%s|%s|%d", r.Instance, r.Kind, found[i].FileID)
+		}
+		var notEnded *DeleteSkip
+		if r.Kind == "series" && r.WholeSeries {
+			whole, skip, err := e.wholeSeriesCandidate(ctx, a, r, now.Unix())
+			if err != nil {
+				res.problem = r.Title + ": couldn't read it from " + r.Instance
+				return
+			}
+			notEnded = skip
+			if whole != nil && len(playing) > 0 {
+				// Anyone playing any of it holds the whole show.
+				res.skipped = append(res.skipped, DeleteSkip{r.Title, WholeShowItem, stillPlaying})
+			} else if whole != nil {
+				found = append(found, *whole)
+			}
+		}
+		found, held := holdPlaying(found, playing)
+		if notEnded != nil {
+			held = append(held, *notEnded)
 		}
 		ok, skipped := e.plexConfirms(ctx, r, found)
 		for _, c := range ok {
@@ -430,7 +452,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			}
 			res.ready = append(res.ready, c)
 		}
-		res.skipped = append(held, skipped...)
+		res.skipped = append(res.skipped, append(held, skipped...)...)
 		return
 	}
 	results := make([]ruleResult, len(rules))
@@ -733,8 +755,13 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 	var nextDue int64 // when the soonest waiting file's turn comes
 	var failed []string
 	ready := map[string]bool{}
+	gone := map[string]bool{} // shows removed as a whole in this run: their files went with them
 	for _, c := range prev.Ready {
 		ready[c.Key] = true
+		if gone[showOf(c)] {
+			_ = e.st.DropPendingDelete(ctx, c.Key)
+			continue
+		}
 		p, known := pending[c.Key]
 		if !known {
 			p = store.PendingDelete{Key: c.Key, Source: c.Instance, Title: c.Title, Item: c.Item, Detail: c.Path, ReadyAt: now.Unix(), DueAt: now.Add(delay).Unix()}
@@ -768,9 +795,9 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 		if p.Detail != "" && c.Path != "" && p.Detail != c.Path {
 			status = "skipped: the file changed since it was scheduled"
 			_ = e.st.DropPendingDelete(ctx, c.Key)
-		} else if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) || errors.Is(err, errNoLongerReady) {
-			// Plex no longer has it, or Sonarr no longer has its own copy:
-			// nothing to delete, nothing to report.
+		} else if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) || errors.Is(err, errNoLongerReady) || errors.Is(err, errShowNotFinished) {
+			// Plex no longer has it, Sonarr no longer has its own copy, or
+			// the show stopped being finished: nothing to delete or report.
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("auto-delete: left alone", "title", c.Title, "item", c.Item, "why", err.Error())
 			continue
@@ -786,6 +813,9 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 			failed = append(failed, c.Title+" "+c.Item)
 		} else {
 			deleted++
+			if c.Whole {
+				gone[showOf(c)] = true
+			}
 			e.deleteFailedAt.Delete(c.Key)
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("auto-delete removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
@@ -849,11 +879,16 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 	}
 	deleted, over := 0, 0
 	var failed []string
+	gone := map[string]bool{} // shows removed as a whole here: their files went with them
 	for _, c := range append(append([]DeleteCandidate{}, prev.Ready...), prev.Waiting...) {
 		if !want[c.Key] {
 			continue
 		}
 		delete(want, c.Key)
+		if gone[showOf(c)] {
+			_ = e.st.DropPendingDelete(ctx, c.Key)
+			continue
+		}
 		if ctx.Err() != nil {
 			break
 		}
@@ -863,7 +898,7 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 		}
 		report(fmt.Sprintf("deleting %s %s", c.Title, c.Item))
 		status := "deleted now"
-		if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) || errors.Is(err, errNoLongerReady) {
+		if err := e.deleteOne(ctx, c); errors.Is(err, errAlreadyGone) || errors.Is(err, errNoLongerReady) || errors.Is(err, errShowNotFinished) {
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			report(c.Title + " " + c.Item + " left alone: " + err.Error())
 			continue
@@ -873,6 +908,9 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 			e.log.Warn("delete now", "title", c.Title, "item", c.Item, "err", err)
 		} else {
 			deleted++
+			if c.Whole {
+				gone[showOf(c)] = true
+			}
 			_ = e.st.DropPendingDelete(ctx, c.Key)
 			e.log.Info("delete now removed a file", "instance", c.Instance, "title", c.Title, "item", c.Item)
 		}
@@ -901,6 +939,9 @@ func (e *Engine) deleteOne(ctx context.Context, c DeleteCandidate) error {
 	if err != nil {
 		return err
 	}
+	if c.Whole {
+		return e.deleteWholeShow(ctx, a, c)
+	}
 	// Unmonitor first, or Sonarr or Radarr would download it again.
 	// If that fails, the file is left alone.
 	if c.Kind == "series" {
@@ -913,6 +954,15 @@ func (e *Engine) deleteOne(ctx context.Context, c DeleteCandidate) error {
 		return err
 	}
 	return a.do(ctx, http.MethodDelete, "/moviefile/"+strconv.FormatInt(c.FileID, 10), nil, nil, nil)
+}
+
+// showOf names the show a file belongs to, so its files can be skipped once
+// the show itself has gone. Recordings in Plex are not Sonarr's files.
+func showOf(c DeleteCandidate) string {
+	if c.FromPlex || c.Kind != "series" {
+		return ""
+	}
+	return c.Instance + "|" + strconv.FormatInt(c.ArrID, 10)
 }
 
 // KeepFile takes a file off the schedule for good. AllowFile undoes that.

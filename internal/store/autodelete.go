@@ -82,10 +82,13 @@ type DeleteRule struct {
 	Enabled      bool
 	GraceMinutes int
 	Tagged       bool // chosen by its tag in Sonarr or Radarr, not by a rule here
+	// WholeSeries removes the whole show, not just watched episodes, once
+	// every episode has been watched. It works with Enabled on or off.
+	WholeSeries bool
 }
 
 const deleteRuleCols = `a.instance, a.arr_id, a.kind, COALESCE(a.title,''), COALESCE(a.year,0), COALESCE(a.tvdb,0), COALESCE(a.tmdb,0),
-	COALESCE(a.imdb,''), COALESCE(r.users,'[]'), COALESCE(r.enabled,0), COALESCE(r.grace_minutes,60)`
+	COALESCE(a.imdb,''), COALESCE(r.users,'[]'), COALESCE(r.enabled,0), COALESCE(r.grace_minutes,60), COALESCE(r.whole_series,0)`
 
 func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	defer rows.Close()
@@ -93,7 +96,7 @@ func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	for rows.Next() {
 		var r DeleteRule
 		var users string
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes); err != nil {
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &r.WholeSeries); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(users), &r.Users)
@@ -120,13 +123,13 @@ var TitleSorts = map[string]string{
 	"name-z": `a.title COLLATE NOCASE DESC, a.instance`,
 	"newest": `COALESCE(a.year,0) DESC, a.title COLLATE NOCASE, a.instance`,
 	"oldest": `COALESCE(NULLIF(a.year,0),9999), a.title COLLATE NOCASE, a.instance`,
-	"ticked": `COALESCE(r.enabled,0) DESC, a.title COLLATE NOCASE, a.instance`,
+	"ticked": `MAX(COALESCE(r.enabled,0), COALESCE(r.whole_series,0)) DESC, a.title COLLATE NOCASE, a.instance`,
 	"source": `a.instance, a.title COLLATE NOCASE`,
-	"wait":   `CASE WHEN r.enabled=1 THEN r.grace_minutes ELSE -1 END DESC, a.title COLLATE NOCASE, a.instance`,
+	"wait":   `CASE WHEN r.enabled=1 OR r.whole_series=1 THEN r.grace_minutes ELSE -1 END DESC, a.title COLLATE NOCASE, a.instance`,
 }
 
-const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1 ESCAPE '\') AND (?2=0 OR r.enabled=1)
-	AND (?3='' OR a.kind=?3) AND (?4='' OR a.instance=?4) AND (?5=0 OR COALESCE(r.enabled,0)=0)
+const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1 ESCAPE '\') AND (?2=0 OR r.enabled=1 OR r.whole_series=1)
+	AND (?3='' OR a.kind=?3) AND (?4='' OR a.instance=?4) AND (?5=0 OR (COALESCE(r.enabled,0)=0 AND COALESCE(r.whole_series,0)=0))
 	AND (?6='' OR EXISTS (SELECT 1 FROM json_each(r.users) WHERE lower(value)=lower(?6)))`
 
 // likeText turns what someone typed into a LIKE pattern that matches it as
@@ -214,7 +217,7 @@ func (s *Store) SuggestTitles(ctx context.Context, typed, kind, instance string,
 func (s *Store) ActiveDeleteRules(ctx context.Context) ([]DeleteRule, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+deleteRuleCols+` FROM autodelete_rules r
 		JOIN arr_items a ON r.instance=a.instance AND r.arr_id=a.arr_id
-		WHERE r.enabled=1 AND a.deleted_at IS NULL ORDER BY a.title COLLATE NOCASE`)
+		WHERE (r.enabled=1 OR (r.whole_series=1 AND a.kind='series')) AND a.deleted_at IS NULL ORDER BY a.title COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +235,25 @@ func (s *Store) ActiveDeleteRules(ctx context.Context) ([]DeleteRule, error) {
 }
 
 // SaveDeleteRule stores who must watch a title. It must exist in the archive.
+// The title's whole-show choice is left as it was.
 func (s *Store) SaveDeleteRule(ctx context.Context, instance string, arrID int64, users []string, enabled bool, graceMinutes int) error {
+	return s.saveDeleteRule(ctx, instance, arrID, users, enabled, nil, graceMinutes)
+}
+
+// SaveDeleteRuleWhole is SaveDeleteRule that also sets whether the whole
+// show goes once every episode is watched. Only a show can have that on.
+func (s *Store) SaveDeleteRuleWhole(ctx context.Context, instance string, arrID int64, users []string, enabled, whole bool, graceMinutes int) error {
+	return s.saveDeleteRule(ctx, instance, arrID, users, enabled, &whole, graceMinutes)
+}
+
+func (s *Store) saveDeleteRule(ctx context.Context, instance string, arrID int64, users []string, enabled bool, whole *bool, graceMinutes int) error {
+	if whole != nil && *whole {
+		var kind string
+		_ = s.DB.QueryRowContext(ctx, `SELECT kind FROM arr_items WHERE instance=? AND arr_id=?`, instance, arrID).Scan(&kind)
+		if kind != "series" {
+			*whole = false
+		}
+	}
 	var n int
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM arr_items WHERE instance=? AND arr_id=? AND deleted_at IS NULL`, instance, arrID).Scan(&n); err != nil {
 		return err
@@ -244,13 +265,21 @@ func (s *Store) SaveDeleteRule(ctx context.Context, instance string, arrID int64
 		users = []string{}
 	}
 	if len(users) == 0 {
+		// Nobody to watch it means nothing can ever be deleted.
 		enabled = false
+		off := false
+		whole = &off
 	}
 	b, _ := json.Marshal(users)
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_rules(instance,arr_id,users,enabled,grace_minutes,updated_at) VALUES(?,?,?,?,?,?)
+	// A nil whole keeps what the title already has.
+	var wholeArg any
+	if whole != nil {
+		wholeArg = *whole
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_rules(instance,arr_id,users,enabled,grace_minutes,whole_series,updated_at) VALUES(?1,?2,?3,?4,?5,COALESCE(?6,0),?7)
 		ON CONFLICT(instance,arr_id) DO UPDATE SET users=excluded.users, enabled=excluded.enabled,
-		grace_minutes=excluded.grace_minutes, updated_at=excluded.updated_at`,
-		instance, arrID, string(b), enabled, max(graceMinutes, 0), time.Now().Unix())
+		grace_minutes=excluded.grace_minutes, whole_series=COALESCE(?6,whole_series), updated_at=excluded.updated_at`,
+		instance, arrID, string(b), enabled, max(graceMinutes, 0), wholeArg, time.Now().Unix())
 	return err
 }
 
@@ -776,7 +805,7 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 		var r DeleteRule
 		var users string
 		var data []byte
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &data); err != nil {
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &r.WholeSeries, &data); err != nil {
 			return nil, err
 		}
 		raw, err := unpack(data)

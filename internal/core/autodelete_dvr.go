@@ -632,6 +632,10 @@ func (e *Engine) otherCopiesWatched(ctx context.Context, leaves []*plex.LibItem,
 // recording, so it isn't deleted. Not a failure, not reported.
 var errNoLongerReady = errors.New("Sonarr no longer has its own copy")
 
+// errShowNotFinished: a whole show that stopped being finished and fully
+// watched between the preview and the delete.
+var errShowNotFinished = errors.New("the show is no longer finished and fully watched")
+
 // sonarrStillHasCopy asks Sonarr, fresh, whether it still has its own file
 // for the recording's episode, other than the recording itself.
 func (e *Engine) sonarrStillHasCopy(ctx context.Context, s store.ArrItem, it *plex.LibItem) bool {

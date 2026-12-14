@@ -110,11 +110,12 @@ type deleteTitleRow struct {
 	ArrID                 int64
 	Year, GraceMinutes    int
 	Enabled               bool
+	Whole                 bool   // remove the whole show once every episode is watched
 	People                string // comma-separated, as the form carries it
 	Was                   string // the rule as loaded, to save only what changed
 }
 
-func ruleSig(on bool, people []string, grace int) string {
+func ruleSig(on, whole bool, people []string, grace int) string {
 	clean := make([]string, 0, len(people))
 	for _, p := range people {
 		if p = strings.TrimSpace(p); p != "" {
@@ -122,7 +123,11 @@ func ruleSig(on bool, people []string, grace int) string {
 		}
 	}
 	sort.Slice(clean, func(a, b int) bool { return strings.ToLower(clean[a]) < strings.ToLower(clean[b]) })
-	return strconv.FormatBool(on) + "|" + strings.ToLower(strings.Join(clean, ",")) + "|" + strconv.Itoa(grace)
+	sig := strconv.FormatBool(on) + "|" + strings.ToLower(strings.Join(clean, ",")) + "|" + strconv.Itoa(grace)
+	if whole {
+		sig += "|whole"
+	}
+	return sig
 }
 
 func splitPeople(v string) []string {
@@ -157,11 +162,11 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	opts := s.eng.AutoDeleteOptions(ctx)
 	rows := make([]deleteTitleRow, 0, len(titles))
 	for _, t := range titles {
-		if !t.Enabled && len(t.Users) == 0 {
+		if !t.Enabled && !t.WholeSeries && len(t.Users) == 0 {
 			t.GraceMinutes = opts.NewWaitMinutes() // no rule yet: it would start with the usual wait
 		}
 		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceMinutes: t.GraceMinutes,
-			Enabled: t.Enabled, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.Users, t.GraceMinutes)})
+			Enabled: t.Enabled, Whole: t.WholeSeries, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.WholeSeries, t.Users, t.GraceMinutes)})
 	}
 	prev := &core.DeletePreview{}
 	if q.Get("preview") == "1" {
@@ -393,7 +398,7 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	saved, on, asap, failed := 0, 0, 0, 0
+	saved, on, asap, failed, shows := 0, 0, 0, 0, 0
 	for _, key := range r.PostForm["row"] {
 		instance, idText, ok := strings.Cut(key, "|")
 		id, err := strconv.ParseInt(idText, 10, 64)
@@ -401,22 +406,26 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		enabled := r.PostForm.Get("on|"+key) == "1"
+		whole := r.PostForm.Get("whole|"+key) == "1"
 		people := splitPeople(r.PostForm.Get("people|" + key))
-		if enabled && len(people) == 0 {
+		if (enabled || whole) && len(people) == 0 {
 			people = fallback // ticked with nobody chosen: the default people
 		}
 		grace, err := strconv.Atoi(r.PostForm.Get("grace|" + key))
 		if err != nil || grace < 0 {
 			grace = newWait
 		}
-		if ruleSig(enabled, people, grace) == r.PostForm.Get("was|"+key) {
+		if ruleSig(enabled, whole, people, grace) == r.PostForm.Get("was|"+key) {
 			continue
 		}
-		if err := s.st.SaveDeleteRule(r.Context(), instance, id, people, enabled, grace); err != nil {
+		if err := s.st.SaveDeleteRuleWhole(r.Context(), instance, id, people, enabled, whole, grace); err != nil {
 			failed++
 			continue
 		}
 		saved++
+		if whole && len(people) > 0 {
+			shows++
+		}
 		if enabled && len(people) > 0 {
 			on++
 			if grace == 0 {
@@ -429,6 +438,9 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		msg = "Saved " + strconv.Itoa(saved) + plural(saved, " title", " titles") + "."
 		if on > 0 {
 			msg += " " + strconv.Itoa(on) + " will be deleted after " + plural(on, "its", "their") + " people watch, while the master switch is on."
+		}
+		if shows > 0 {
+			msg += " " + strconv.Itoa(shows) + plural(shows, " show goes", " shows go") + " as a whole, from Sonarr too, once every episode is watched and the show has ended."
 		}
 		if asap > 0 {
 			msg += " " + strconv.Itoa(asap) + " with a wait of 0 " + plural(asap, "goes", "go") + " as soon as " + plural(asap, "it has", "they have") + " been watched."
