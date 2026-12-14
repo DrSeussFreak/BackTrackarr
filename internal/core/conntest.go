@@ -614,6 +614,29 @@ func (e *Engine) connProbes() []*ConnProbe {
 		}),
 		simple("prowlarr", "Prowlarr", history, "PROWLARR_URL", "PROWLARR_API_KEY", arrStatus("/api/v1")),
 		simple("bazarr", "Bazarr", history, "BAZARR_URL", "BAZARR_API_KEY", arrStatus("/api")),
+		simple("sabnzbd", "SABnzbd", history, "SABNZBD_URL", "SABNZBD_API_KEY", func(t *connRun, b, k string) {
+			var v struct {
+				Version string `json:"version"`
+			}
+			if !t.get(b+"/api?mode=version&output=json", nil, &v) {
+				return
+			}
+			t.add("Version %s", v.Version)
+			var q struct {
+				Queue *struct {
+					Paused bool `json:"paused"`
+				} `json:"queue"`
+				Error string `json:"error"`
+			}
+			if !t.get(b+"/api?"+url.Values{"mode": {"queue"}, "limit": {"0"}, "output": {"json"}, "apikey": {k}}.Encode(), nil, &q) {
+				return
+			}
+			if q.Queue == nil {
+				t.fail("SABnzbd refused the key", "Copy the API Key from SABnzbd's Config, General.")
+				return
+			}
+			t.add("Key accepted")
+		}),
 		simple("seerr", "Jellyseerr or Overseerr", history, "SEERR_URL", "SEERR_API_KEY", func(t *connRun, b, k string) {
 			var st struct {
 				Version string `json:"version"`

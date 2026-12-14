@@ -269,6 +269,7 @@ BackTrackarr only reads these. Setup's **Find my apps** finds them, and with
 | `MYLAR_URL`, `MYLAR_API_KEY` | New comic issues on the Calendar. Turn the API on in Mylar3's Settings, Web Interface. |
 | `PROWLARR_URL`, `PROWLARR_API_KEY` | Indexer problems on the Health page. |
 | `BAZARR_URL`, `BAZARR_API_KEY` | What's missing subtitles, on the Health page. |
+| `SABNZBD_URL`, `SABNZBD_API_KEY` | SABnzbd's download notices, sent to Discord from Notifications. The key is only used to test the connection. |
 
 Frontarr uses the same connections through BackTrackarr.
 

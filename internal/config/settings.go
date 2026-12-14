@@ -340,6 +340,8 @@ func buildSettings() {
 		}
 		add(g, k[0]+"_API_KEY", k[1]+" API key", "secret", "", where)
 	}
+	add(g, "SABNZBD_URL", "SABnzbd address", "url", "", "Its download notices can go to Discord: Notifications shows the address to paste into SABnzbd.")
+	add(g, "SABNZBD_API_KEY", "SABnzbd API key", "secret", "", "From SABnzbd's Config, General, API Key. Only used to test the connection.")
 
 	g = "Books and audiobooks"
 	add(g, "AUDIOBOOKSHELF_URL", "Audiobookshelf address", "url", "", "")

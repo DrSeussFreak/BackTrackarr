@@ -3,11 +3,25 @@
 <p class="muted">Messages to Discord when things happen: someone watches something, a new episode arrives, something needs attention, and everything Sonarr and Radarr do. Each kind can go to its own channel and @mention someone, as Notifiarr does, but BackTrackarr posts straight to Discord: nothing passes through anyone else.</p>
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
+{{if .Recent}}
+<section class="panel" id="recent">
+  <h2>What happened to the latest notices</h2>
+  <p class="muted small">Newest first. If something didn't arrive in Discord, find it here: it says whether it was sent, how long it took, or why it wasn't.</p>
+  <div class="scroll" style="max-height:22rem"><table>
+    <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th></tr></thead>
+    <tbody>{{range .Recent}}<tr>
+      <td class="nowrap small">{{ts .At}}</td><td>{{.Title}}</td><td class="small">{{.From}}</td><td class="small">{{.Channel}}</td>
+      <td class="small">{{if eq .Status "sent"}}<span class="ok">Sent{{if gt .Took 5}}, after {{.Took}} seconds{{end}}</span>{{else if eq .Status "waiting"}}<span class="warn">Waiting to go{{with .Why}}: {{.}}{{end}}</span>{{else}}<span class="bad">Not sent</span>{{with .Why}}: {{.}}{{end}}{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{end}}
+
 <section class="panel">
   <h2>Discord channels</h2>
   {{if .Channels}}
   <table>{{range .Channels}}<tr>
-    <td><b>{{.Name}}</b><div class="muted small path">{{.Shown}}</div>{{if ge .Failing 6}}<div class="bad small">Paused: Discord refused {{.Failing}} in a row. Fix the webhook, then press Test.</div>{{else if .Failing}}<div class="warn small">The last {{.Failing}} failed.</div>{{end}}</td>
+    <td><b>{{.Name}}</b><div class="muted small path">{{.Shown}}</div>{{if ge .Failing 6}}<div class="bad small">Paused: Discord refused {{.Failing}} in a row. Fix the webhook, then press Test. It is also tried again by itself every 10 minutes.</div>{{else if .Failing}}<div class="warn small">The last {{.Failing}} failed.</div>{{end}}</td>
     <td class="nowrap"><form method="post" action="/notifications/test" class="inline"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Test</button></form>
       <form method="post" action="/notifications/channel/remove" class="inline" onsubmit="return confirm('Remove {{.Name}}?')"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Remove</button></form></td>
   </tr>{{end}}</table>
@@ -57,7 +71,7 @@
     <tbody>{{range .Events}}{{$ev := .}}<tr>
       <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div>
         {{if eq .ID "digest"}}<label class="small">at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label>{{end}}</td>
-      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $ev.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
+      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}"><optgroup label="Your channels">{{range $.Picks}}<option value="{{.ID}}" {{if eq .ID $ev.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{with $.DiscordNew}}<optgroup label="More from Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
       <td><input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></td>
       <td>{{if .PerPerson}}<select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select>{{else}}<span class="muted small">—</span>{{end}}</td>
     </tr>{{end}}</tbody>
@@ -71,11 +85,11 @@
     <input type="hidden" name="arr" value="{{.Key}}">
     <div class="row">
       <label class="check switch"><input type="checkbox" name="arr_on|{{.Key}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
-      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
+      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}"><optgroup label="Your channels">{{range $.Picks}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{with $.DiscordNew}}<optgroup label="More from Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
       <label class="small">@mention <input name="arr_mention|{{.Key}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
     </div>
     {{if .App}}
-      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.</p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
+      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.{{if .CanConnect}} <button class="ghost" form="connect-{{.ID}}">Connect it again</button> <span class="muted">Do this if its messages aren't arriving: it tells {{.Name}} what to say.</span>{{end}}</p>{{else if .CanConnect}}<p class="warn small">Nothing heard from it yet. <button class="ghost" form="connect-{{.ID}}">Connect it</button></p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
       {{if .Address}}<details class="small"><summary>How to connect it</summary><p>{{.Steps}}</p><p><input readonly value="{{.Address}}" aria-label="Address for {{.Name}}" onfocus="this.select()" style="width:100%"></p><p class="muted">Anyone with this address can post here, so keep it private.</p></details>
       {{else}}<p class="muted small">Sent through the webhook Plex already has, set on <a href="/setup#plex">Setup</a>. Plex only sends these with a Plex Pass.</p>{{end}}
     {{else if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
@@ -87,7 +101,7 @@
         <thead><tr><th>Send</th><th>To</th></tr></thead>
         <tbody>{{range .Triggers}}{{$t := .}}<tr>
           <td><label class="check"><input type="checkbox" name="arr_t|{{$a.Key}}|{{.ID}}" value="1" {{if not .Rule.Off}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
-          <td><select name="arr_tc|{{$a.Key}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
+          <td><select name="arr_tc|{{$a.Key}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option><optgroup label="Your channels">{{range $.Picks}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{with $.DiscordNew}}<optgroup label="More from Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
         </tr>{{end}}</tbody>
       </table></div>
     </details>
@@ -97,5 +111,6 @@
   {{end}}
 </form>
 {{range .Arrs}}{{if not .App}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}{{end}}
+{{range .Arrs}}{{if .CanConnect}}<form method="post" action="/notifications/app/connect" id="connect-{{.ID}}" hidden><input type="hidden" name="app" value="{{.ID}}"></form>{{end}}{{end}}
 {{end}}
 {{end}}

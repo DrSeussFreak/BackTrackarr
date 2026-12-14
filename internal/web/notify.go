@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ func (s *Server) routesNotify(admin *http.ServeMux) {
 	admin.HandleFunc("POST /notifications/discord", s.notifyBotToken)
 	admin.HandleFunc("POST /notifications/discord/add", s.notifyUseChannel)
 	admin.HandleFunc("POST /notifications/arr/hook", s.notifyArrHook)
+	admin.HandleFunc("POST /notifications/app/connect", s.notifyAppConnect)
 }
 
 // discordPick marks a channel picker's value as a Discord channel that isn't
@@ -32,6 +34,8 @@ type notifyArrRow struct {
 	App        bool   // not a Sonarr, Radarr or Whisparr instance
 	Address    string // where the app sends to; "" needs none
 	Steps      string
+	CanConnect bool   // a button sets the app up
+	ID         string // the app's id, for that button
 	LastSeen   int64
 	Rule       core.ArrNotify
 	Hook       core.ArrHook
@@ -84,7 +88,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	// Every other app that can report here.
 	for _, a := range s.eng.AppSenders(ctx) {
-		row := notifyArrRow{Name: a.Name, Key: a.Key(), App: true, Rule: set.Arr[a.Key()], Steps: a.Steps, LastSeen: a.LastSeen}
+		row := notifyArrRow{Name: a.Name, Key: a.Key(), App: true, Rule: set.Arr[a.Key()], Steps: a.Steps, LastSeen: a.LastSeen, CanConnect: a.Connect, ID: a.ID}
 		if a.Steps != "" {
 			row.Address = core.AppHookURL(s.privateURL(r), a.ID, s.cfg.WebhookToken)
 			if a.Scheme != "" { // Apprise: json:// for http, jsons:// for https
@@ -93,15 +97,23 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, t := range a.Triggers {
 			tr, saved := row.Rule.Triggers[t.ID]
-			if !saved && a.ID == "plex" && t.ID == "added" {
-				tr.Off = true // new episodes are already announced
+			if !saved && core.QuietUnlessTicked(a.Key(), t.ID) {
+				tr.Off = true // chatty, or already announced another way
 			}
 			row.Triggers = append(row.Triggers, notifyTriggerRow{t, tr})
 		}
 		arrs = append(arrs, row)
 	}
 	// Your Discord channels, when a bot token lets them be read.
-	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Events": events, "Arrs": arrs,
+	// The pickers list the channels A to Z, after the first one, which is
+	// where anything with no channel of its own goes.
+	picks := append([]notifyChannelRow(nil), chans...)
+	if len(picks) > 2 {
+		sort.SliceStable(picks[1:], func(i, j int) bool {
+			return strings.ToLower(strings.TrimLeft(picks[1+i].Name, "#")) < strings.ToLower(strings.TrimLeft(picks[1+j].Name, "#"))
+		})
+	}
+	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Picks": picks, "Recent": s.eng.RecentNotices(ctx), "Events": events, "Arrs": arrs,
 		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r),
 		"HasBot": set.BotToken != ""}
 	if set.BotToken != "" {
@@ -183,6 +195,22 @@ func (s *Server) notifyArrHook(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("arr webhook set from notifications", "instance", instance)
 	s.flash(w, r, "/notifications", instance+" now tells BackTrackarr everything it does.")
+}
+
+// notifyAppConnect sets an app up to report here, for the apps whose own
+// API allows it. Today that is Tautulli.
+func (s *Server) notifyAppConnect(w http.ResponseWriter, r *http.Request) {
+	if r.FormValue("app") != "tautulli" {
+		s.flash(w, r, "/notifications", "That app has to be connected by hand: open How to connect it.")
+		return
+	}
+	hook := core.AppHookURL(s.privateURL(r), "tautulli", s.cfg.WebhookToken)
+	if err := s.eng.ConnectTautulli(r.Context(), hook); err != nil {
+		s.flash(w, r, "/notifications", "Tautulli wasn't connected: "+err.Error()+".")
+		return
+	}
+	s.log.Info("tautulli webhook set from notifications")
+	s.flash(w, r, "/notifications", "Tautulli now tells BackTrackarr what happens. Switch it on below, pick its channel and tick the kinds you want.")
 }
 
 func (s *Server) notifyAddChannel(w http.ResponseWriter, r *http.Request) {

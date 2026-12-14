@@ -312,6 +312,7 @@ func Load() *Config {
 			ProwlarrURL: strings.TrimRight(env("PROWLARR_URL", ""), "/"), ProwlarrKey: env("PROWLARR_API_KEY", ""),
 			BazarrURL: strings.TrimRight(env("BAZARR_URL", ""), "/"), BazarrKey: env("BAZARR_API_KEY", ""),
 			MylarURL: strings.TrimRight(env("MYLAR_URL", ""), "/"), MylarKey: env("MYLAR_API_KEY", ""),
+			SabnzbdURL: strings.TrimRight(env("SABNZBD_URL", ""), "/"), SabnzbdKey: env("SABNZBD_API_KEY", ""),
 		},
 		TautulliURL:     strings.TrimRight(env("TAUTULLI_URL", ""), "/"),
 		TautulliKey:     env("TAUTULLI_API_KEY", ""),
@@ -565,6 +566,7 @@ type MoreArrs struct {
 	ProwlarrURL, ProwlarrKey string // indexers: problems on Health
 	BazarrURL, BazarrKey     string // subtitles: what's missing, on Health
 	MylarURL, MylarKey       string // comics: new issues on the Calendar
+	SabnzbdURL, SabnzbdKey   string // downloads: its notices on Notifications
 }
 
 // DefaultAIOrder: Google first, then OpenAI, and Claude last.

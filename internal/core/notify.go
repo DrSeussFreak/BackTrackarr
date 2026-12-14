@@ -149,27 +149,57 @@ type Notice struct {
 	// Link is a full address to open, for a notice about something outside
 	// BackTrackarr; From names who it is from in place of BackTrackarr.
 	Link, From string
+
+	logID int64 // its line in the recent-notices log
 }
 
 type notifier struct {
 	once   sync.Once
-	queue  chan Notice
+	queues map[string]chan Notice // one per channel, so a busy one holds nobody else up
 	mu     sync.Mutex
 	recent map[string]time.Time
 	client *http.Client
+
+	logMu  sync.Mutex
+	log    []NoticeLog
+	logSeq int64
+	logGot bool
 }
+
+// errTryLater: Discord asked to wait or couldn't be reached. The notice is
+// kept and tried again; it isn't the channel's fault.
+var errTryLater = errors.New("Discord is busy or unreachable")
+
+const (
+	notifyKeepTrying = 15 * time.Minute // how long one notice is retried before it is given up on
+	notifyProbeEvery = 10 * time.Minute // how often a paused channel is tried again by itself
+	notifyProbeKey   = "notify|probe|"  // + channel id: when a paused channel was last tried
+)
+
+// notifyBackoff is the wait before each retry of one notice; tests shorten it.
+var notifyBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute}
 
 // Notify sends a notice if its kind is switched on. It never waits: notices
 // queue up and go out in order, a few at a time per Discord's limits.
 func (e *Engine) Notify(n Notice) {
 	e.notes.once.Do(func() {
-		e.notes.queue = make(chan Notice, 200)
+		e.notes.queues = map[string]chan Notice{}
 		e.notes.recent = map[string]time.Time{}
 		e.notes.client = &http.Client{Timeout: 15 * time.Second}
-		go e.sendNotices()
 	})
 	if n.At.IsZero() {
 		n.At = time.Now()
+	}
+	ctx := e.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ch, _, why := e.noticeRoute(ctx, n, "")
+	if ch == nil {
+		if why != "" { // switched on, but nowhere to go
+			e.logNotice(ctx, n, "", "not sent", why)
+		}
+		return
 	}
 	if n.Dedupe != "" {
 		e.notes.mu.Lock()
@@ -186,28 +216,57 @@ func (e *Engine) Notify(n Notice) {
 		}
 		e.notes.mu.Unlock()
 	}
+	e.notes.mu.Lock()
+	q := e.notes.queues[ch.ID]
+	if q == nil {
+		q = make(chan Notice, 500)
+		e.notes.queues[ch.ID] = q
+		go e.sendNotices(q)
+	}
+	e.notes.mu.Unlock()
+	n.logID = e.logNotice(ctx, n, ch.Name, "waiting", "")
 	select {
-	case e.notes.queue <- n:
+	case q <- n:
 	default: // a flood: drop rather than hold anything up
+		e.updateNotice(ctx, n.logID, "not sent", "Too many at once for this channel, so this one was dropped")
 	}
 }
 
-func (e *Engine) sendNotices() {
+// sendNotices sends one channel's notices in order. A notice Discord asks to
+// wait for, or that can't get through, is tried again rather than lost.
+func (e *Engine) sendNotices(q chan Notice) {
 	for {
 		select {
 		case <-e.ctx.Done():
 			return
-		case n := <-e.notes.queue:
-			ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
-			_ = e.deliver(ctx, n, "")
-			cancel()
+		case n := <-q:
+			queued := time.Now()
+			for try := 0; ; try++ {
+				ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+				err := e.deliver(ctx, n, "")
+				cancel()
+				if err == nil {
+					e.updateNotice(e.ctx, n.logID, "sent", "")
+					break
+				}
+				if !errors.Is(err, errTryLater) || time.Since(queued) > notifyKeepTrying {
+					e.updateNotice(e.ctx, n.logID, "not sent", strings.ToUpper(err.Error()[:1])+err.Error()[1:])
+					break
+				}
+				e.updateNotice(e.ctx, n.logID, "waiting", "Discord asked to wait; trying again")
+				select {
+				case <-e.ctx.Done():
+					return
+				case <-time.After(notifyBackoff[min(try, len(notifyBackoff)-1)]):
+				}
+			}
 		}
 	}
 }
 
-// deliver posts one notice. With onlyChannel set it goes there whatever the
-// rules say (the Test button).
-func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) error {
+// noticeRoute works out where a notice goes: its channel and who to
+// mention. A nil channel with no reason means its kind is switched off.
+func (e *Engine) noticeRoute(ctx context.Context, n Notice, onlyChannel string) (*NotifyChannel, string, string) {
 	s := e.NotifySettings(ctx)
 	rule := s.Rules[n.Event]
 	chID := rule.Channel
@@ -219,31 +278,51 @@ func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) erro
 		chID, rule.On = onlyChannel, true
 	}
 	if !rule.On {
-		return nil
+		return nil, "", ""
 	}
 	if len(rule.People) > 0 && n.Person != "" && !inList(rule.People, n.Person) {
-		return nil
+		return nil, "", ""
 	}
-	var ch *NotifyChannel
 	for i := range s.Channels {
 		if s.Channels[i].ID == chID || (chID == "" && i == 0 && n.Channel == "") {
-			ch = &s.Channels[i]
-			break
+			return &s.Channels[i], rule.Mention, ""
 		}
 	}
+	return nil, "", "Its channel no longer exists: pick another on Notifications"
+}
+
+// deliver posts one notice. With onlyChannel set it goes there whatever the
+// rules say (the Test button).
+func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) error {
+	ch, mention, why := e.noticeRoute(ctx, n, onlyChannel)
 	if ch == nil {
-		return errors.New("no channel for this notification")
+		if why != "" {
+			return errors.New("no channel for this notification")
+		}
+		return nil
 	}
 	if onlyChannel == "" && e.ChannelFailing(ctx, ch.ID) >= notifyGiveUp {
-		return errors.New("paused after repeated failures")
+		// Paused, but tried again by itself now and then: a channel that
+		// was fixed in Discord starts working again without a press.
+		last, _ := e.st.GetKV(ctx, notifyProbeKey+ch.ID)
+		at, _ := strconv.ParseInt(last, 10, 64)
+		if time.Since(time.Unix(at, 0)) < notifyProbeEvery {
+			return errors.New("paused after repeated failures")
+		}
 	}
-	err := e.postDiscord(ctx, ch.URL, n, rule.Mention)
+	err := e.postDiscord(ctx, ch.URL, n, mention)
+	if errors.Is(err, errTryLater) {
+		return err // not the channel's fault: nothing is counted against it
+	}
 	fails := 0
 	if err != nil {
 		fails = e.ChannelFailing(ctx, ch.ID) + 1
 		e.log.Warn("notification not sent", "channel", ch.Name, "event", n.Event, "err", err)
 		if fails == notifyGiveUp {
-			e.setAlert(ctx, "notify|"+ch.ID, "Discord channel \""+ch.Name+"\" refused "+strconv.Itoa(notifyGiveUp)+" notifications in a row, so it is paused. Check its webhook on the Notifications page, then press Test.")
+			e.setAlert(ctx, "notify|"+ch.ID, "Discord channel \""+ch.Name+"\" refused "+strconv.Itoa(notifyGiveUp)+" notifications in a row, so it is paused. Check its webhook on the Notifications page, then press Test. It is also tried again by itself every 10 minutes.")
+		}
+		if fails >= notifyGiveUp {
+			_ = e.st.SetKV(context.WithoutCancel(ctx), notifyProbeKey+ch.ID, strconv.FormatInt(time.Now().Unix(), 10))
 		}
 	} else if e.ChannelFailing(ctx, ch.ID) > 0 {
 		e.setAlert(ctx, "notify|"+ch.ID, "")
@@ -337,7 +416,7 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := e.notes.httpClient().Do(req)
 		if err != nil {
-			return errors.New("couldn't reach Discord") // the address holds the secret: never pass the raw error on
+			return fmt.Errorf("couldn't reach Discord: %w", errTryLater) // the address holds the secret: never pass the raw error on
 		}
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		resp.Body.Close()
@@ -350,8 +429,8 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 			}
 			_ = json.Unmarshal(msg, &rl)
 			wait := time.Duration(rl.RetryAfter*float64(time.Second)) + 250*time.Millisecond
-			if wait > 30*time.Second {
-				wait = 30 * time.Second
+			if wait > 20*time.Second {
+				wait = 20 * time.Second
 			}
 			select {
 			case <-ctx.Done():
@@ -366,7 +445,7 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 			return fmt.Errorf("Discord refused it (%d)", resp.StatusCode)
 		}
 	}
-	return errors.New("Discord kept asking to wait")
+	return fmt.Errorf("Discord kept asking to wait: %w", errTryLater)
 }
 
 func (n *notifier) httpClient() *http.Client {

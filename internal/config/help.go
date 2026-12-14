@@ -100,6 +100,8 @@ var settingInfo = map[string]Info{
 	"PROWLARR_API_KEY":  {"Prowlarr's API key, from its Settings, General.", "Indexer problems on Health, and Frontarr's indexer health.", optional},
 	"BAZARR_URL":        {"Your Bazarr address.", "Missing subtitles on Health, and Frontarr's subtitles.", optional},
 	"BAZARR_API_KEY":    {"Bazarr's API key, from its Settings, General.", "Missing subtitles on Health, and Frontarr's subtitles.", optional},
+	"SABNZBD_URL":       {"Your SABnzbd address.", "Sending SABnzbd's download notices to Discord, from Notifications.", optional},
+	"SABNZBD_API_KEY":   {"SABnzbd's API key, from its Config, General.", "Testing the connection to SABnzbd.", optional},
 	"FRONTARR_URL":      {"Your Frontarr address.", "Play in Frontarr links on titles that are in Plex.", optional},
 	"FRONTARR_AWAY_URL": {"Frontarr's address from outside home.", "Reaching Frontarr when its home address doesn't answer.", optional},
 	"FRONTARR_API_KEY":  {"The key Frontarr gave when pairing.", "Showing what is playing in Frontarr.", optional},

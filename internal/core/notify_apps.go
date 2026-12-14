@@ -29,6 +29,7 @@ type AppSender struct {
 	Scheme   string // put before the address in place of http, for Apprise
 	Triggers []ArrTriggerInfo
 	LastSeen int64
+	Connect  bool // BackTrackarr can set the app up itself, from a button
 }
 
 // Key is the sender's key in NotifySettings.Arr.
@@ -67,8 +68,10 @@ func (e *Engine) AppSenders(ctx context.Context) []AppSender {
 		Steps: "In Bazarr: Settings, Notifications, pick JSON, paste this, and save."})
 	add(e.cfg.SeerrURL != "", AppSender{ID: "seerr", Name: "Jellyseerr or Overseerr", Triggers: otherTrigger,
 		Steps: "In Jellyseerr or Overseerr: Settings, Notifications, Webhook. Paste this as the Webhook URL, leave the rest as it is, and tick the kinds you want."})
-	add(e.cfg.TautulliURL != "", AppSender{ID: "tautulli", Name: "Tautulli", Triggers: otherTrigger,
-		Steps: `In Tautulli: Settings, Notification Agents, add Webhook, paste this, method POST. Under Data, give each trigger a JSON body like {"title": "…", "message": "…"}.`})
+	add(e.cfg.TautulliURL != "", AppSender{ID: "tautulli", Name: "Tautulli", Triggers: tautulliTriggers, Connect: e.cfg.TautulliKey != "",
+		Steps: `Press Connect it and BackTrackarr sets Tautulli up for you. By hand instead: in Tautulli, Settings, Notification Agents, add Webhook, paste this, method POST, and under Data give each trigger a JSON body like {"title": "…", "message": "…"}. A trigger with nothing under Data sends an empty message, which can't be announced.`})
+	add(m.SabnzbdURL != "", AppSender{ID: "sabnzbd", Name: "SABnzbd", Scheme: "json", Triggers: otherTrigger,
+		Steps: "In SABnzbd: Config, Notifications, tick Enable Apprise notifications, paste this under Default Apprise URLs, tick what you want to hear about, and save."})
 	add(true, AppSender{ID: "other", Name: "Any other app", Triggers: otherTrigger,
 		Steps: `For anything else that can call a webhook or uses Apprise (json://): paste this, with "other" changed to the app's name. Send JSON with a title and a message.`})
 	return out
@@ -102,9 +105,20 @@ func (e *Engine) AppEvent(ctx context.Context, name string, body []byte) string 
 		}
 	}
 	_ = e.st.SetKV(ctx, appSeenKV+sender.ID, strconv.FormatInt(time.Now().Unix(), 10))
+	if len(strings.TrimSpace(string(body))) < 3 && sender.ID == "tautulli" { // nothing, "{}" or "null"
+		e.noteSkipped(ctx, sender.Name, "An empty message", "Tautulli sent nothing to announce. Press Connect it beside Tautulli so it says what happened")
+		return "received, but empty: press Connect it beside Tautulli on Notifications so it says what happened"
+	}
+	if n, trigger, ok := tautulliNotice(body); ok && sender.ID == "tautulli" {
+		if !e.sendFrom(ctx, sender.Key(), trigger, n) {
+			return "received; that kind of notice is off"
+		}
+		return "announced"
+	}
 	n, trigger, ok := arrNotice(sender.Name, body)
 	if !ok || trigger == "other" {
 		if n, ok = plainNotice(sender.Name, body); !ok {
+			e.noteSkipped(ctx, sender.Name, "A message with no title or text", "There was nothing in it to announce")
 			return "received, nothing to announce"
 		}
 		trigger = "other"
@@ -122,7 +136,14 @@ func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bo
 		return false
 	}
 	t, set := rule.Triggers[trigger]
-	if t.Off || (!set && key == AppKeyPrefix+"plex" && trigger == "added") {
+	if t.Off || (!set && QuietUnlessTicked(key, trigger)) {
+		label := trigger
+		for _, info := range e.SenderTriggers(ctx, key) {
+			if info.ID == trigger {
+				label = info.Label
+			}
+		}
+		e.logNotice(ctx, n, "", "not sent", "\""+label+"\" is unticked for this app")
 		return false
 	}
 	n.Channel, n.Mention = rule.Channel, rule.Mention
@@ -130,6 +151,7 @@ func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bo
 		n.Channel = t.Channel
 	}
 	if n.Channel == "" {
+		e.logNotice(ctx, n, "", "not sent", "This app has no channel chosen")
 		return false
 	}
 	e.Notify(n)
