@@ -490,6 +490,7 @@ class MainActivity : Activity() {
                 list.add(Person(p.optString("name"), p.optString("display").ifEmpty { p.optString("name") }, p.optLong("plays")))
             }
             people = list
+            Names.save(this, data.optJSONArray("names"))
             applyHidden(data.optJSONArray("hidden"))
             content.removeAllViews()
             render()
@@ -608,7 +609,7 @@ class MainActivity : Activity() {
 
     fun display(name: String): String = when (name) {
         "", "all" -> "Everyone"
-        else -> people.firstOrNull { it.name == name }?.display ?: name
+        else -> people.firstOrNull { it.name == name && it.display != it.name }?.display ?: Names.shown(this, name)
     }
 
     /** For stats and history, where no user means everyone. */

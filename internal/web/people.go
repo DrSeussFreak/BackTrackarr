@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -133,6 +134,26 @@ func personName(name string) string {
 		}
 	}
 	return name
+}
+
+// shownName is a chosen name: name is the person's own name in lower case.
+type shownName struct {
+	Name    string `json:"name"`
+	Display string `json:"display"`
+}
+
+// shownNames is every chosen name, for the apps and Frontarr to show names
+// that aren't in a list of people (someone hidden, a playlist owner). It is a
+// list, not a map, so the apps' JSON decoders never change the names.
+func shownNames() []shownName {
+	out := []shownName{}
+	if m := displayNames.Load(); m != nil {
+		for k, v := range *m {
+			out = append(out, shownName{k, v})
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+	return out
 }
 
 // peopleNames does the same for a list written as "a, b, c".

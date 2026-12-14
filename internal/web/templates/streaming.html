@@ -12,7 +12,7 @@
         <select name="service"><option value="auto">Service: detect</option>{{range .Services}}<option>{{.}}</option>{{end}}</select>
         <input name="user" placeholder="Local user (default: profile name)" list="users">
         <input name="profile" placeholder="Only this profile (optional)" size="16">
-        <datalist id="users">{{range .Users}}<option value="{{.Name}}">{{end}}</datalist>
+        <datalist id="users">{{range .Users}}<option value="{{.Name}}">{{person .Name}}</option>{{end}}</datalist>
         <button>Import</button>
       </p>
     </form>

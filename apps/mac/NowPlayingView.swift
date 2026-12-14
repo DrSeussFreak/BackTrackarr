@@ -145,7 +145,7 @@ private struct EndSessionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(row.canStop == true ? "Stop playback?" : "Remove from Now Playing?").font(.system(size: 18, weight: .bold))
-            Text((row.display ?? row.media.headline) + " · " + row.user).foregroundColor(Theme.ink.opacity(0.85))
+            Text((row.display ?? row.media.headline) + " · " + state.displayName(row.user)).foregroundColor(Theme.ink.opacity(0.85))
             if row.canStop == true {
                 Text("Message to show in Plex (optional)").font(.system(size: 12)).foregroundColor(Theme.muted)
                 TextField("Stopped from BackTrackarr", text: $message).textFieldStyle(.roundedBorder)

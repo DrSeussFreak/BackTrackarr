@@ -661,7 +661,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) {
 	s.eng.Jobs.Start(s.eng.Context(), "push → "+name, func(ctx context.Context, report func(string)) error {
 		return s.eng.PushHistory(ctx, name, user, report)
 	})
-	done(w, r, "/sync", "Sending "+user+"'s history to "+name+". It runs in the background.")
+	done(w, r, "/sync", "Sending "+personName(user)+"'s history to "+name+". It runs in the background.")
 }
 
 func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
@@ -691,7 +691,7 @@ func (s *Server) importTrakt(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/sync", "Couldn't start the import: "+err.Error())
 		return
 	}
-	done(w, r, "/sync", "Importing "+user+"'s Trakt history. It runs in the background.")
+	done(w, r, "/sync", "Importing "+personName(user)+"'s Trakt history. It runs in the background.")
 }
 
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {

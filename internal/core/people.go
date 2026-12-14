@@ -40,6 +40,15 @@ func (e *Engine) DisplayNames(ctx context.Context) map[string]string {
 	return e.PeopleSettings(ctx).Names
 }
 
+// PersonName is the name to show for a person in messages and
+// notifications: the one chosen on Settings, People, or their own.
+func (e *Engine) PersonName(ctx context.Context, name string) string {
+	if a := e.DisplayNames(ctx)[strings.ToLower(strings.TrimSpace(name))]; a != "" {
+		return a
+	}
+	return name
+}
+
 func (e *Engine) PeopleSettings(ctx context.Context) PeopleSettings {
 	p := PeopleSettings{RecentDays: defaultRecentDays}
 	if v, _ := e.st.GetKV(ctx, peopleKey); v != "" {

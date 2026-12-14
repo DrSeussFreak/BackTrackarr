@@ -122,7 +122,7 @@ func (e *Engine) copyArchived(ctx context.Context, l *store.PlexList, req CopyRe
 			if _, err := u.Client.CreatePlaylist(ctx, title, ptype, true, uri); err != nil {
 				return err
 			}
-			report(fmt.Sprintf("created smart playlist %q for %s", title, u.Name))
+			report(fmt.Sprintf("created smart playlist %q for %s", title, e.PersonName(ctx, u.Name)))
 			return nil
 		}
 		report(fmt.Sprintf("smart filter could not be copied (%v); copying its current items instead", err))
@@ -138,7 +138,7 @@ func (e *Engine) copyArchived(ctx context.Context, l *store.PlexList, req CopyRe
 	if err := createStatic(ctx, u.Client, machine, title, ptype, keys); err != nil {
 		return err
 	}
-	msg := fmt.Sprintf("created playlist %q for %s with %d items", title, u.Name, len(keys))
+	msg := fmt.Sprintf("created playlist %q for %s with %d items", title, e.PersonName(ctx, u.Name), len(keys))
 	if missing > 0 {
 		msg += fmt.Sprintf(" (%d not found on this server)", missing)
 	}

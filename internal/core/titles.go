@@ -438,7 +438,7 @@ func (e *Engine) PlanMark(ctx context.Context, req MarkRequest) (*MarkPlan, erro
 	case plan.Private == plan.Here:
 		plan.NotSent = "These are from a private library, so they stay here and go nowhere else."
 	case !e.allowed(sample):
-		plan.NotSent = req.User + "'s plays aren't sent to other services. Change that on Setup."
+		plan.NotSent = e.PersonName(ctx, req.User) + "'s plays aren't sent to other services. Change that on Setup."
 	default:
 		for _, s := range e.sinks {
 			if s.Ready(ctx) {

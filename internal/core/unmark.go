@@ -92,7 +92,7 @@ func (e *Engine) Unmark(ctx context.Context, req MarkRequest) (string, error) {
 		return "", err
 	}
 	if plan.Plays == 0 {
-		return "Nothing to remove: " + plan.Title + " isn't in " + plan.User + "'s history.", nil
+		return "Nothing to remove: " + plan.Title + " isn't in " + e.PersonName(ctx, plan.User) + "'s history.", nil
 	}
 	n, services, err := e.RemovePlays(ctx, plan.ids)
 	if err != nil {
@@ -102,7 +102,7 @@ func (e *Engine) Unmark(ctx context.Context, req MarkRequest) (string, error) {
 	if n != 1 {
 		what = fmt.Sprintf("%d plays", n)
 	}
-	msg := fmt.Sprintf("Marked %s as unwatched: removed %s from %s's history.", plan.Title, what, plan.User)
+	msg := fmt.Sprintf("Marked %s as unwatched: removed %s from %s's history.", plan.Title, what, e.PersonName(ctx, plan.User))
 	if len(services) > 0 {
 		msg += " Also removing it from " + strings.Join(services, ", ") + "."
 	}

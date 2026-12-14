@@ -7,7 +7,7 @@
   <form method="post" action="/import" enctype="multipart/form-data" class="row">
     <input type="file" name="file" accept=".zip,.rar,.tar,.tgz,.gz,.json,.csv,.tsv,.txt,.xml" multiple required aria-label="Export files">
     <input name="user" value="{{.DefaultUser}}" list="import-users" placeholder="Whose history" aria-label="Whose history">
-    <datalist id="import-users">{{range .Users}}<option value="{{.Name}}">{{end}}</datalist>
+    <datalist id="import-users">{{range .Users}}<option value="{{.Name}}">{{person .Name}}</option>{{end}}</datalist>
     <button>Import</button>
   </form>
   <table>

@@ -49,7 +49,7 @@ func (s *Server) frontarrAutoDelete(w http.ResponseWriter, r *http.Request) {
 	if people == nil {
 		people = []string{}
 	}
-	writeJSON(w, map[string]any{"on": s.eng.AutoDeleteOn(ctx), "people": people,
+	writeJSON(w, map[string]any{"on": s.eng.AutoDeleteOn(ctx), "people": people, "names": shownNames(),
 		"default_wait": s.eng.AutoDeleteOptions(ctx).NewWaitMinutes(), "rules": out})
 }
 

@@ -74,7 +74,7 @@
       <tr {{if .DeletedAt}}class="muted"{{end}}>
         <td><a href="/library/lists/{{.ID}}">{{.Title}}</a>{{if .Smart}} <span class="tag movie">smart</span>{{end}}{{if .DeletedAt}} <span class="bad small">deleted in Plex</span>{{end}}</td>
         <td>{{.Kind}}{{if .ListType}} · {{.ListType}}{{end}}</td>
-        <td>{{if .Owner}}{{.Owner}}{{else}}<span class="muted">library</span>{{end}}</td>
+        <td>{{if .Owner}}{{person .Owner}}{{else}}<span class="muted">library</span>{{end}}</td>
         <td class="mono">{{num (i64 .ItemCount)}}</td>
         <td class="mono small">{{ts .SeenAt}}</td>
       </tr>

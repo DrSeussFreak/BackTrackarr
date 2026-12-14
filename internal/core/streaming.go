@@ -799,7 +799,7 @@ func (e *Engine) PullTrackers(ctx context.Context, report func(string)) error {
 			return
 		}
 		_ = e.st.SetKV(ctx, key, strconv.FormatInt(start.Unix(), 10))
-		report(fmt.Sprintf("%s: %d new plays for %s", name, added, user))
+		report(fmt.Sprintf("%s: %d new plays for %s", name, added, e.PersonName(ctx, user)))
 	}
 	if t, ok := e.Sink("trakt").(interface {
 		Ready(context.Context) bool

@@ -212,7 +212,7 @@ func (s *Server) copyList(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	req := core.CopyRequest{ListID: id, ToUser: r.FormValue("user"), Title: r.FormValue("title"), AsStatic: r.FormValue("static") == "1"}
 	req.Version, _ = strconv.ParseInt(r.FormValue("version"), 10, 64)
-	s.eng.Jobs.Start(s.eng.Context(), "copy playlist → "+req.ToUser, func(ctx context.Context, report func(string)) error {
+	s.eng.Jobs.Start(s.eng.Context(), "copy playlist → "+personName(req.ToUser), func(ctx context.Context, report func(string)) error {
 		return s.eng.CopyList(ctx, req, report)
 	})
 	back(w, r, "/library/lists/"+r.PathValue("id"))
@@ -387,7 +387,7 @@ func (s *Server) restoreFromBackup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pick = core.PlaylistPick{Index: i}
-		what = fmt.Sprintf("%q for %s", b.Playlists[i].Title, b.Playlists[i].Owner)
+		what = fmt.Sprintf("%q for %s", b.Playlists[i].Title, personName(b.Playlists[i].Owner))
 	}
 	s.eng.Jobs.Start(s.eng.Context(), "restore "+what+" → plex", func(ctx context.Context, report func(string)) error {
 		t, err := s.eng.RestoreFromBackup(ctx, b, pick, report)

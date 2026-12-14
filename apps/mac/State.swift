@@ -174,9 +174,14 @@ final class AppState: ObservableObject {
     var people: [Person] { me?.people ?? [] }
     var mainPerson: String { me?.default ?? people.first?.name ?? "" }
 
+    /// The name to show for a person: the one chosen on Settings, People,
+    /// or their own. Also finds people who aren't in the list (hidden ones,
+    /// playlist owners).
     func displayName(_ raw: String) -> String {
         if raw.isEmpty { return "Everyone" }
-        return people.first { $0.name == raw }?.shown ?? raw
+        if let p = people.first(where: { $0.name == raw }), p.display?.isEmpty == false { return p.shown }
+        let key = raw.lowercased()
+        return me?.names?.first { $0.name == key }?.shown ?? raw
     }
 
     var viewerLabel: String {

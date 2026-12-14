@@ -59,7 +59,7 @@ class DashboardScreen(app: MainActivity) : DataScreen<HomeData>(app) {
             page.addView(ui.list(d.playing.map { p ->
                 val m = p.optJSONObject("media") ?: JSONObject()
                 val paused = p.optString("state") == "pause"
-                val who = listOf(p.optString("user"), playerLabel(p)).filter { it.isNotEmpty() }.joinToString(" · ")
+                val who = listOf(p.optString("user").let { if (it.isEmpty()) it else app.display(it) }, playerLabel(p)).filter { it.isNotEmpty() }.joinToString(" · ")
                 val pct = String.format(java.util.Locale.US, "%.0f%%", p.optDouble("progress", 0.0))
                 ui.row(p.optString("display").ifEmpty { Fmt.mediaMain(m) }, "$who · $pct", if (paused) "Paused" else "Playing",
                     if (paused) C.MUTED else C.OK, ui.thumb(Fmt.mediaMain(m), m.optString("kind"))) { app.push(NowPlayingScreen(app)) }
@@ -396,7 +396,7 @@ class NowPlayingScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
                 name.setOnClickListener { app.push(TitleScreen(app, id)) }
             }
             card.addView(name)
-            val who = listOf(p.optString("user"), playerLabel(p).ifEmpty { p.optString("source") }).filter { it.isNotEmpty() }
+            val who = listOf(p.optString("user").let { if (it.isEmpty()) it else app.display(it) }, playerLabel(p).ifEmpty { p.optString("source") }).filter { it.isNotEmpty() }
             card.addView(ui.text(who.joinToString(" · "), 15f, C.MUTED))
             val progress = p.optDouble("progress", 0.0).coerceIn(0.0, 100.0)
             card.addView(ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -418,7 +418,7 @@ class NowPlayingScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
     private fun end(p: JSONObject) {
         busy = true
         val canStop = p.optBoolean("can_stop")
-        val who = listOf(p.optString("user"), playerLabel(p)).filter { it.isNotEmpty() }.joinToString(" on ")
+        val who = listOf(p.optString("user").let { if (it.isEmpty()) it else app.display(it) }, playerLabel(p)).filter { it.isNotEmpty() }.joinToString(" on ")
         val input = EditText(app).apply {
             hint = "Stopped from BackTrackarr"
             isSingleLine = true

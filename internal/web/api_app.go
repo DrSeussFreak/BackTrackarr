@@ -142,7 +142,7 @@ func (s *Server) apiUser(r *http.Request, def string) string {
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	people, def := s.people(r.Context())
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r))})
+	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r)), "names": shownNames()})
 }
 
 func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {

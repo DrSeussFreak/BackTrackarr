@@ -361,7 +361,7 @@ func (e *Engine) notifyWatched(ev model.Event) {
 		return
 	}
 	n := Notice{Event: "watched", Title: ev.Media.Display(), Person: ev.User, Dedupe: ev.User + "|" + ev.Media.Display(), At: ev.At,
-		Fields: [][2]string{{"Who", ev.User}, {"On", ev.Player}, {"From", ev.Source}}}
+		Fields: [][2]string{{"Who", e.PersonName(context.Background(), ev.User)}, {"On", ev.Player}, {"From", ev.Source}}}
 	n.URL = titleLink(ev.Media)
 	e.Notify(n)
 }
@@ -371,7 +371,7 @@ func (e *Engine) notifyPlaying(ev model.Event) {
 		return
 	}
 	e.Notify(Notice{Event: "playing", Title: ev.Media.Display(), Person: ev.User, Dedupe: ev.User + "|" + ev.Media.Display(),
-		URL: titleLink(ev.Media), Fields: [][2]string{{"Who", ev.User}, {"On", ev.Player}}})
+		URL: titleLink(ev.Media), Fields: [][2]string{{"Who", e.PersonName(context.Background(), ev.User)}, {"On", ev.Player}}})
 }
 
 func titleLink(m model.Media) string {

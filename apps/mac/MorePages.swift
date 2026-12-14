@@ -436,7 +436,7 @@ struct LibraryView: View {
                                 if l.smart == true { Tag(text: "smart") }
                                 if (l.deletedAt ?? 0) > 0 { Tag(text: "deleted", color: Theme.bad) }
                                 Spacer()
-                                Text([l.owner ?? "", "\(l.itemCount ?? 0) items"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text([l.owner.map { state.displayName($0) } ?? "", "\(l.itemCount ?? 0) items"].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.system(size: 12)).foregroundColor(Theme.muted)
                             }
                             .padding(.vertical, 2).contentShape(Rectangle())

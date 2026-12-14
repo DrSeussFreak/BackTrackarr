@@ -139,7 +139,7 @@ func (e *Engine) removalNote(ctx context.Context, evs []model.Event) (services [
 	case !shared:
 		return nil, "These are from a private library, so no other service has them."
 	case !allowed:
-		return nil, evs[0].User + "'s plays aren't sent to other services, so there is nothing to remove there."
+		return nil, e.PersonName(ctx, evs[0].User) + "'s plays aren't sent to other services, so there is nothing to remove there."
 	}
 	for _, s := range e.removers(ctx, evs) {
 		services = append(services, s.Label())

@@ -28,10 +28,10 @@
     <span class="muted small">Everyone's playlists, except ones deleted before this backup was made.</span>
   </form>
   {{range .Owners}}
-  <h3>{{.Owner}}</h3>
+  <h3>{{person .Owner}}</h3>
   <form method="post" action="/library/restore/from-backup" class="row">
     <input type="hidden" name="pb" value="{{$pb}}"><input type="hidden" name="owner" value="{{.Owner}}">
-    <button class="ghost" {{if not $w}}disabled{{end}}>Restore all missing for {{.Owner}}</button>
+    <button class="ghost" {{if not $w}}disabled{{end}}>Restore all missing for {{person .Owner}}</button>
   </form>
   <div class="scroll"><table>
     {{range .Playlists}}

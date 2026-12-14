@@ -16,6 +16,7 @@ struct Me: Decodable {
     let `default`: String?
     let version: String?
     let hidden: [String]? // sections hidden on Appearance
+    let names: [Person]? // every name chosen on Settings, People: name is the own name in lower case
 }
 
 /// GET /api/sections and POST /sections.

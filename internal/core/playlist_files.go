@@ -229,12 +229,12 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, b *PlaylistBackup, pick 
 		case err != nil:
 			t.Failed++
 			if len(t.Problems) < 3 {
-				t.Problems = append(t.Problems, fmt.Sprintf("%s (%s): %v", l.Title, l.Owner, err))
+				t.Problems = append(t.Problems, fmt.Sprintf("%s (%s): %v", l.Title, e.PersonName(ctx, l.Owner), err))
 			}
 			e.log.Warn("restore playlist", "title", l.Title, "owner", l.Owner, "err", err)
 		case made:
 			t.Created++
-			report(fmt.Sprintf("created %q for %s", title, l.Owner))
+			report(fmt.Sprintf("created %q for %s", title, e.PersonName(ctx, l.Owner)))
 		default:
 			t.Already++
 		}

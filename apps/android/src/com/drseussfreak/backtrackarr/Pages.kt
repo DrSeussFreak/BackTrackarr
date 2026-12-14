@@ -661,7 +661,7 @@ class LibraryScreen(app: MainActivity) : PageScreen(app) {
             ui.add(page, ui.list(lists.take(60).map { l ->
                 val listId = l.optLong("id")
                 ui.row(l.optString("title"), listOf(l.optString("kind").replaceFirstChar { it.uppercase() }, Fmt.plural(l.optInt("item_count"), "item"),
-                    if (l.optBoolean("smart")) "smart" else "", l.optString("owner")).filter { it.isNotEmpty() }.joinToString(" · "), null,
+                    if (l.optBoolean("smart")) "smart" else "", Names.shown(app, l.optString("owner"))).filter { it.isNotEmpty() }.joinToString(" · "), null,
                     C.ACCENT, null, if (listId > 0) ({ app.push(BlocksScreen(app, "/library/lists/$listId")) }) else null)
             }), 6)
             if (lists.size > 60) page.addView(ui.muted("And ${lists.size - 60} more.", 4))

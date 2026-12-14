@@ -15,7 +15,7 @@
     <h2>Copy to a Plex user</h2>
     {{if not .Writes}}<p class="warn small">Copying writes to Plex, so it's off by default. Set <code>PLEX_ALLOW_WRITES=true</code> to enable it. Copies are always new playlists; nothing is replaced or deleted.</p>{{end}}
     <form method="post" action="/library/lists/{{.L.ID}}/copy" class="row">
-      <select name="user" required>{{range .PlexUsers}}<option>{{.}}</option>{{end}}</select>
+      <select name="user" required>{{range .PlexUsers}}<option value="{{.}}">{{person .}}</option>{{end}}</select>
       <input name="title" placeholder="{{.L.Title}}" title="New playlist name">
       {{with $.Showing}}<input type="hidden" name="version" value="{{.At}}">{{end}}
       {{if and .L.Smart (eq .L.Kind "playlist")}}<label class="small"><input type="checkbox" name="static" value="1"> copy current items instead of the smart filter</label>{{end}}
@@ -31,7 +31,7 @@
         <input type="hidden" name="server" value="{{.Name}}">
         <b>{{.Name}}</b>
         {{if .Err}}<span class="bad small">{{.Err}}</span>{{else}}
-        <select name="user" required>{{range .Users}}<option>{{.}}</option>{{end}}</select>
+        <select name="user" required>{{range .Users}}<option value="{{.}}">{{person .}}</option>{{end}}</select>
         <input name="title" placeholder="{{$.L.Title}}">
         <button>Copy</button>{{end}}
       </form>
