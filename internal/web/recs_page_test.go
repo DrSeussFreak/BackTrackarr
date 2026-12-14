@@ -52,7 +52,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 		`href="https://www.justwatch.com/us/search?q=Paths&#43;of&#43;Glory"`,
 		`+ 2 more`, `/recs/` + strconv.FormatInt(run.Recs[0].ID, 10) + `/ignore`,
 		"Gemini is busy right now.", "Technical details", "Sources used: 3 of 4",
-		`name="allow_claude"`, `<option value="claude">Claude only</option>`, `/watched" class="inline"><button`, "Claude is never used unless you tick",
+		`name="allow_claude"`, `<option value="claude">Claude first</option>`, `<option value="auto">In order: Claude</option>`, `/watched" class="inline"><button`, "Claude is never used unless you tick",
 		`<select name="claude_model">`, `<option value="">From Settings (claude-new-9)</option>`, `<option value="claude-mid-8" >Claude Mid 8 (claude-mid-8)</option>`,
 		`value="arr:radarr" checked`, `value="arr:radarr2" >`, "Refreshes on its own every 24 hours",
 	} {

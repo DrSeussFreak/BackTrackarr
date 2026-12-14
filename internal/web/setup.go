@@ -190,6 +190,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		{"RETROACHIEVEMENTS_API_KEY", "RetroAchievements", "Tracks retro games", "https://retroachievements.org/settings"},
 		{"ANTHROPIC_API_KEY", "Claude", "AI recommendations", "https://console.anthropic.com/settings/keys"},
 		{"GEMINI_API_KEY", "Gemini", "AI recommendations", "https://aistudio.google.com/apikey"},
+		{"OPENAI_API_KEY", "OpenAI", "AI recommendations", "https://platform.openai.com/api-keys"},
 	}
 	type keyRow struct {
 		Key, Label, Why, Link string

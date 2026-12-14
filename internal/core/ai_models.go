@@ -27,6 +27,7 @@ const ModelAuto = "auto"
 const (
 	claudeModelFallback = "claude-opus-5-5"
 	geminiModelFallback = "gemini-3.1-pro-preview"
+	openaiModelFallback = "gpt-5"
 	aiModelsKey         = "ai_models|"
 	aiModelChoiceKey    = "ai_model_choice|"
 	aiModelsMaxAge      = 12 * time.Hour
@@ -59,6 +60,8 @@ func (e *Engine) AIKey(provider string) string {
 		return e.cfg.AnthropicKey
 	case "gemini":
 		return e.cfg.GeminiKey
+	case "openai":
+		return e.cfg.OpenAIKey
 	}
 	return ""
 }
@@ -80,6 +83,9 @@ func (e *Engine) cachedAIModels(ctx context.Context, provider string) (aiModelCa
 	}
 	if provider == "gemini" { // a saved list follows today's filter too
 		c.Models = slices.DeleteFunc(c.Models, func(m AIModel) bool { return !usableGeminiModel(m.ID) })
+	}
+	if provider == "openai" {
+		c.Models = slices.DeleteFunc(c.Models, func(m AIModel) bool { return !usableOpenAIModel(m.ID) })
 	}
 	return c, true
 }
@@ -195,6 +201,8 @@ func (e *Engine) fetchAIModels(ctx context.Context, provider string) ([]AIModel,
 		return e.fetchClaudeModels(ctx)
 	case "gemini":
 		return e.fetchGeminiModels(ctx)
+	case "openai":
+		return e.fetchOpenAIModels(ctx)
 	}
 	return nil, nil
 }
@@ -353,8 +361,11 @@ func (e *Engine) SetAIModelChoice(ctx context.Context, provider, model string) e
 }
 
 func (e *Engine) configuredModel(provider string) (setting, fallback string) {
-	if provider == "gemini" {
+	switch provider {
+	case "gemini":
 		return e.cfg.GeminiModel, geminiModelFallback
+	case "openai":
+		return e.cfg.OpenAIModel, openaiModelFallback
 	}
 	return e.cfg.AnthropicModel, claudeModelFallback
 }
@@ -375,8 +386,16 @@ func RecommendedModel(provider string, list []AIModel) string {
 	if len(list) > 0 {
 		return list[0].ID
 	}
-	if provider == "gemini" {
+	return modelFallback(provider)
+}
+
+// modelFallback is used only until a service's model list arrives.
+func modelFallback(provider string) string {
+	switch provider {
+	case "gemini":
 		return geminiModelFallback
+	case "openai":
+		return openaiModelFallback
 	}
 	return claudeModelFallback
 }
@@ -426,4 +445,52 @@ func (e *Engine) modelChain(ctx context.Context, provider, choice string) []stri
 		}
 	}
 	return chain
+}
+
+// A dated OpenAI snapshot, such as gpt-5-2025-08-07.
+var openaiSnapshot = regexp.MustCompile(`-\d{4}-\d{2}-\d{2}$`)
+
+// usableOpenAIModel reports whether a listed id is a chat model for text.
+func usableOpenAIModel(id string) bool {
+	if !strings.HasPrefix(id, "gpt-") && !(len(id) > 1 && id[0] == 'o' && id[1] >= '1' && id[1] <= '9') {
+		return false
+	}
+	if openaiSnapshot.MatchString(id) || strings.HasPrefix(id, "gpt-3") {
+		return false
+	}
+	for _, w := range []string{"audio", "realtime", "tts", "transcribe", "image", "search", "embedding", "moderation",
+		"instruct", "codex", "computer", "chat-latest", "-pro", "deep-research", "oss"} {
+		if strings.Contains(id, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// fetchOpenAIModels returns OpenAI's text models newest first, with the small
+// "mini" and "nano" models last, so the automatic choice is the newest
+// full-size one.
+func (e *Engine) fetchOpenAIModels(ctx context.Context) ([]AIModel, error) {
+	var res struct {
+		Data []struct {
+			ID      string `json:"id"`
+			Created int64  `json:"created"`
+		} `json:"data"`
+	}
+	if err := aiGetJSON(ctx, e.cfg.OpenAIURL+"/v1/models", map[string]string{"Authorization": "Bearer " + e.cfg.OpenAIKey}, &res); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(res.Data, func(a, b int) bool { return res.Data[a].Created > res.Data[b].Created })
+	var main, small []AIModel
+	for _, m := range res.Data {
+		if !usableOpenAIModel(m.ID) {
+			continue
+		}
+		if strings.Contains(m.ID, "mini") || strings.Contains(m.ID, "nano") {
+			small = append(small, AIModel{m.ID, m.ID})
+		} else {
+			main = append(main, AIModel{m.ID, m.ID})
+		}
+	}
+	return append(main, small...), nil
 }

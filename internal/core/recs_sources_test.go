@@ -201,7 +201,7 @@ func TestOneProviderFailingKeepsTheOther(t *testing.T) {
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
 	var said []string
-	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", AllowClaude: true, Count: 5}, func(s string) { said = append(said, s) })
+	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", AllowClaude: true, Count: 5}, func(s string) { said = append(said, s) })
 	if err != nil {
 		t.Fatalf("one failure must not fail the run: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestOneProviderFailingKeepsTheOther(t *testing.T) {
 	if g == nil || g.Error != "" || len(g.Recs) != 3 {
 		t.Fatalf("gemini run: %+v", g)
 	}
-	if last := said[len(said)-1]; !strings.Contains(last, "done, with a problem") {
+	if last := said[len(said)-1]; !strings.Contains(last, "done with Gemini. Before it: Claude's reply couldn't be read") {
 		t.Fatalf("the job should say one provider had a problem: %q", last)
 	}
 }
@@ -324,8 +324,10 @@ func TestNewestModelIsTheDefault(t *testing.T) {
 	eng, st := recEngine(t, f)
 	eng.cfg.AnthropicModel, eng.cfg.GeminiModel = ModelAuto, ModelAuto
 	ctx := context.Background()
-	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "both", AllowClaude: true, Count: 5}, noReport); err != nil {
-		t.Fatal(err)
+	for _, p := range []string{"claude", "gemini"} {
+		if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: p, AllowClaude: true, Count: 5}, noReport); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// Newest full-size Claude: not the small haiku, not restricted mythos.
 	if got := strings.Join(f.claudeModels, ","); got != "claude-new-9" {
@@ -381,7 +383,7 @@ func TestServiceFallsBackToTheOtherOne(t *testing.T) {
 	if len(runs) != 2 || runs[0].Provider != "gemini" || len(runs[0].Recs) != 3 || runs[1].Error != "Claude is busy right now. Try again in a few minutes." {
 		t.Fatalf("runs: %+v %+v", runs[0], runs[1])
 	}
-	if last := said[len(said)-1]; !strings.Contains(last, "done with gemini") {
+	if last := said[len(said)-1]; !strings.Contains(last, "done with Gemini") {
 		t.Fatalf("job message: %q", last)
 	}
 }
@@ -559,12 +561,17 @@ func TestClaudeIsNeverUsedWithoutAnOK(t *testing.T) {
 	f := &aiFake{quotaGemini: "gemini"}
 	eng, st := recEngine(t, f)
 	ctx := context.Background()
-	// Asking for Claude without the OK sends nothing.
-	for _, p := range []string{"claude"} {
-		if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: p, Count: 5}, noReport); !errors.Is(err, ErrClaudeNeedsOK) {
-			t.Fatalf("%s without OK: %v", p, err)
-		}
+	// Claude first without the OK: Claude is passed over, the next is asked.
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "claude", Count: 5}, noReport); err == nil || !strings.Contains(err.Error(), "Allow Claude") {
+		t.Fatalf("claude first without OK: %v", err)
 	}
+	// With only Claude set up, nothing is sent without the OK.
+	gk := eng.cfg.GeminiKey
+	eng.cfg.GeminiKey = ""
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 5}, noReport); !errors.Is(err, ErrClaudeNeedsOK) {
+		t.Fatalf("only Claude, without OK: %v", err)
+	}
+	eng.cfg.GeminiKey = gk
 	// Gemini first; when it fails, Claude is not a silent fallback.
 	err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 5}, noReport)
 	if err == nil || !strings.Contains(err.Error(), "Allow Claude") {
@@ -1006,5 +1013,76 @@ func TestMoveTraktWatchlistToIgnored(t *testing.T) {
 	ign, _ := st.IgnoredSet(ctx, "sam")
 	if len(ign) != 3 || !ign["movie|collateral"] {
 		t.Fatalf("sam's ignored: %v", ign)
+	}
+}
+
+func TestAIOrder(t *testing.T) {
+	for in, want := range map[string]string{"": "gemini,openai,claude", "openai,claude,gemini": "openai,claude,gemini",
+		"Claude, nonsense": "claude,gemini,openai", "gemini,gemini": "gemini,openai,claude"} {
+		if got := strings.Join(config.AIOrder(in), ","); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
+	}
+	e := &Engine{cfg: &config.Config{AIOrder: config.AIOrder("claude,openai,gemini"), GeminiKey: "g", OpenAIKey: "o", AnthropicKey: "c"}}
+	for _, c := range []struct {
+		req  RecRequest
+		want string
+	}{
+		{RecRequest{Provider: "auto"}, "openai,gemini"}, // Claude left out without the OK
+		{RecRequest{Provider: "auto", AllowClaude: true}, "claude,openai,gemini"},
+		{RecRequest{Provider: "gemini", AllowClaude: true}, "gemini,claude,openai"},
+		{RecRequest{Provider: "both"}, "openai,gemini"},
+	} {
+		got, err := e.recProviders(c.req)
+		if err != nil || strings.Join(got, ",") != c.want {
+			t.Errorf("%+v: %v %v, want %s", c.req, got, err, c.want)
+		}
+	}
+	for id, ok := range map[string]bool{"gpt-5": true, "gpt-5-mini": true, "o3": true, "gpt-4o-audio-preview": false, "gpt-5-2025-08-07": false,
+		"text-embedding-3-large": false, "dall-e-3": false, "gpt-image-1": false, "omni-moderation-latest": false, "gpt-3.5-turbo": false} {
+		if usableOpenAIModel(id) != ok {
+			t.Errorf("%s: want %v", id, ok)
+		}
+	}
+}
+
+func TestOpenAIIsAskedInOrder(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ok" {
+			w.WriteHeader(401)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/models":
+			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "gpt-9", "created": 9}, {"id": "gpt-9-mini", "created": 10}, {"id": "tts-1", "created": 11}}})
+		case "/v1/chat/completions":
+			var in map[string]any
+			json.NewDecoder(r.Body).Decode(&in)
+			asked = append(asked, in["model"].(string))
+			recs := `{"recommendations":[{"kind":"movie","title":"Thief","year":1981,"imdb_id":"","tmdb_id":0,"tvdb_id":0,"reason":"r","because":[]}]}`
+			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{"content": recs}, "finish_reason": "stop"}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	f := &aiFake{quotaGemini: "gemini"}
+	eng, st := recEngine(t, f)
+	eng.cfg.OpenAIKey, eng.cfg.OpenAIURL, eng.cfg.OpenAIModel = "ok", srv.URL, ModelAuto
+	ctx := context.Background()
+	var said []string
+	if err := eng.Recommend(ctx, RecRequest{User: "me", Provider: "auto", Count: 1}, func(s string) { said = append(said, s) }); err != nil {
+		t.Fatal("Gemini failing should move on to OpenAI:", err)
+	}
+	if len(f.claudeBodies) != 0 || strings.Join(asked, ",") == "" || asked[0] != "gpt-9" {
+		t.Fatalf("claude calls %d, openai asked %v", len(f.claudeBodies), asked)
+	}
+	runs, _ := st.RecRuns(ctx, 2)
+	if runs[0].Provider != "openai" || runs[1].Provider != "gemini" || runs[1].Error == "" {
+		t.Fatalf("runs: %+v / %+v", runs[0], runs[1])
+	}
+	if !strings.Contains(strings.Join(said, "|"), "Gemini didn't work, moving on to OpenAI") {
+		t.Fatal(said)
 	}
 }

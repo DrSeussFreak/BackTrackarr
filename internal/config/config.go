@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -81,6 +82,10 @@ type Config struct {
 	GeminiKey      string
 	GeminiModel    string
 	GeminiURL      string
+	OpenAIKey      string
+	OpenAIModel    string
+	OpenAIURL      string
+	AIOrder        []string // which AI service is asked first, second and last
 	AIIncludeAdult bool
 	RecRefresh     time.Duration // how often recommendations refresh on their own (0 = off)
 
@@ -276,6 +281,10 @@ func Load() *Config {
 		GeminiKey:         env("GEMINI_API_KEY", ""),
 		GeminiModel:       env("GEMINI_MODEL", "auto"),
 		GeminiURL:         strings.TrimRight(env("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"), "/"),
+		OpenAIKey:         env("OPENAI_API_KEY", ""),
+		OpenAIModel:       env("OPENAI_MODEL", "auto"),
+		OpenAIURL:         strings.TrimRight(env("OPENAI_BASE_URL", "https://api.openai.com"), "/"),
+		AIOrder:           AIOrder(env("AI_ORDER", DefaultAIOrder)),
 		AIIncludeAdult:    envBool("AI_INCLUDE_ADULT", false),
 		RecRefresh:        time.Duration(envInt("REC_REFRESH_HOURS", 24)) * time.Hour,
 		TMDBKey:           env("TMDB_API_KEY", ""),
@@ -556,4 +565,23 @@ type MoreArrs struct {
 	ProwlarrURL, ProwlarrKey string // indexers: problems on Health
 	BazarrURL, BazarrKey     string // subtitles: what's missing, on Health
 	MylarURL, MylarKey       string // comics: new issues on the Calendar
+}
+
+// DefaultAIOrder: Google first, then OpenAI, and Claude last.
+const DefaultAIOrder = "gemini,openai,claude"
+
+// AIOrderOptions are the orders the Settings page offers.
+var AIOrderOptions = []string{"gemini,openai,claude", "gemini,claude,openai", "openai,gemini,claude", "openai,claude,gemini", "claude,gemini,openai", "claude,openai,gemini"}
+
+// AIOrder reads an order such as "gemini,openai,claude". Anything left out
+// or misspelled goes after, in the default order, so every service has a place.
+func AIOrder(v string) []string {
+	var out []string
+	for _, p := range append(strings.Split(strings.ToLower(v), ","), strings.Split(DefaultAIOrder, ",")...) {
+		p = strings.TrimSpace(p)
+		if (p == "gemini" || p == "openai" || p == "claude") && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }

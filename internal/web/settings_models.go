@@ -12,6 +12,7 @@ import (
 var modelSettings = map[string]struct{ provider, keySetting, name string }{
 	"CLAUDE_MODEL": {"claude", "ANTHROPIC_API_KEY", "Claude"},
 	"GEMINI_MODEL": {"gemini", "GEMINI_API_KEY", "Gemini"},
+	"OPENAI_MODEL": {"openai", "OPENAI_API_KEY", "OpenAI"},
 }
 
 type modelOption struct {

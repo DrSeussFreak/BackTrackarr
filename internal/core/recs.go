@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
@@ -22,7 +24,7 @@ import (
 
 type RecRequest struct {
 	User         string
-	Provider     string // claude | gemini | both
+	Provider     string // auto (the saved order) | gemini | openai | claude: that one first, then the rest in order
 	Kind         string // any | movie | show
 	Count        int
 	IncludeAdult bool
@@ -31,6 +33,7 @@ type RecRequest struct {
 	Sources      []string // RecSource ids; nil means the saved or default choice
 	ClaudeModel  string   // "" = the setting, which defaults to the newest model
 	GeminiModel  string
+	OpenAIModel  string
 	// AllowClaude: the person agreed, for this request, to use Claude. Without
 	// it Claude is never called, whether chosen or as a fallback.
 	AllowClaude bool
@@ -39,15 +42,34 @@ type RecRequest struct {
 // ErrClaudeNeedsOK means the request could only continue by using Claude.
 var ErrClaudeNeedsOK = errors.New("this needs your OK to use Claude. Tick \"Allow Claude\" and press Recommend")
 
+// AIProviders lists the services that have a key, in the order they're asked.
 func (e *Engine) AIProviders() []string {
 	var out []string
-	if e.cfg.AnthropicKey != "" {
-		out = append(out, "claude")
-	}
-	if e.cfg.GeminiKey != "" {
-		out = append(out, "gemini")
+	for _, p := range config.AIOrder(strings.Join(e.cfg.AIOrder, ",")) {
+		if e.AIKey(p) != "" {
+			out = append(out, p)
+		}
 	}
 	return out
+}
+
+// AIName is how a service is called on screen.
+func AIName(p string) string {
+	if n := map[string]string{"claude": "Claude", "gemini": "Gemini", "openai": "OpenAI"}[p]; n != "" {
+		return n
+	}
+	return p
+}
+
+// CanRecommendAutomatically: a service other than Claude has a key, since
+// automatic runs never use Claude.
+func (e *Engine) CanRecommendAutomatically() bool {
+	for _, p := range e.AIProviders() {
+		if p != "claude" {
+			return true
+		}
+	}
+	return false
 }
 
 var aiHTTP = &http.Client{Timeout: 3 * time.Minute}
@@ -313,10 +335,7 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		report("asking " + p + "…")
 		prompt := promptFor(askFor(req.Count))
 		run := &store.RecRun{User: req.User, Provider: p, Prompt: prompt}
-		choice := req.ClaudeModel
-		if p == "gemini" {
-			choice = req.GeminiModel
-		}
+		choice := map[string]string{"claude": req.ClaudeModel, "gemini": req.GeminiModel, "openai": req.OpenAIModel}[p]
 		var text string
 		var recs []aiRec
 		var err error
@@ -419,39 +438,26 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 		report(fmt.Sprintf("%s (%s): %d new recommendations", p, run.Model, got))
 		return ""
 	}
+	// Ask each service in order until one works. A failure isn't the end: the
+	// next one is asked, and what went wrong is noted.
 	var errs []string
-	for _, p := range providers {
-		if problem := run(p); problem != "" {
-			errs = append(errs, problem)
+	for i, p := range providers {
+		if i > 0 {
+			report(fmt.Sprintf("%s didn't work, moving on to %s…", AIName(providers[i-1]), AIName(p)))
 		}
-	}
-	// Asked for one service and it failed: use the other one if it's set up.
-	// Claude is only ever a fallback when the person agreed to it.
-	if len(providers) == 1 && len(errs) == 1 {
-		for _, other := range e.AIProviders() {
-			if other == providers[0] {
-				continue
+		problem := run(p)
+		if problem == "" {
+			if len(errs) > 0 {
+				report(fmt.Sprintf("done with %s. Before it: %s", AIName(p), strings.Join(errs, " ")))
 			}
-			if other == "claude" && !req.AllowClaude {
-				return fmt.Errorf("%s To use Claude instead, tick \"Allow Claude\" and press Recommend", errs[0])
-			}
-			report(fmt.Sprintf("%s failed, using %s instead…", providers[0], other))
-			if problem := run(other); problem == "" {
-				report("done with " + other + ", because " + providers[0] + " had a problem: " + errs[0])
-				return nil
-			} else {
-				errs = append(errs, problem)
-			}
+			return nil
 		}
-		return errors.New(strings.Join(errs, " "))
+		errs = append(errs, problem)
 	}
-	if len(errs) == len(providers) {
-		return errors.New(strings.Join(errs, " "))
+	if !req.AllowClaude && e.AIKey("claude") != "" && !slices.Contains(providers, "claude") {
+		errs = append(errs, "Claude is next. To use it, tick \"Allow Claude\" and press Recommend.")
 	}
-	if len(errs) > 0 {
-		report("done, with a problem: " + strings.Join(errs, " "))
-	}
-	return nil
+	return errors.New(strings.Join(errs, " "))
 }
 
 // CheckRecRequest reports, before a job starts, why a request can't run as
@@ -461,41 +467,26 @@ func (e *Engine) CheckRecRequest(req RecRequest) error {
 	return err
 }
 
-// recProviders decides which services a request may ask. Gemini goes first by
-// default, and Claude is left out unless the person allowed it.
+// recProviders lists the services to ask, in turn, until one works: the
+// order from Settings (Gemini, OpenAI, Claude unless changed), with a service
+// chosen for this request moved to the front. Claude is left out unless the
+// person allowed it.
 func (e *Engine) recProviders(req RecRequest) ([]string, error) {
-	has := map[string]bool{}
-	for _, p := range e.AIProviders() {
-		has[p] = true
+	order := e.AIProviders()
+	if len(order) == 0 {
+		return nil, fmt.Errorf("set GEMINI_API_KEY, OPENAI_API_KEY and/or ANTHROPIC_API_KEY")
 	}
-	if len(has) == 0 {
-		return nil, fmt.Errorf("set GEMINI_API_KEY and/or ANTHROPIC_API_KEY")
-	}
-	var want []string
-	switch req.Provider {
-	case "gemini", "claude":
-		want = []string{req.Provider}
-	case "both":
-		want = []string{"gemini", "claude"}
-	default: // "auto": Gemini first; Claude only stands in when there's no Gemini key
-		want = []string{"gemini"}
-		if !has["gemini"] {
-			want = []string{"claude"}
-		}
+	if i := slices.Index(order, req.Provider); i > 0 {
+		order = append([]string{req.Provider}, slices.Delete(slices.Clone(order), i, i+1)...)
 	}
 	var out []string
-	for _, p := range want {
-		if has[p] && (p != "claude" || req.AllowClaude) {
+	for _, p := range order {
+		if p != "claude" || req.AllowClaude {
 			out = append(out, p)
 		}
 	}
 	if len(out) == 0 {
-		for _, p := range want {
-			if p == "claude" && has[p] {
-				return nil, ErrClaudeNeedsOK
-			}
-		}
-		return nil, fmt.Errorf("no key is set for %s", strings.Join(want, " or "))
+		return nil, ErrClaudeNeedsOK
 	}
 	return out, nil
 }
@@ -506,6 +497,8 @@ func (e *Engine) askProvider(ctx context.Context, p, model, prompt string) (stri
 		return e.askClaude(ctx, model, prompt)
 	case "gemini":
 		return e.askGemini(ctx, model, prompt)
+	case "openai":
+		return e.askOpenAI(ctx, model, prompt)
 	}
 	return "", fmt.Errorf("unknown provider %q", p)
 }
@@ -515,7 +508,7 @@ func isKeyError(err error) bool {
 		return false
 	}
 	s := strings.ToLower(err.Error())
-	for _, w := range []string{"401", "403", "invalid x-api-key", "api key not valid", "api_key_invalid", "permission"} {
+	for _, w := range []string{"401", "403", "invalid x-api-key", "api key not valid", "api_key_invalid", "incorrect api key", "permission"} {
 		if strings.Contains(s, w) {
 			return true
 		}
@@ -525,10 +518,7 @@ func isKeyError(err error) bool {
 
 // friendlyAIError turns a provider failure into one plain sentence.
 func friendlyAIError(p string, err error) string {
-	name := map[string]string{"claude": "Claude", "gemini": "Gemini"}[p]
-	if name == "" {
-		name = p
-	}
+	name := AIName(p)
 	s := strings.ToLower(err.Error())
 	has := func(words ...string) bool {
 		for _, w := range words {
@@ -759,4 +749,44 @@ func (e *Engine) askGemini(ctx context.Context, model, prompt string) (string, e
 		return "", fmt.Errorf("empty reply from Gemini")
 	}
 	return b.String(), nil
+}
+
+func (e *Engine) askOpenAI(ctx context.Context, model, prompt string) (string, error) {
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+				Refusal string `json:"refusal"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	body := map[string]any{"model": model,
+		"messages":        []map[string]string{{"role": "system", "content": recSystem}, {"role": "user", "content": prompt}},
+		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "recommendations", "schema": recSchema, "strict": true}}}
+	hdr := map[string]string{"Authorization": "Bearer " + e.cfg.OpenAIKey}
+	err := postJSON(ctx, e.cfg.OpenAIURL+"/v1/chat/completions", hdr, body, &out)
+	if err != nil && strings.HasPrefix(err.Error(), "400") {
+		// The model wouldn't take the structured reply: ask plainly. The
+		// prompt already requires JSON, and the reply reader copes.
+		delete(body, "response_format")
+		err = postJSON(ctx, e.cfg.OpenAIURL+"/v1/chat/completions", hdr, body, &out)
+	}
+	if err != nil {
+		return "", err
+	}
+	if len(out.Choices) == 0 {
+		return "", errors.New("empty reply from OpenAI")
+	}
+	c := out.Choices[0]
+	if c.Message.Refusal != "" {
+		return "", errors.New("OpenAI refused this request")
+	}
+	if c.FinishReason == "length" {
+		return "", errors.New("OpenAI's reply was cut off before it finished")
+	}
+	if c.Message.Content == "" {
+		return "", fmt.Errorf("empty reply (finish reason %q)", c.FinishReason)
+	}
+	return c.Message.Content, nil
 }

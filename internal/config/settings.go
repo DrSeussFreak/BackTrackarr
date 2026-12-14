@@ -210,6 +210,9 @@ func buildSettings() {
 		if key == "BACKUP_EVERY" {
 			s.Options = BackupEveryOptions
 		}
+		if key == "AI_ORDER" {
+			s.Options = AIOrderOptions
+		}
 		settingsList = append(settingsList, s)
 	}
 	g := "General"
@@ -268,8 +271,11 @@ func buildSettings() {
 	add(g, "CLAUDE_MODEL", "Claude model", "model", "auto", "Recommended moves to newer models on its own. The list updates daily.")
 	add(g, "GEMINI_API_KEY", "Gemini API key", "secret", "", "")
 	add(g, "GEMINI_MODEL", "Gemini model", "model", "auto", "Recommended is the newest Pro model, and moves to newer ones on its own. The list updates daily.")
+	add(g, "OPENAI_API_KEY", "OpenAI API key", "secret", "", "")
+	add(g, "OPENAI_MODEL", "OpenAI model", "model", "auto", "Recommended is the newest full-size model, and moves to newer ones on its own. The list updates daily.")
+	add(g, "AI_ORDER", "Order to ask in", "choice", DefaultAIOrder, "The first is asked; if it fails, the next, and so on. Claude is only used when you allow it for that request.")
 	add(g, "AI_INCLUDE_ADULT", "Include adult by default", "bool", "false", "")
-	add(g, "REC_REFRESH_HOURS", "Refresh recommendations every (hours)", "number", "24", "0 turns it off. Each refresh adds up to 25 titles with Gemini, and never uses Claude.")
+	add(g, "REC_REFRESH_HOURS", "Refresh recommendations every (hours)", "number", "24", "0 turns it off. Each refresh adds up to 25 titles, in the order above, and never uses Claude.")
 
 	g = "Comics and backups"
 	add(g, "CLZ_IMPORT_DIR", "CLZ import folder", "text", "", "Blank uses import/clz in the data folder.")

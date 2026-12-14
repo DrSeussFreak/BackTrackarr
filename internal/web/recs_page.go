@@ -147,10 +147,13 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 			problem = runs[0]
 		}
 	}
-	var hasClaude, hasGemini bool
+	var hasClaude, hasGemini, hasOpenAI bool
+	var order []string
 	for _, p := range s.eng.AIProviders() {
 		hasClaude = hasClaude || p == "claude"
 		hasGemini = hasGemini || p == "gemini"
+		hasOpenAI = hasOpenAI || p == "openai"
+		order = append(order, core.AIName(p))
 	}
 	total := len(list)
 	shown := s.recsShown(list, view.Kind, view.Where, view.Sort)
@@ -179,13 +182,10 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 
 	var pickers []modelPicker
 	for _, p := range s.eng.AIProviders() {
-		mp := modelPicker{Provider: p, Label: map[string]string{"claude": "Claude", "gemini": "Gemini"}[p],
+		mp := modelPicker{Provider: p, Label: core.AIName(p),
 			Choice: s.eng.AIModelChoice(ctx, p), Models: s.eng.AIModels(ctx, p)}
 		mp.InUse, mp.Auto = s.eng.AIModelInUse(ctx, p)
-		setting := s.cfg.AnthropicModel
-		if p == "gemini" {
-			setting = s.cfg.GeminiModel
-		}
+		setting := map[string]string{"claude": s.cfg.AnthropicModel, "gemini": s.cfg.GeminiModel, "openai": s.cfg.OpenAIModel}[p]
 		mp.Setting = core.ListedModel(setting, mp.Models)
 		mp.Recommended = core.RecommendedModel(p, mp.Models)
 		// A choice that's no longer listed shows as the default, which is what's used.
@@ -200,7 +200,7 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		"Providers": s.eng.AIProviders(), "HasSeerr": s.cfg.SeerrURL != "" && s.cfg.SeerrKey != "", "HasFrontarr": s.frontarrAddr() != "", "Cfg": s.cfg,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r),
 		"SourceGroups": groups, "SourcesChecked": checked, "SourcesTotal": len(sources), "Ignored": ignored, "IgnoredTotal": ignoredTotal, "IgnoredFind": find, "IgnoredShown": ignoredShown,
-		"Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "LastRun": last, "RefreshHours": int(every.Hours()),
+		"Pickers": pickers, "HasClaude": hasClaude, "HasGemini": hasGemini, "HasOpenAI": hasOpenAI, "OrderLabel": strings.Join(order, ", "), "LastRun": last, "RefreshHours": int(every.Hours()),
 		"Recs": rows, "Total": total, "Matching": len(shown), "From": from + 1, "To": from + len(rows), "View": view, "Pages": pages,
 		"MovieTo": inst["movie"], "ShowTo": inst["show"], "Runs": runs, "Problem": problem,
 		"HasOMDb": s.cfg.OMDBKey != "", "HasTMDB": s.cfg.TMDBKey != "", "RecMax": core.RecMax,
@@ -230,12 +230,12 @@ func (s *Server) recsRun(w http.ResponseWriter, r *http.Request) {
 	user := r.FormValue("user")
 	req := core.RecRequest{User: user, Provider: r.FormValue("provider"), Kind: r.FormValue("kind"), Count: n,
 		IncludeAdult: r.FormValue("adult") == "1", Note: r.FormValue("note"), OnlyMine: r.FormValue("mine") == "1",
-		ClaudeModel: cleanModel(r.FormValue("claude_model")), GeminiModel: cleanModel(r.FormValue("gemini_model")),
+		ClaudeModel: cleanModel(r.FormValue("claude_model")), GeminiModel: cleanModel(r.FormValue("gemini_model")), OpenAIModel: cleanModel(r.FormValue("openai_model")),
 		AllowClaude: r.FormValue("allow_claude") == "1"}
 	if req.Provider == "" {
 		req.Provider = "auto"
 	}
-	for p, m := range map[string]string{"claude": req.ClaudeModel, "gemini": req.GeminiModel} {
+	for p, m := range map[string]string{"claude": req.ClaudeModel, "gemini": req.GeminiModel, "openai": req.OpenAIModel} {
 		if _, sent := r.PostForm[p+"_model"]; sent {
 			if err := s.eng.SetAIModelChoice(r.Context(), p, m); err != nil {
 				s.fail(w, err)

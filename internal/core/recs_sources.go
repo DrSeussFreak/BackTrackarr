@@ -178,14 +178,15 @@ func (e *Engine) lastRecRequest(ctx context.Context, user string) (RecRequest, b
 	req.User = user
 	req.AllowClaude = false
 	if req.Provider == "claude" || req.Provider == "both" {
-		req.Provider = "auto" // automatic runs use Gemini only
+		req.Provider = "auto" // automatic runs never use Claude
 	}
+	req.AllowClaude = false
 	return req, true
 }
 
 // RefreshRecs starts a new run for one person with their last choices.
 func (e *Engine) RefreshRecs(user string) bool {
-	if e.cfg.GeminiKey == "" {
+	if !e.CanRecommendAutomatically() {
 		return false // automatic runs never use Claude
 	}
 	req, ok := e.lastRecRequest(e.ctx, user)
@@ -226,7 +227,7 @@ func (e *Engine) RunRecRefresh(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		if e.cfg.GeminiKey == "" || e.Jobs.AnyRunning() {
+		if !e.CanRecommendAutomatically() || e.Jobs.AnyRunning() {
 			continue
 		}
 		users, err := e.st.RecUsers(ctx)

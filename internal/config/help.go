@@ -66,8 +66,11 @@ var settingInfo = map[string]Info{
 	"CLAUDE_MODEL":      {"Which Claude model to use.", "Nothing. Leave the default.", advanced},
 	"GEMINI_API_KEY":    {"Your Gemini API key.", "AI recommendations from Gemini. Skip if you don't want them.", optional},
 	"GEMINI_MODEL":      {"Which Gemini model to use.", "Nothing. Leave the default.", advanced},
+	"OPENAI_API_KEY":    {"Your OpenAI API key.", "AI recommendations from OpenAI. Skip if you don't want them.", optional},
+	"OPENAI_MODEL":      {"Which OpenAI model to use.", "Nothing. Leave the default.", advanced},
+	"AI_ORDER":          {"Which AI service is asked first, and which next if it fails.", "Nothing. Gemini, then OpenAI, then Claude.", optional},
 	"AI_INCLUDE_ADULT":  {"Ticks Include adult by default.", "Using private-library plays in recommendations.", optional},
-	"REC_REFRESH_HOURS": {"How often recommendations refresh on their own.", "Keeping the Recommendations page filled. Each refresh uses Claude and Gemini credit.", optional},
+	"REC_REFRESH_HOURS": {"How often recommendations refresh on their own.", "Keeping the Recommendations page filled. Each refresh uses Gemini or OpenAI credit, never Claude.", optional},
 
 	"CLZ_IMPORT_DIR":       {"A folder watched for CLZ Comics exports.", "Automatic imports. Skip if you upload on the page.", advanced},
 	"BACKUP_EVERY":         {"How often a database backup is made.", "Recovering from a mistake or failed disk.", recommended},

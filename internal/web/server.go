@@ -78,6 +78,7 @@ var funcs = template.FuncMap{
 	},
 	"num":     num,
 	"person":  personName,
+	"aiName":  core.AIName,
 	"people":  peopleNames,
 	"appname": config.AppName,
 	"hm": func(sec int64) string {

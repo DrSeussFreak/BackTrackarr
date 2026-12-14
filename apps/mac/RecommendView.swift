@@ -51,6 +51,8 @@ struct RecsPage: Decodable {
     let providers: [String]?
     let hasClaude: Bool?
     let hasGemini: Bool?
+    let hasOpenAI: Bool?
+    let orderLabel: String?
     let sourceGroups: [RecSourceGroup]?
     let sourcesChecked: Int?
     let sourcesTotal: Int?
@@ -119,21 +121,21 @@ private struct RecommendForm: View {
     @State private var problem: String?
 
     private var providers: [(String, String)] {
-        var out: [(String, String)] = []
-        if page.hasGemini == true { out += [("auto", "Gemini first"), ("gemini", "Gemini only")] }
-        if page.hasClaude == true { out.append(("claude", "Claude only")) }
-        if page.hasGemini == true && page.hasClaude == true { out.append(("both", "Gemini and Claude")) }
+        let names = ["gemini": "Gemini", "openai": "OpenAI", "claude": "Claude"]
+        var out: [(String, String)] = [("auto", "In order: " + (page.orderLabel ?? ""))]
+        for p in page.providers ?? [] { out.append((p, (names[p] ?? p) + " first")) }
         return out
     }
 
-    /// The chosen service always needs Claude.
-    private var needsClaude: Bool { provider == "claude" || provider == "both" }
+    /// Only Claude is set up, so asking at all needs Claude. Otherwise a
+    /// service that fails passes to the next, and Claude is skipped without the OK.
+    private var needsClaude: Bool { (page.providers ?? []) == ["claude"] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if (page.providers ?? []).isEmpty {
-                    FlashLine(text: "Set ANTHROPIC_API_KEY (Claude) and/or GEMINI_API_KEY (Gemini) on the server to get recommendations.", bad: true)
+                    FlashLine(text: "Set GEMINI_API_KEY (Gemini), OPENAI_API_KEY (OpenAI) and/or ANTHROPIC_API_KEY (Claude) on the server to get recommendations.", bad: true)
                 } else {
                     form
                 }

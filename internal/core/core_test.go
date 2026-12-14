@@ -454,8 +454,11 @@ func TestRecommendClaudeAndGemini(t *testing.T) {
 	m, _, _ := eng.Resolve(ctx, &plex.Metadata{Type: "movie", Title: "Heat", Year: 1995, GUID: "plex://movie/heat"})
 	st.RecordPlay(ctx, m.ID, "alice", time.Now(), "test", "", false)
 
-	if err := eng.Recommend(ctx, RecRequest{User: "alice", Provider: "both", AllowClaude: true, Count: 5}, noReport); err != nil {
-		t.Fatal(err)
+	// Each service asked in turn (the first that works ends a request).
+	for _, p := range []string{"gemini", "claude"} {
+		if err := eng.Recommend(ctx, RecRequest{User: "alice", Provider: p, AllowClaude: true, Count: 5}, noReport); err != nil {
+			t.Fatal(err)
+		}
 	}
 	runs, _ := st.RecRuns(ctx, 10)
 	if len(runs) != 2 {

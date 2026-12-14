@@ -467,6 +467,42 @@ func (e *Engine) connProbes() []*ConnProbe {
 				t.add("Using %s", want)
 			}
 		}},
+		{ID: "openai", Name: "OpenAI", Group: meta, Keys: []string{"OPENAI_API_KEY", "OPENAI_MODEL"}, needs: []string{"OPENAI_API_KEY"}, run: func(t *connRun) {
+			b := base(e.cfg.OpenAIURL)
+			if b == "" {
+				b = "https://api.openai.com"
+			}
+			r := t.call(http.MethodGet, b+"/v1/models", map[string]string{"Authorization": "Bearer " + t.v("OPENAI_API_KEY")}, nil)
+			if r != nil && r.status == 401 {
+				t.fail("OpenAI rejected the key", "Create a key at platform.openai.com and save it.")
+				return
+			}
+			var res struct {
+				Data []struct {
+					ID string `json:"id"`
+				} `json:"data"`
+			}
+			if !t.finish(r, &res) {
+				return
+			}
+			usable := 0
+			want, found := t.v("OPENAI_MODEL"), false
+			for _, m := range res.Data {
+				if usableOpenAIModel(m.ID) {
+					usable++
+				}
+				found = found || m.ID == want
+			}
+			t.add("Key accepted, %s available", plural(usable, "model"))
+			switch {
+			case want == ModelAuto || want == "":
+				t.add("Using the recommended model")
+			case !found:
+				t.warn("Key works, but the chosen model isn't available", "The recommended model is used instead. To pick another, change OpenAI model in Settings.")
+			default:
+				t.add("Using %s", want)
+			}
+		}},
 		{ID: "gemini", Name: "Gemini", Group: meta, Keys: []string{"GEMINI_API_KEY", "GEMINI_MODEL"}, needs: []string{"GEMINI_API_KEY"}, run: func(t *connRun) {
 			b := base(e.cfg.GeminiURL)
 			if b == "" {
