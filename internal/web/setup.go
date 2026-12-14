@@ -58,6 +58,9 @@ func (s *Server) routesSetup(admin *http.ServeMux) {
 	admin.HandleFunc("POST /api/frontarr/changed", s.frontarrChanged)
 	admin.HandleFunc("GET /api/frontarr/autodelete", s.frontarrAutoDelete)
 	admin.HandleFunc("POST /api/frontarr/autodelete", s.frontarrAutoDeleteSave)
+	admin.HandleFunc("GET /api/frontarr/lists", s.frontarrLists)
+	admin.HandleFunc("POST /api/frontarr/lists", s.frontarrListNew)
+	admin.HandleFunc("POST /api/frontarr/lists/{id}/items", s.frontarrListEvent)
 }
 
 func jsonFail(w http.ResponseWriter, code int, msg string) {
