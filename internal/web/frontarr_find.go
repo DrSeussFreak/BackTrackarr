@@ -145,7 +145,9 @@ func findFrontarr(ctx context.Context, hint string, looks func(context.Context, 
 	return out
 }
 
-func frontarrLooksQuick(ctx context.Context, u string) bool { return frontarrLooks(ctx, u, 800*time.Millisecond) }
+func frontarrLooksQuick(ctx context.Context, u string) bool {
+	return frontarrLooks(ctx, u, 800*time.Millisecond)
+}
 
 var frontarrInvites = struct {
 	sync.Mutex

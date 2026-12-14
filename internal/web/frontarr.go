@@ -27,6 +27,7 @@ func (s *Server) frontarrPlay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Frontarr isn't set up. Add its address in Settings.", http.StatusNotFound)
 		return
 	}
+	to := s.frontarrAddrFor(r)
 	year, _ := strconv.Atoi(q.Get("year"))
 	hits, err := s.st.PlexMovies(r.Context(), q.Get("title"), year)
 	if q.Get("kind") == "show" {
@@ -36,7 +37,7 @@ func (s *Server) frontarrPlay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "That title isn't in the Plex library any more.", http.StatusNotFound)
 		return
 	}
-	http.Redirect(w, r, s.frontarrAddr()+"/#/title/"+url.PathEscape(hits[0].RatingKey), http.StatusFound)
+	http.Redirect(w, r, to+"/#/title/"+url.PathEscape(hits[0].RatingKey), http.StatusFound)
 }
 
 // ---- pairing with Frontarr, without copying keys ----
@@ -47,26 +48,81 @@ func (s *Server) frontarrPlay(w http.ResponseWriter, r *http.Request) {
 // Frontarr's address for the Play in Frontarr links.
 
 type pairAsk struct {
-	ID, Name, URL, Code, secret, key string
-	At                               time.Time
-	State                            string // waiting, allowed, denied, taken
-	token                            string
+	ID, Name, URL, Away, Code, secret, key string
+	At                                     time.Time
+	State                                  string // waiting, allowed, denied, taken
+	token                                  string
 }
 
 var pairing = struct {
 	sync.Mutex
-	asks map[string]*pairAsk
-	url  string // Frontarr's address once paired, before a restart reads it from settings
-	key  string // and the key it gave
+	asks  map[string]*pairAsk
+	url   string // Frontarr's home address once paired, before a restart reads it from settings
+	away  string // its away (web) address, if it has one
+	key   string // and the key it gave
+	using string // "home" or "away": the one that answered last
 }{asks: map[string]*pairAsk{}}
 
+// frontarrAddr is Frontarr's home address, or its away address when it has
+// no home one. Empty when not paired.
 func (s *Server) frontarrAddr() string {
+	if h := s.frontarrHome(); h != "" {
+		return h
+	}
+	return s.frontarrAway()
+}
+
+func (s *Server) frontarrHome() string {
 	pairing.Lock()
 	defer pairing.Unlock()
 	if pairing.url != "" {
 		return pairing.url
 	}
+	if v := strings.TrimRight(config.Value("FRONTARR_URL"), "/"); v != "" {
+		return v
+	}
 	return s.cfg.FrontarrURL
+}
+
+func (s *Server) frontarrAway() string {
+	pairing.Lock()
+	defer pairing.Unlock()
+	if pairing.away != "" {
+		return pairing.away
+	}
+	return strings.TrimRight(config.Value("FRONTARR_AWAY_URL"), "/")
+}
+
+// frontarrAddrFor is the address to send a person's browser to: the away one
+// when they aren't on the home network and there is one.
+func (s *Server) frontarrAddrFor(r *http.Request) string {
+	home, away := s.frontarrHome(), s.frontarrAway()
+	if away != "" && (home == "" || !onPrivateNet(s.clientIP(r))) {
+		return away
+	}
+	return home
+}
+
+func onPrivateNet(ip string) bool {
+	a := net.ParseIP(ip)
+	return a != nil && (a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast())
+}
+
+// webAddress checks an address typed or handed over: http or https, a host,
+// nothing else. Empty stays empty.
+func webAddress(v string) (string, bool) {
+	v = strings.TrimRight(strings.TrimSpace(v), "/")
+	if v == "" {
+		return "", true
+	}
+	if !strings.Contains(v, "://") {
+		v = "http://" + v
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", false
+	}
+	return v, true
 }
 
 func pairTidy() {
@@ -96,7 +152,11 @@ func (s *Server) pairAskIn(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusTooManyRequests, "Too many pairing requests. Try again in a few minutes.")
 		return
 	}
-	a := &pairAsk{ID: auth.Token(8), Name: in.Name, URL: strings.TrimRight(in.URL, "/"), Code: in.Code, secret: store.HashSecret(in.Secret), key: in.Key, At: time.Now(), State: "waiting"}
+	away, ok := webAddress(in.Away)
+	if !ok {
+		away = ""
+	}
+	a := &pairAsk{ID: auth.Token(8), Name: in.Name, URL: strings.TrimRight(in.URL, "/"), Away: away, Code: in.Code, secret: store.HashSecret(in.Secret), key: in.Key, At: time.Now(), State: "waiting"}
 	if len(a.Name) > 60 {
 		a.Name = a.Name[:60]
 	}
@@ -121,6 +181,9 @@ func (s *Server) pairAllow(ctx context.Context, a *pairAsk) error {
 	}
 	a.State, a.token, pairing.url, pairing.key = "allowed", tok, a.URL, a.key
 	set := map[string]string{"FRONTARR_URL": a.URL}
+	if a.Away != "" && a.Away != a.URL {
+		pairing.away, set["FRONTARR_AWAY_URL"] = a.Away, a.Away
+	}
 	if a.key != "" {
 		set["FRONTARR_API_KEY"] = a.key
 	}
@@ -138,6 +201,9 @@ func (s *Server) pairCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	out := M{"state": a.State}
 	if a.State == "allowed" {
+		if away := s.ownAway(); away != "" {
+			out["away"] = away // this app's own away address, for Frontarr to keep
+		}
 		out["token"], a.token, a.State = a.token, "", "taken"
 		delete(pairing.asks, a.ID)
 	}
@@ -159,8 +225,9 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
 	b.WriteString(`<!doctype html><meta name="viewport" content="width=device-width"><title>Frontarr</title><link rel="stylesheet" href="/static/app.css"><main style="max-width:640px;margin:40px auto;padding:0 16px"><h1>Frontarr</h1>`)
 	if a := s.frontarrAddr(); a != "" {
-		b.WriteString(`<p>Paired with Frontarr at <a href="` + html.EscapeString(a) + `" target="_blank" rel="noopener">` + html.EscapeString(a) + `</a>.</p>`)
-		b.WriteString(s.frontarrNow(r.Context()))
+		now := s.frontarrNow(r.Context())
+		b.WriteString(s.frontarrAddrPart())
+		b.WriteString(now)
 	}
 	if len(list) == 0 && s.frontarrAddr() == "" {
 		b.WriteString(`<p>No Frontarr is asking right now. In Frontarr, open Connections and choose Pair, or look for it from here.</p>`)
@@ -211,11 +278,29 @@ func (s *Server) frontarrKey() string {
 var frontarrClient = &http.Client{Timeout: 6 * time.Second}
 
 // frontarrGet reads Frontarr's API with the key it gave when pairing.
+// It tries the home address first and the away one when home doesn't answer;
+// either working is fine and says nothing.
 func (s *Server) frontarrGet(ctx context.Context, path string, out any) error {
-	addr, key := s.frontarrAddr(), s.frontarrKey()
-	if addr == "" || key == "" {
+	home, away, key := s.frontarrHome(), s.frontarrAway(), s.frontarrKey()
+	if (home == "" && away == "") || key == "" {
 		return fmt.Errorf("not paired")
 	}
+	var err error
+	for _, at := range []struct{ name, addr string }{{"home", home}, {"away", away}} {
+		if at.addr == "" {
+			continue
+		}
+		if err = frontarrGetAt(ctx, at.addr, key, path, out); err == nil {
+			pairing.Lock()
+			pairing.using = at.name
+			pairing.Unlock()
+			return nil
+		}
+	}
+	return err
+}
+
+func frontarrGetAt(ctx context.Context, addr, key, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", addr+path, nil)
 	if err != nil {
 		return err
@@ -437,6 +522,76 @@ func (s *Server) frontarrChanged(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// frontarrAddrPart shows Frontarr's home and away addresses, which one
+// answered last, and a form to change them.
+func (s *Server) frontarrAddrPart() string {
+	home, away := s.frontarrHome(), s.frontarrAway()
+	pairing.Lock()
+	using := pairing.using
+	pairing.Unlock()
+	link := func(a string) string {
+		if a == "" {
+			return `<span class="muted">not set</span>`
+		}
+		return `<a href="` + html.EscapeString(a) + `" target="_blank" rel="noopener">` + html.EscapeString(a) + `</a>`
+	}
+	inUse := func(n string) string {
+		if using == n {
+			return ` <span class="muted">(in use)</span>`
+		}
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(`<p>Paired with Frontarr.<br>Home: ` + link(home) + inUse("home") + `<br>Away: ` + link(away) + inUse("away") + `</p>`)
+	b.WriteString(`<details><summary class="muted">Change addresses</summary><form method="post" action="/frontarr/addresses" style="margin:10px 0">` +
+		`<p><label>Home address<br><input name="home" type="url" value="` + html.EscapeString(home) + `" placeholder="http://192.168.1.20:8788" style="min-width:300px"></label></p>` +
+		`<p><label>Away address (optional)<br><input name="away" type="url" value="` + html.EscapeString(away) + `" placeholder="https://frontarr.example.com" style="min-width:300px"></label></p>` +
+		`<p class="muted">Home is tried first; when it doesn't answer, away is used.</p><button>Save</button></form></details>`)
+	return b.String()
+}
+
+// frontarrAddresses saves Frontarr's home and away addresses typed here.
+func (s *Server) frontarrAddresses(w http.ResponseWriter, r *http.Request) {
+	home, ok1 := webAddress(r.FormValue("home"))
+	away, ok2 := webAddress(r.FormValue("away"))
+	if !ok1 || !ok2 || (home == "" && away == "") {
+		s.flash(w, r, "/frontarr/pair", "Give a home or away address starting with http:// or https://.")
+		return
+	}
+	pairing.Lock()
+	pairing.url, pairing.away = home, away
+	pairing.Unlock()
+	set, remove := map[string]string{}, []string{}
+	for k, v := range map[string]string{"FRONTARR_URL": home, "FRONTARR_AWAY_URL": away} {
+		if v == "" {
+			remove = append(remove, k)
+		} else {
+			set[k] = v
+		}
+	}
+	if err := s.saveSettings(r.Context(), set, remove); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.flash(w, r, "/frontarr/pair", "Frontarr's addresses saved.")
+}
+
+// ownAway is this app's own away address: the public address, when it isn't
+// on the home network.
+func (s *Server) ownAway() string {
+	u, err := url.Parse(s.cfg.BaseURL)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsPrivate() || ip.IsLoopback()) {
+		return ""
+	}
+	if strings.HasSuffix(u.Hostname(), ".local") || !strings.Contains(u.Hostname(), ".") {
+		return ""
+	}
+	return strings.TrimRight(s.cfg.BaseURL, "/")
+}
+
 // frontarrFindPart looks for Frontarr on the network when asked, and offers
 // Pair for each one found or for a typed address.
 func (s *Server) frontarrFindPart(r *http.Request) string {
@@ -469,4 +624,60 @@ func (s *Server) frontarrFindPart(r *http.Request) string {
 	b.WriteString(`<form method="post" action="/frontarr/invite" style="margin:12px 0"><input name="url" type="url" placeholder="http://192.168.1.20:8788" style="min-width:260px"> <button class="ghost">Pair with this address</button></form>`)
 	b.WriteString(`<p class="muted">Pair opens Frontarr; sign in there as its owner and it pairs by itself.</p></section>`)
 	return b.String()
+}
+
+// frontarrSelfAddresses hears Frontarr's own home and away addresses from
+// Frontarr (with the key this app gave it). An away address is kept as given;
+// a new home address only once it answers as the same Frontarr.
+func (s *Server) frontarrSelfAddresses(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Home, Away string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	home, ok1 := webAddress(in.Home)
+	away, ok2 := webAddress(in.Away)
+	if !ok1 || !ok2 {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	set := map[string]string{}
+	if away != "" && away != s.frontarrAway() {
+		set["FRONTARR_AWAY_URL"] = away
+	}
+	if home != "" && home != s.frontarrHome() && s.frontarrIsOurs(r.Context(), home) {
+		set["FRONTARR_URL"] = home
+	}
+	if len(set) > 0 {
+		pairing.Lock()
+		if v, ok := set["FRONTARR_URL"]; ok {
+			pairing.url = v
+		}
+		if v, ok := set["FRONTARR_AWAY_URL"]; ok {
+			pairing.away = v
+		}
+		pairing.Unlock()
+		if err := s.saveSettings(r.Context(), set, nil); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.log.Info("Frontarr gave its addresses", "home", set["FRONTARR_URL"], "away", set["FRONTARR_AWAY_URL"])
+	}
+	writeJSON(w, M{"ok": true, "home": s.frontarrHome(), "away": s.frontarrAway()})
+}
+
+// frontarrOwnAddresses tells Frontarr this app's own addresses, as far as it
+// knows them: the private one (if set) and the public one when it's away.
+func (s *Server) frontarrOwnAddresses(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, M{"home": strings.TrimRight(s.cfg.PrivateURL, "/"), "away": s.ownAway()})
+}
+
+// frontarrIsOurs says whether the Frontarr at addr takes the key it gave.
+func (s *Server) frontarrIsOurs(ctx context.Context, addr string) bool {
+	var me struct {
+		SignedIn bool `json:"signedIn"`
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return frontarrGetAt(ctx, addr, s.frontarrKey(), "/api/me", &me) == nil && me.SignedIn
 }
