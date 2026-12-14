@@ -570,6 +570,20 @@ type MoreArrs struct {
 // DefaultAIOrder: Google first, then OpenAI, and Claude last.
 const DefaultAIOrder = "gemini,openai,claude"
 
+// ChoiceLabel is how a dropdown choice reads on the Settings page. An AI
+// order "gemini,openai,claude" reads "Gemini, then OpenAI, then Claude".
+func ChoiceLabel(key, v string) string {
+	if key != "AI_ORDER" {
+		return v
+	}
+	names := map[string]string{"gemini": "Gemini", "openai": "OpenAI", "claude": "Claude"}
+	var out []string
+	for _, p := range AIOrder(v) {
+		out = append(out, names[p])
+	}
+	return strings.Join(out, ", then ")
+}
+
 // AIOrderOptions are the orders the Settings page offers.
 var AIOrderOptions = []string{"gemini,openai,claude", "gemini,claude,openai", "openai,gemini,claude", "openai,claude,gemini", "claude,gemini,openai", "claude,openai,gemini"}
 

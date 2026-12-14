@@ -149,7 +149,7 @@
             {{end}}
           {{else if eq .Type "choice"}}
             {{$v := .Value}}{{$d := .Default}}
-            <select id="{{.Key}}" name="{{.Key}}">{{range .Options}}<option value="{{.}}" {{if or (eq . $v) (and (eq $v "") (eq . $d))}}selected{{end}}>{{.}}</option>{{end}}</select>
+            <select id="{{.Key}}" name="{{.Key}}">{{range .Options}}<option value="{{.}}" {{if or (eq . $v) (and (eq $v "") (eq . $d))}}selected{{end}}>{{choicelabel $key .}}</option>{{end}}</select>
           {{else if eq .Type "secret"}}
             <input id="{{.Key}}" name="{{.Key}}" type="password" autocomplete="new-password" placeholder="{{if .IsSet}}•••••• set{{else}}not set{{end}}">
             {{if .IsSet}}<label class="small"><input type="checkbox" name="clear_{{.Key}}" value="1"> clear</label>{{end}}

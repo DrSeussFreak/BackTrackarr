@@ -1039,7 +1039,8 @@ func TestAIOrder(t *testing.T) {
 		}
 	}
 	for id, ok := range map[string]bool{"gpt-5": true, "gpt-5-mini": true, "o3": true, "gpt-4o-audio-preview": false, "gpt-5-2025-08-07": false,
-		"text-embedding-3-large": false, "dall-e-3": false, "gpt-image-1": false, "omni-moderation-latest": false, "gpt-3.5-turbo": false} {
+		"text-embedding-3-large": false, "dall-e-3": false, "gpt-image-1": false, "omni-moderation-latest": false, "gpt-3.5-turbo": false,
+		"gpt-6.3-astra": true, "gpt-6.2-sol": true, "gpt-6.3-astra-healthcare": false, "gpt-live-1.1": false} {
 		if usableOpenAIModel(id) != ok {
 			t.Errorf("%s: want %v", id, ok)
 		}

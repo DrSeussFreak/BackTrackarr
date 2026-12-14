@@ -55,7 +55,7 @@
   let saving = null;
   let saveTimer = 0;
 
-  const MODEL_FOR = { ANTHROPIC_API_KEY: "CLAUDE_MODEL", GEMINI_API_KEY: "GEMINI_MODEL" };
+  const MODEL_FOR = { ANTHROPIC_API_KEY: "CLAUDE_MODEL", GEMINI_API_KEY: "GEMINI_MODEL", OPENAI_API_KEY: "OPENAI_MODEL" };
 
   const rowFor = (key) => form.querySelector('tr[data-key="' + key + '"]');
   const labelFor = (key) => rowFor(key)?.querySelector("label b")?.textContent || key;

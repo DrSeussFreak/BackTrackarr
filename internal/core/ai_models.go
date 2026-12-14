@@ -459,7 +459,8 @@ func usableOpenAIModel(id string) bool {
 		return false
 	}
 	for _, w := range []string{"audio", "realtime", "tts", "transcribe", "image", "search", "embedding", "moderation",
-		"instruct", "codex", "computer", "chat-latest", "-pro", "deep-research", "oss"} {
+		"instruct", "codex", "computer", "chat-latest", "-pro", "deep-research", "oss",
+		"healthcare", "-live"} {
 		if strings.Contains(id, w) {
 			return false
 		}
