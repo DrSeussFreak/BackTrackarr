@@ -257,7 +257,10 @@ func (s *Server) frontarrNow(ctx context.Context) string {
 // The one set of *arr apps. They are kept here; a paired Frontarr reads them
 // with its key and hands over any it has that this app doesn't.
 
-var sharedArrKinds = map[string]string{"sonarr": "SONARR", "radarr": "RADARR", "lidarr": "LIDARR", "readarr": "READARR", "prowlarr": "PROWLARR", "bazarr": "BAZARR"}
+var sharedArrKinds = map[string]string{"sonarr": "SONARR", "radarr": "RADARR", "whisparr": "WHISPARR", "lidarr": "LIDARR", "readarr": "READARR", "mylar": "MYLAR", "prowlarr": "PROWLARR", "bazarr": "BAZARR"}
+
+// multiArr: the apps that can have up to nine copies (SONARR_2_URL and on).
+func multiArr(kind string) bool { return kind == "sonarr" || kind == "radarr" || kind == "whisparr" }
 
 type sharedArr struct {
 	Kind  string `json:"kind"`
@@ -265,19 +268,40 @@ type sharedArr struct {
 	URL   string `json:"url"`
 	Key   string `json:"key"`
 	Adult bool   `json:"adult,omitempty"`
+	Slot  string `json:"slot"` // where it's kept here, e.g. RADARR or RADARR_2
 }
 
 func sharedArrs() []sharedArr {
 	out := []sharedArr{}
-	for _, a := range config.ArrNow() {
-		if a.Kind == "sonarr" || a.Kind == "radarr" {
-			out = append(out, sharedArr{a.Kind, a.Name, a.URL, a.APIKey, a.Adult})
-		}
-	}
-	for _, k := range []string{"lidarr", "readarr", "prowlarr", "bazarr"} {
+	for _, k := range []string{"sonarr", "radarr", "whisparr", "lidarr", "readarr", "mylar", "prowlarr", "bazarr"} {
 		p := sharedArrKinds[k]
-		if u := strings.TrimRight(config.Value(p+"_URL"), "/"); u != "" {
-			out = append(out, sharedArr{Kind: k, Name: k, URL: u, Key: config.Value(p + "_API_KEY")})
+		for n := 1; n <= 9; n++ {
+			slot := p
+			if n > 1 {
+				if !multiArr(k) {
+					break
+				}
+				slot += "_" + strconv.Itoa(n)
+			}
+			u := strings.TrimRight(config.Value(slot+"_URL"), "/")
+			if u == "" {
+				continue
+			}
+			name := k
+			if n > 1 {
+				name += "-" + strconv.Itoa(n)
+			}
+			if multiArr(k) {
+				name = strings.ToLower(config.Value(slot + "_NAME"))
+				if name == "" {
+					name = k
+					if n > 1 {
+						name += "-" + strconv.Itoa(n)
+					}
+				}
+			}
+			out = append(out, sharedArr{Kind: k, Name: name, URL: u, Key: config.Value(slot + "_API_KEY"), Slot: slot,
+				Adult: k == "whisparr" || config.Value(slot+"_ADULT") == "true"})
 		}
 	}
 	return out
@@ -291,8 +315,8 @@ func (s *Server) sharedArrList(w http.ResponseWriter, r *http.Request) {
 // fills in an app that isn't set up here yet, so nothing set here is lost.
 func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Kind, URL, Key string
-		Replace        bool
+		Kind, URL, Key, Slot string
+		Replace              bool
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -305,8 +329,21 @@ func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr, key := strings.TrimRight(u.String(), "/"), strings.TrimSpace(in.Key)
-	slot := "" // the settings prefix to write, e.g. RADARR_ or RADARR_2_
-	if in.Kind == "sonarr" || in.Kind == "radarr" {
+	slot := ""         // the settings prefix to write, e.g. RADARR_ or RADARR_2_
+	if in.Slot != "" { // one exact copy, as listed by sharedArrs
+		ok := in.Slot == p
+		if n, err := strconv.Atoi(strings.TrimPrefix(in.Slot, p+"_")); err == nil && multiArr(in.Kind) && strings.HasPrefix(in.Slot, p+"_") {
+			ok = n >= 2 && n <= 9
+		}
+		if !ok {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		have := strings.TrimRight(config.Value(in.Slot+"_URL"), "/")
+		if have == "" || (in.Replace && (have != addr || config.Value(in.Slot+"_API_KEY") != key)) {
+			slot = in.Slot + "_"
+		}
+	} else if multiArr(in.Kind) {
 		match, first, free := "", "", ""
 		for n := 1; n <= 9 && match == ""; n++ {
 			q := p + "_"
@@ -345,7 +382,7 @@ func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if in.Kind == "sonarr" || in.Kind == "radarr" {
+	if multiArr(in.Kind) {
 		s.requestRestart() // the archive and auto-delete read them at start
 	}
 	writeJSON(w, map[string]any{"ok": true, "changed": true})

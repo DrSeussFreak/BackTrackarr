@@ -78,8 +78,31 @@ func TestSharedArrs(t *testing.T) {
 	if got := list(); got[0].URL != "http://10.0.0.6:7878" || got[0].Key != "k2" {
 		t.Fatalf("not replaced: %+v", got)
 	}
-	if b := post(`{"kind":"whisparr","url":"http://x","key":"k"}`); !strings.Contains(b, "bad request") {
+	if b := post(`{"kind":"tautulli","url":"http://x","key":"k"}`); !strings.Contains(b, "bad request") {
 		t.Fatal(b)
+	}
+	// Every copy is listed with where it's kept, and a copy can be written by
+	// that place without touching the first.
+	if b := post(`{"kind":"radarr","slot":"RADARR_2","url":"http://10.0.0.7:7878","key":"k4"}`); !strings.Contains(b, `"changed":true`) {
+		t.Fatal(b)
+	}
+	post(`{"kind":"mylar","url":"http://10.0.0.5:8090","key":"k5"}`)
+	got = list()
+	slots := []string{}
+	for _, a := range got {
+		slots = append(slots, a.Slot+"="+a.Name)
+	}
+	if strings.Join(slots, ",") != "RADARR=radarr,RADARR_2=radarr-2,LIDARR=lidarr,MYLAR=mylar" || got[0].URL != "http://10.0.0.6:7878" {
+		t.Fatalf("%v %+v", slots, got)
+	}
+	for _, bad := range []string{`"slot":"SONARR_2"`, `"slot":"RADARR_10"`, `"slot":"RADARR_1"`, `"slot":"LIDARR_2"`} {
+		k := "radarr"
+		if strings.Contains(bad, "LIDARR") {
+			k = "lidarr"
+		}
+		if b := post(`{"kind":"` + k + `",` + bad + `,"url":"http://x","key":"k"}`); !strings.Contains(b, "bad request") {
+			t.Fatal(bad, b)
+		}
 	}
 }
 
