@@ -114,3 +114,14 @@ func TestTestAppKnowsTheNewArrs(t *testing.T) {
 		}
 	}
 }
+
+func TestWithCommas(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 28899: "28,899", 1234567: "1,234,567", -4500: "-4,500"} {
+		if got := withCommas(n); got != want {
+			t.Errorf("%d: %q", n, got)
+		}
+	}
+	if got := countOf(28899, "episode", "episodes"); got != "28,899 episodes" {
+		t.Errorf("%q", got)
+	}
+}
