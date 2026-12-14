@@ -6,23 +6,24 @@ import "context"
 type AsidePlay struct {
 	ID, At                int64
 	Season, Episode, Year int
+	Title                 string // an episode's own title
 }
 
-// ManualPlaysAround lists one person's hand-added plays of a movie, or of a
-// show's episodes, made within a day of at: the plays an "Already watched"
-// pressed then would have added.
-func (s *Store) ManualPlaysAround(ctx context.Context, user, kind, title string, year int, at int64) ([]AsidePlay, error) {
-	q := `SELECT p.id, p.watched_at, COALESCE(m.season,0), COALESCE(m.episode,0), COALESCE(m.year,0)
+// ManualPlaysSince lists one person's hand-added plays of a movie, or of a
+// show's episodes, made from a day before from onwards: the plays an
+// "Already watched" press added, then or in the job it started.
+func (s *Store) ManualPlaysSince(ctx context.Context, user, kind, title string, year int, from int64) ([]AsidePlay, error) {
+	q := `SELECT p.id, p.watched_at, COALESCE(m.season,0), COALESCE(m.episode,0), COALESCE(m.year,0), COALESCE(m.title,'')
 		FROM media m INDEXED BY media_title JOIN plays p ON p.media_id = m.id
 		WHERE m.kind = 'movie' AND m.title = ? AND (? = 0 OR m.year = ?)
-		AND p.user = ? AND p.source = 'manual' AND p.watched_at BETWEEN ? AND ?`
-	args := []any{title, year, year, user, at - 86400, at + 86400}
+		AND p.user = ? AND p.source = 'manual' AND p.watched_at >= ?`
+	args := []any{title, year, year, user, from - 86400}
 	if kind != "movie" {
-		q = `SELECT p.id, p.watched_at, COALESCE(m.season,0), COALESCE(m.episode,0), COALESCE(m.year,0)
+		q = `SELECT p.id, p.watched_at, COALESCE(m.season,0), COALESCE(m.episode,0), COALESCE(m.year,0), COALESCE(m.title,'')
 		FROM media m INDEXED BY media_show_title JOIN plays p ON p.media_id = m.id
 		WHERE m.show_title = ? AND m.kind = 'episode'
-		AND p.user = ? AND p.source = 'manual' AND p.watched_at BETWEEN ? AND ?`
-		args = []any{title, user, at - 86400, at + 86400}
+		AND p.user = ? AND p.source = 'manual' AND p.watched_at >= ?`
+		args = []any{title, user, from - 86400}
 	}
 	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -32,7 +33,7 @@ func (s *Store) ManualPlaysAround(ctx context.Context, user, kind, title string,
 	var out []AsidePlay
 	for rows.Next() {
 		var p AsidePlay
-		if err := rows.Scan(&p.ID, &p.At, &p.Season, &p.Episode, &p.Year); err != nil {
+		if err := rows.Scan(&p.ID, &p.At, &p.Season, &p.Episode, &p.Year, &p.Title); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

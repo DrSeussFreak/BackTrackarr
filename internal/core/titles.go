@@ -208,6 +208,9 @@ type MarkRequest struct {
 	User    string
 	When    string    // now | release | at
 	At      time.Time // for "at"
+	// For a show marked at release: hints when nothing better says when
+	// it first aired (from a recommendation).
+	ShowTMDB, ShowYear int
 }
 
 type markItem struct {
@@ -217,6 +220,7 @@ type markItem struct {
 	plexKey  string // set when Plex has it and shows it unwatched for the owner
 	private  bool
 	at       time.Time
+	aired    *showDates // a show's dates, for marking at release
 }
 
 // MarkPlan is what a Mark as watched would do, shown before it runs.
@@ -346,6 +350,10 @@ func (e *Engine) PlanMark(ctx context.Context, req MarkRequest) (*MarkPlan, erro
 				}
 			}
 		}
+		var dates *showDates
+		if req.When == "release" {
+			dates = e.showDater(ctx, req.Show, req.ShowTMDB, req.ShowYear)
+		}
 		var known model.Media // any recorded episode carries the show's ids
 		for _, ep := range eps {
 			if ep.MediaID != 0 {
@@ -371,7 +379,7 @@ func (e *Engine) PlanMark(ctx context.Context, req MarkRequest) (*MarkPlan, erro
 				continue
 			}
 			plan.items = append(plan.items, markItem{media: m, label: fmt.Sprintf("S%02dE%02d", ep.Season, ep.Number),
-				released: ep.Released, plexKey: unwatched[[2]int{ep.Season, ep.Number}], private: private})
+				released: ep.Released, plexKey: unwatched[[2]int{ep.Season, ep.Number}], private: private, aired: dates})
 		}
 	default:
 		return nil, errors.New("unknown kind of title")
@@ -395,6 +403,9 @@ func (e *Engine) PlanMark(ctx context.Context, req MarkRequest) (*MarkPlan, erro
 			it.at = req.At
 		case "release":
 			t, exact := releaseTime(it.released, it.media.Year)
+			if it.aired != nil && (!exact || t.After(now)) {
+				t, exact = it.aired.at(it.media.Season, it.media.Episode, it.media.Title, it.media.Year)
+			}
 			if t.IsZero() || t.After(now) {
 				t, exact = now, false
 			}

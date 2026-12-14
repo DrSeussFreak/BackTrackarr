@@ -941,11 +941,15 @@ func TestFixRecWatchedDates(t *testing.T) {
 	add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "me", "plex-webhook", now.Add(-time.Minute)) // a real viewing stays
 	add(model.Media{Kind: model.Movie, Title: "Heat", Year: 1995}, "me", "manual", now)                          // not set aside: stays
 	add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "you", "manual", now)                        // someone else's: stays
-	add(model.Media{Kind: model.Episode, Title: "Magic Xylophone", ShowTitle: "Bluey", Season: 1, Episode: 1, Year: 2018}, "me", "manual", now)
+	bluey := add(model.Media{Kind: model.Episode, Title: "Magic Xylophone", ShowTitle: "Bluey", Season: 1, Episode: 1, Year: 2018}, "me", "manual", now)
 	add(model.Media{Kind: model.Movie, Title: "Thief", Year: 1981}, "me", "manual", now.Add(-30*24*time.Hour)) // a month before the press: stays
+	// Added by the job a press started, days later: moved too.
+	late := add(model.Media{Kind: model.Episode, Title: "Hospital", ShowTitle: "Bluey", Season: 1, Episode: 2, Year: 2018}, "me", "manual", now.Add(72*time.Hour-2*time.Hour))
 
-	if n := eng.FixRecWatchedDates(ctx); n != 1 {
-		t.Fatalf("moved %d, want 1", n)
+	// Bluey's episodes have no air date anywhere, so they go to their year
+	// rather than staying on the day they were marked.
+	if n := eng.FixRecWatchedDates(ctx); n != 3 {
+		t.Fatalf("moved %d, want 3", n)
 	}
 	if n := eng.FixRecWatchedDates(ctx); n != 0 {
 		t.Fatalf("second run moved %d", n)
@@ -959,9 +963,16 @@ func TestFixRecWatchedDates(t *testing.T) {
 			years["moved"]++
 			continue
 		}
+		if (r.Media.ID == bluey || r.Media.ID == late) && y == 2018 {
+			years["bluey"]++
+			continue
+		}
 		if y == 1981 {
 			t.Errorf("%s shouldn't have moved", k)
 		}
+	}
+	if years["bluey"] != 2 {
+		t.Fatalf("Bluey's episodes should be on 2018: %+v", rows)
 	}
 	if years["moved"] != 1 {
 		t.Fatalf("Thief's hand-added play should be on 1981: %+v", rows)
