@@ -409,12 +409,12 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		// the page can also show what is still waiting and let it go early.
 		now := time.Now()
 		cutoff := now.Add(-time.Duration(r.GraceMinutes) * time.Minute).Unix()
-		var found []DeleteCandidate
+		var found, unsure []DeleteCandidate
 		switch {
 		case r.Kind != "series":
 			found, err = e.movieCandidates(ctx, a, r, now.Unix())
 		case r.Enabled: // a show set to go only as a whole keeps its watched files until then
-			found, err = e.seriesCandidates(ctx, a, r, now.Unix())
+			found, unsure, err = e.seriesFiles(ctx, a, r, now.Unix())
 		}
 		if err != nil {
 			res.problem = r.Title + ": couldn't read it from " + r.Instance
@@ -444,6 +444,14 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			held = append(held, *notEnded)
 		}
 		ok, skipped := e.plexConfirms(ctx, r, found)
+		// Files with no watch on record under their own number: Plex is
+		// asked about each file itself. One on screen is left out quietly.
+		unsure, _ = holdPlaying(unsure, playing)
+		for _, c := range e.plexFileWatched(ctx, r, unsure) {
+			c.Tagged = r.Tagged
+			c.Key = fmt.Sprintf("arr|%s|%s|%d", r.Instance, r.Kind, c.FileID)
+			ok = append(ok, c)
+		}
 		for _, c := range ok {
 			if c.LastWatch > cutoff {
 				c.DueAt = c.LastWatch + int64(r.GraceMinutes)*60
@@ -647,6 +655,15 @@ func holdPlaying(found []DeleteCandidate, playing []store.PlayingEpisode) ([]Del
 }
 
 func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) ([]DeleteCandidate, error) {
+	found, _, err := e.seriesFiles(ctx, a, r, cutoff)
+	return found, err
+}
+
+// seriesFiles is seriesCandidates plus the files whose episodes have no
+// watch on record here under their number. Those may still have been
+// watched (a play can be filed under another number when two sources number
+// a season differently), so Plex is asked about the file itself.
+func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) (found, unsure []DeleteCandidate, err error) {
 	var eps []struct {
 		ID            int64 `json:"id"`
 		SeasonNumber  int   `json:"seasonNumber"`
@@ -655,11 +672,11 @@ func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.Dele
 		HasFile       bool  `json:"hasFile"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/episode", url.Values{"seriesId": {strconv.FormatInt(r.ArrID, 10)}}, nil, &eps); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	watches, err := e.st.EpisodeWatches(ctx, r)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// The file paths are for the "is it still the same file" check. An
 	// instance that can't list them just goes without it.
@@ -698,14 +715,120 @@ func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.Dele
 		g.eps = append(g.eps, [2]int{ep.SeasonNumber, ep.EpisodeNumber})
 		g.labels = append(g.labels, fmt.Sprintf("S%02dE%02d", ep.SeasonNumber, ep.EpisodeNumber))
 	}
-	var out []DeleteCandidate
 	for id, g := range files {
+		c := DeleteCandidate{Instance: r.Instance, Kind: "series", ArrID: r.ArrID, Title: r.Title,
+			Item: strings.Join(g.labels, "+"), FileID: id, EpisodeIDs: g.ids, Users: r.Users, LastWatch: g.last, Path: paths[id], eps: g.eps}
 		if g.ok {
-			out = append(out, DeleteCandidate{Instance: r.Instance, Kind: "series", ArrID: r.ArrID, Title: r.Title,
-				Item: strings.Join(g.labels, "+"), FileID: id, EpisodeIDs: g.ids, Users: r.Users, LastWatch: g.last, Path: paths[id], eps: g.eps})
+			found = append(found, c)
+		} else if c.Path != "" {
+			c.LastWatch = 0
+			unsure = append(unsure, c)
 		}
 	}
-	return out, nil
+	return found, unsure, nil
+}
+
+// watchedByFile is the note on a file deleted on Plex's word about the file
+// itself.
+const watchedByFile = "Plex shows this exact file as watched; its play here is filed under another episode number"
+
+// plexFileWatched keeps the files Plex itself shows as watched by everyone
+// the rule names, matched by file name, not by episode number. It is the
+// strongest evidence there is, and anything short of it (Plex not connected
+// or not answering, a person Plex doesn't know, no such file in Plex)
+// confirms nothing.
+func (e *Engine) plexFileWatched(ctx context.Context, r store.DeleteRule, unsure []DeleteCandidate) []DeleteCandidate {
+	if e.plex == nil || len(unsure) == 0 || len(r.Users) == 0 {
+		return nil
+	}
+	byEp, err := e.st.PlexKeysForRule(ctx, r)
+	if err != nil {
+		return nil
+	}
+	var keys []string
+	seen := map[string]bool{}
+	for _, ks := range byEp {
+		for _, k := range ks {
+			if !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	users, err := e.PlexUsers(ctx)
+	if err != nil {
+		return nil
+	}
+	clients := map[string]*plex.Client{}
+	for _, u := range users {
+		clients[strings.ToLower(u.Name)] = u.Client
+	}
+	// file name -> the latest time each person finished it, per Plex
+	fileOf := map[string]string{} // rating key -> file name, as the first person who can see it reports
+	watched := map[string]map[string]int64{}
+	for _, name := range r.Users {
+		c := clients[strings.ToLower(name)]
+		if c == nil {
+			return nil
+		}
+		got := map[string]int64{}
+		for start := 0; start < len(keys); start += 50 {
+			raws, err := c.MetadataRaw(ctx, keys[start:min(start+50, len(keys))])
+			if err != nil {
+				return nil
+			}
+			for _, raw := range raws {
+				it, err := plex.ParseLibItem(raw)
+				if err != nil {
+					continue
+				}
+				for _, m := range it.Media {
+					for _, part := range m.Part {
+						if part.File != "" {
+							fileOf[it.RatingKey] = fileName(part.File)
+						}
+					}
+				}
+				if it.ViewCount > 0 {
+					got[it.RatingKey] = max(it.LastViewedAt, 1)
+				}
+			}
+		}
+		watched[name] = got
+	}
+	var out []DeleteCandidate
+next:
+	for _, c := range unsure {
+		want := fileName(c.Path)
+		var last int64
+		for _, name := range r.Users {
+			at := int64(0)
+			for key, f := range fileOf {
+				if f == want {
+					at = max(at, watched[name][key])
+				}
+			}
+			if at == 0 {
+				continue next
+			}
+			last = max(last, at)
+		}
+		c.LastWatch, c.Note = last, watchedByFile
+		out = append(out, c)
+	}
+	return out
+}
+
+// fileName is the last part of a path, whichever way its slashes lean: the
+// same file has one path in Sonarr and another in Plex.
+func fileName(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		p = p[i+1:]
+	}
+	return strings.ToLower(p)
 }
 
 func (e *Engine) movieCandidates(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) ([]DeleteCandidate, error) {

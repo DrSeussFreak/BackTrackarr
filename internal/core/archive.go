@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -134,6 +135,63 @@ type archiveCounts struct{ seen, changed, lists, listsChanged, deleted int64 }
 // incremental run reads items newest-updated first and stops at the first
 // page with no changes.
 func (e *Engine) ArchivePlex(ctx context.Context, full bool, report func(string)) error {
+	return e.archivePlex(ctx, full, nil, report)
+}
+
+// RereadLibraries reads the chosen Plex libraries again from top to bottom,
+// and nothing else: playlists and the other libraries wait for the regular
+// run. Plex is only read.
+func (e *Engine) RereadLibraries(ctx context.Context, keys []string, report func(string)) error {
+	only := map[string]bool{}
+	for _, k := range keys {
+		only[k] = true
+	}
+	if len(only) == 0 {
+		return errors.New("no library was chosen")
+	}
+	return e.archivePlex(ctx, true, only, report)
+}
+
+// PlexLibraries lists the server's libraries, for choosing among them.
+func (e *Engine) PlexLibraries(ctx context.Context) ([]plex.Section, error) {
+	if e.plex == nil {
+		return nil, errors.New("Plex isn't connected")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	return e.plex.Sections(ctx)
+}
+
+// ScanLibraries asks Plex to scan the chosen libraries' folders. It is one
+// of the few things here that makes Plex act, so it only ever runs from its
+// own button. It returns the names of the libraries asked.
+func (e *Engine) ScanLibraries(ctx context.Context, keys []string) ([]string, error) {
+	secs, err := e.PlexLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+	}
+	var asked []string
+	for _, s := range secs {
+		if !want[s.Key] {
+			continue
+		}
+		if err := e.plex.ScanSection(ctx, s.Key); err != nil {
+			return asked, fmt.Errorf("%s: %w", s.Title, err)
+		}
+		asked = append(asked, s.Title)
+	}
+	if len(asked) == 0 {
+		return nil, errors.New("no library was chosen")
+	}
+	e.log.Info("asked plex to scan libraries", "libraries", strings.Join(asked, ", "))
+	return asked, nil
+}
+
+func (e *Engine) archivePlex(ctx context.Context, full bool, only map[string]bool, report func(string)) error {
 	machine, err := e.MachineID(ctx)
 	if err != nil {
 		return err
@@ -154,7 +212,7 @@ func (e *Engine) ArchivePlex(ctx context.Context, full bool, report func(string)
 	}
 	for _, sec := range secs {
 		types := plex.SectionTypes(sec.Type)
-		if len(types) == 0 {
+		if len(types) == 0 || (only != nil && !only[sec.Key]) {
 			continue
 		}
 		start := time.Now().Unix()
@@ -210,6 +268,10 @@ func (e *Engine) ArchivePlex(ctx context.Context, full bool, report func(string)
 		}
 	}
 
+	if only != nil { // chosen libraries only: playlists and the run times are the regular run's
+		report(fmt.Sprintf("done: %d items checked, %d new or changed, %d marked deleted", n.seen, n.changed, n.deleted))
+		return nil
+	}
 	users, err := e.PlexUsers(ctx)
 	if err != nil {
 		return err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,6 +19,7 @@ import (
 func (s *Server) routesExtra(admin *http.ServeMux) {
 	admin.HandleFunc("GET /library", s.libraryPage)
 	admin.HandleFunc("POST /library/archive", s.archiveNow)
+	admin.HandleFunc("POST /library/refresh", s.refreshLibraries)
 	admin.HandleFunc("POST /library/arr", s.archiveArrNow)
 	admin.HandleFunc("GET /library/lists/{id}", s.listPage)
 	admin.HandleFunc("GET /library/lists/{id}/m3u", s.listM3U)
@@ -102,7 +104,11 @@ func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request) {
 	}
 	tm.mark("plex")
 	tm.header(w)
-	s.render(w, "library", M{"Title": "Library", "Nav": "library", "Sum": sum, "Lists": lists, "Items": items, "IQ": iq,
+	var plexLibs []plex.Section
+	if s.eng.HasPlex() {
+		plexLibs, _ = s.eng.PlexLibraries(ctx)
+	}
+	s.render(w, "library", M{"PlexLibs": plexLibs, "Title": "Library", "Nav": "library", "Sum": sum, "Lists": lists, "Items": items, "IQ": iq,
 		"Next": offset + 50, "HasMore": len(items) == 50, "LastRun": atoi64(last), "LastFull": atoi64(lastFull),
 		"HasPlex": s.eng.HasPlex(), "Machine": machine, "Arr": s.eng.ArrInstances(), "Cfg": s.cfg,
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
@@ -120,6 +126,37 @@ func (s *Server) archiveNow(w http.ResponseWriter, r *http.Request) {
 		return s.eng.ArchivePlex(ctx, full, report)
 	})
 	back(w, r, "/library")
+}
+
+// refreshLibraries acts on the libraries ticked on the Library page: read
+// them again here, or have Plex scan their folders.
+func (s *Server) refreshLibraries(w http.ResponseWriter, r *http.Request) {
+	if !s.eng.HasPlex() {
+		s.flash(w, r, "/library", "Connect Plex first.")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/library", "Could not read the form.")
+		return
+	}
+	keys := r.PostForm["lib"]
+	if len(keys) == 0 {
+		s.flash(w, r, "/library", "Tick at least one library first.")
+		return
+	}
+	if r.PostForm.Get("do") == "scan" {
+		asked, err := s.eng.ScanLibraries(r.Context(), keys)
+		if err != nil {
+			s.flash(w, r, "/library", "Plex wasn't asked to scan everything: "+err.Error()+".")
+			return
+		}
+		s.flash(w, r, "/library", "Plex is scanning "+strings.Join(asked, ", ")+". It works in the background; read the libraries again here once it has finished.")
+		return
+	}
+	s.eng.Jobs.Start(s.eng.Context(), "re-read plex libraries", func(ctx context.Context, report func(string)) error {
+		return s.eng.RereadLibraries(ctx, keys, report)
+	})
+	s.flash(w, r, "/library", "Reading "+strconv.Itoa(len(keys))+plural(len(keys), " library", " libraries")+" again. Progress is on Jobs.")
 }
 
 func (s *Server) archiveArrNow(w http.ResponseWriter, r *http.Request) {

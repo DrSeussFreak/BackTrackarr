@@ -101,6 +101,13 @@ give a title a tag in Sonarr or Radarr (`autodelete` by default; the name is a
 setting). A tagged title is deleted after the people chosen for tags have
 watched it.
 
+**Filed under another number.** Two sources can number a season differently,
+so a watch can be on record under one episode number while Sonarr holds the
+file under another. A file with no watch on record under its own number is
+then checked in Plex by its file name: if Plex shows that exact file as
+watched by everyone chosen, it goes, and the history says so. A show's name
+alone is never enough.
+
 **Whole show.** Each show also has a *whole show* box. With it ticked, the
 show itself is removed from Sonarr, with every file, once all of these hold:
 Sonarr says the show has ended and lists no episode still to come; TMDB agrees it is over (ended or cancelled, not in production, no next episode), and if TMDB can't be asked the show stays; everyone chosen has watched every aired

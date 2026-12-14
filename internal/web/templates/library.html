@@ -18,6 +18,18 @@
     <form method="post" action="/library/archive" class="inline"><input type="hidden" name="full" value="1"><button class="ghost">Full sweep</button></form>
     <span class="muted small">Automatic every {{.Cfg.PlexArchiveEvery}}, full sweep daily. Plex is only read{{if .Cfg.PlexAllowWrites}}; writes are enabled for restore and copy{{end}}.</span>
   </div>
+  {{if .PlexLibs}}
+  <form method="post" action="/library/refresh" id="refresh-libs">
+    <h3>Refresh chosen libraries</h3>
+    <div class="row">{{range .PlexLibs}}<label class="check"><input type="checkbox" name="lib" value="{{.Key}}"> {{.Title}}</label>{{end}}
+      <button type="button" class="link small" onclick="var b=this.form.querySelectorAll('[name=lib]'),on=[].some.call(b,function(x){return !x.checked});[].forEach.call(b,function(x){x.checked=on})">All or none</button></div>
+    <div class="row">
+      <button name="do" value="read">Read them again here</button>
+      <button name="do" value="scan" class="ghost" onclick="return confirm('Ask Plex to scan the ticked libraries for new and removed files? Plex does this itself, in the background. Nobody\'s watch history changes.')">Have Plex scan them</button>
+    </div>
+    <p class="muted small"><b>Read them again here</b> only reads Plex: BackTrackarr goes through every item in the ticked libraries. <b>Have Plex scan them</b> makes Plex look through those libraries' folders, as Scan Library Files does in Plex; do that first when files changed on disk, then read them again here.</p>
+  </form>
+  {{end}}
   {{end}}
   <table>
     <thead><tr><th>Library</th><th>Items</th><th>Deleted</th></tr></thead>

@@ -286,6 +286,22 @@ func (c *Client) TerminateSession(ctx context.Context, sessionID, reason string)
 	return nil
 }
 
+// ScanSection asks Plex to look through one library's folders for new,
+// changed and removed files, as Scan Library Files does in Plex. Plex does
+// the work itself, in the background; nobody's watch data is touched.
+func (c *Client) ScanSection(ctx context.Context, key string) error {
+	resp, err := c.request(ctx, http.MethodGet, "/library/sections/"+url.PathEscape(key)+"/refresh", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("plex answered %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // History returns one page of the server's full watch history, oldest first.
 func (c *Client) History(ctx context.Context, start, size int) ([]Metadata, error) {
 	q := url.Values{}

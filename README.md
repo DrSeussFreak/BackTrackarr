@@ -411,6 +411,14 @@ set to go as a whole: once every episode is watched and the show has ended, it
 is removed from Sonarr with all its files. See
 [docs/MEDIA_SOURCES.md](docs/MEDIA_SOURCES.md).
 
+## Refreshing chosen libraries
+
+On the Library page, tick one or more Plex libraries, then either **Read them
+again here** (BackTrackarr goes through every item in them; Plex is only
+read) or **Have Plex scan them** (Plex looks through those libraries' folders
+for new and removed files, as its own Scan Library Files does). The scan is
+one of the few things that makes Plex act; it changes nobody's watch history.
+
 ## Notifications
 
 The Notifications page posts to Discord when things happen: a watch, a new

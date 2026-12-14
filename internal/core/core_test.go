@@ -22,6 +22,7 @@ import (
 
 // fakePlex is a tiny Plex Media Server + plex.tv stand-in.
 type fakePlex struct {
+	scans    []string // libraries Plex was asked to scan
 	mu       sync.Mutex
 	machine  string
 	items    map[string]map[string]any // ratingKey -> metadata
@@ -82,6 +83,10 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p == "/playlists" && r.Method == http.MethodPost {
 			json.NewEncoder(w).Encode(mc(map[string]any{"Metadata": []any{map[string]any{"ratingKey": "900"}}}))
 		}
+		return
+	}
+	if strings.HasPrefix(p, "/library/sections/") && strings.HasSuffix(p, "/refresh") {
+		f.scans = append(f.scans, p)
 		return
 	}
 	var out any
