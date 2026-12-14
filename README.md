@@ -430,6 +430,14 @@ Channels are added by pasting a Discord webhook address, or, with a Discord
 bot of your own, picked from your server's channel list: BackTrackarr then
 makes the webhook itself. The bot needs only *View Channels* and *Manage
 Webhooks*; it reads no messages.
+Every channel picker on the page also lists the Discord channels not added
+yet; choosing one adds it when you save.
+
+A paired Frontarr uses the same channels through BackTrackarr and holds no
+Discord token or webhook address of its own:
+`GET /api/frontarr/notify/channels` lists them,
+`POST /api/frontarr/notify/channels` adds a Discord channel, and
+`POST /api/frontarr/notify` posts a message to one.
 
 ## Recommendations (Claude and Gemini)
 

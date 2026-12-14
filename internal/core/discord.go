@@ -19,8 +19,8 @@ import (
 // the webhook itself, so a channel is picked from a list. The bot is only
 // used for those two things; messages still go out through webhooks.
 
-// discordAPI is Discord's API. A var so tests use a stand-in.
-var discordAPI = "https://discord.com/api/v10"
+// DiscordAPI is Discord's API. A var so tests use a stand-in.
+var DiscordAPI = "https://discord.com/api/v10"
 
 // discordInvitePerms: View Channels and Manage Webhooks, all the bot needs.
 const discordInvitePerms = "536871936"
@@ -42,7 +42,7 @@ func (e *Engine) discordDo(ctx context.Context, token, method, path string, in, 
 		b, _ := json.Marshal(in)
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, discordAPI+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, DiscordAPI+path, body)
 	if err != nil {
 		return err
 	}
@@ -139,16 +139,27 @@ func (e *Engine) DiscordServers(ctx context.Context) ([]DiscordServer, error) {
 }
 
 // DiscordUseChannel makes (or finds) BackTrackarr's webhook in a channel and
-// adds the channel to the list notifications can go to. It returns the name
-// it was added under.
-func (e *Engine) DiscordUseChannel(ctx context.Context, channelID string) (string, error) {
+// adds the channel to the list notifications can go to. A channel already
+// in the list is returned as it is, so this is safe to call whenever a
+// channel is needed.
+func (e *Engine) DiscordUseChannel(ctx context.Context, channelID string) (NotifyChannel, error) {
+	ch, err := e.discordUseChannel(ctx, channelID)
+	return ch, err
+}
+
+func (e *Engine) discordUseChannel(ctx context.Context, channelID string) (none NotifyChannel, err error) {
 	set := e.NotifySettings(ctx)
 	if set.BotToken == "" {
-		return "", errors.New("no bot token yet")
+		return none, errors.New("no bot token yet")
+	}
+	for _, c := range set.Channels {
+		if c.DiscordID != "" && c.DiscordID == channelID {
+			return c, nil
+		}
 	}
 	servers, err := e.DiscordServers(ctx)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	name := ""
 	for _, s := range servers {
@@ -162,7 +173,7 @@ func (e *Engine) DiscordUseChannel(ctx context.Context, channelID string) (strin
 		}
 	}
 	if name == "" {
-		return "", errors.New("that channel isn't one the bot can see")
+		return none, errors.New("that channel isn't one the bot can see")
 	}
 	type hook struct {
 		ID    string `json:"id"`
@@ -172,7 +183,7 @@ func (e *Engine) DiscordUseChannel(ctx context.Context, channelID string) (strin
 	var have []hook
 	var use hook
 	if err := e.discordDo(ctx, set.BotToken, http.MethodGet, "/channels/"+channelID+"/webhooks", nil, &have); err != nil {
-		return "", err
+		return none, err
 	}
 	for _, h := range have {
 		if h.Name == "BackTrackarr" && h.Token != "" {
@@ -181,18 +192,20 @@ func (e *Engine) DiscordUseChannel(ctx context.Context, channelID string) (strin
 	}
 	if use.ID == "" {
 		if err := e.discordDo(ctx, set.BotToken, http.MethodPost, "/channels/"+channelID+"/webhooks", map[string]string{"name": "BackTrackarr"}, &use); err != nil {
-			return "", err
+			return none, err
 		}
 	}
 	if use.ID == "" || use.Token == "" {
-		return "", errors.New("Discord didn't give back a webhook")
+		return none, errors.New("Discord didn't give back a webhook")
 	}
 	hookURL := "https://discord.com/api/webhooks/" + use.ID + "/" + use.Token
-	for _, c := range set.Channels {
-		if c.URL == hookURL {
-			return c.Name, nil // already in the list
+	for i, c := range set.Channels {
+		if c.URL == hookURL { // already in the list, pasted by hand
+			set.Channels[i].DiscordID = channelID
+			return set.Channels[i], e.SetNotifySettings(ctx, set)
 		}
 	}
-	set.Channels = append(set.Channels, NotifyChannel{Name: name, URL: hookURL})
-	return name, e.SetNotifySettings(ctx, set)
+	ch := NotifyChannel{ID: newNotifyID(), Name: name, URL: hookURL, DiscordID: channelID}
+	set.Channels = append(set.Channels, ch)
+	return ch, e.SetNotifySettings(ctx, set)
 }

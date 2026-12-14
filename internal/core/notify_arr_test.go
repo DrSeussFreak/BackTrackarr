@@ -165,9 +165,9 @@ func TestDiscordChannelsAreReadAndUsed(t *testing.T) {
 		}
 	}))
 	defer api.Close()
-	old := discordAPI
-	discordAPI = api.URL
-	t.Cleanup(func() { discordAPI = old })
+	old := DiscordAPI
+	DiscordAPI = api.URL
+	t.Cleanup(func() { DiscordAPI = old })
 
 	e, _ := deleteEngine(t, "http://127.0.0.1:1")
 	ctx := context.Background()
@@ -187,9 +187,9 @@ func TestDiscordChannelsAreReadAndUsed(t *testing.T) {
 		t.Fatalf("invite: %q %v", link, err)
 	}
 	for i := 0; i < 2; i++ {
-		name, err := e.DiscordUseChannel(ctx, "c1")
-		if err != nil || name != "#tv" {
-			t.Fatalf("use: %q %v", name, err)
+		ch, err := e.DiscordUseChannel(ctx, "c1")
+		if err != nil || ch.Name != "#tv" || ch.ID == "" || ch.DiscordID != "c1" {
+			t.Fatalf("use: %+v %v", ch, err)
 		}
 	}
 	set := e.NotifySettings(ctx)

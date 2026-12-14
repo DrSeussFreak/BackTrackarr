@@ -30,7 +30,7 @@
       </select>
       <button>Add this channel</button>
     </form>
-    <p class="muted small">BackTrackarr makes its own webhook in the channel you pick. Nothing is posted until you choose what goes there.</p>
+    <p class="muted small">BackTrackarr makes its own webhook in the channel you pick. Nothing is posted until you choose what goes there. Every channel picker below also lists your Discord channels: choose one there and it's added when you save.</p>
     {{else if not .BotProblem}}<p class="warn small">The bot isn't in any server yet.</p>{{end}}
     {{with .Invite}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Invite the bot to a server</b> ↗</a> <span class="muted">It asks for two permissions only: see channels, and manage webhooks.</span></p>{{end}}
     <form method="post" action="/notifications/discord" class="inline" onsubmit="return confirm('Forget the bot token? Channels you already added keep working.')"><input type="hidden" name="forget" value="1"><button class="ghost">Forget the bot token</button></form>
@@ -56,7 +56,7 @@
     <tbody>{{range .Events}}{{$ev := .}}<tr>
       <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div>
         {{if eq .ID "digest"}}<label class="small">at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label>{{end}}</td>
-      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $ev.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</select></td>
+      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $ev.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
       <td><input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></td>
       <td>{{if .PerPerson}}<select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select>{{else}}<span class="muted small">—</span>{{end}}</td>
     </tr>{{end}}</tbody>
@@ -70,7 +70,7 @@
     <input type="hidden" name="arr" value="{{.Name}}">
     <div class="row">
       <label class="check switch"><input type="checkbox" name="arr_on|{{.Name}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
-      <label class="small">to <select name="arr_channel|{{.Name}}" aria-label="Channel for {{.Name}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+      <label class="small">to <select name="arr_channel|{{.Name}}" aria-label="Channel for {{.Name}}">{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
       <label class="small">@mention <input name="arr_mention|{{.Name}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
     </div>
     {{if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
@@ -82,7 +82,7 @@
         <thead><tr><th>Send</th><th>To</th></tr></thead>
         <tbody>{{range .Triggers}}{{$t := .}}<tr>
           <td><label class="check"><input type="checkbox" name="arr_t|{{$a.Name}}|{{.ID}}" value="1" {{if not .Rule.Off}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
-          <td><select name="arr_tc|{{$a.Name}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</select></td>
+          <td><select name="arr_tc|{{$a.Name}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.Channels}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}{{with $.DiscordNew}}<optgroup label="From Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
         </tr>{{end}}</tbody>
       </table></div>
     </details>

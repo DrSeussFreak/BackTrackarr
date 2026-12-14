@@ -21,6 +21,10 @@ func (s *Server) routesNotify(admin *http.ServeMux) {
 	admin.HandleFunc("POST /notifications/arr/hook", s.notifyArrHook)
 }
 
+// discordPick marks a channel picker's value as a Discord channel that isn't
+// in the list yet.
+const discordPick = "discord:"
+
 // notifyArrRow is one Sonarr, Radarr or Whisparr on the page.
 type notifyArrRow struct {
 	Name, Kind string
@@ -84,6 +88,25 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 			data["BotProblem"] = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
 		}
 		data["Servers"] = servers
+		// Channels not in the list yet can be chosen straight from any
+		// channel picker; saving makes the webhook then.
+		have := map[string]bool{}
+		for _, c := range set.Channels {
+			have[c.DiscordID] = true
+		}
+		var fresh []M
+		for _, sv := range servers {
+			for _, c := range sv.Channels {
+				if !have[c.ID] {
+					label := "#" + c.Name
+					if len(servers) > 1 {
+						label += " (" + sv.Name + ")"
+					}
+					fresh = append(fresh, M{"Value": discordPick + c.ID, "Label": label})
+				}
+			}
+		}
+		data["DiscordNew"] = fresh
 		if invite, err := s.eng.DiscordInvite(dctx); err == nil {
 			data["Invite"] = invite
 		}
@@ -118,12 +141,12 @@ func (s *Server) notifyBotToken(w http.ResponseWriter, r *http.Request) {
 
 // notifyUseChannel adds a channel picked from the list Discord gave.
 func (s *Server) notifyUseChannel(w http.ResponseWriter, r *http.Request) {
-	name, err := s.eng.DiscordUseChannel(r.Context(), r.FormValue("channel"))
+	ch, err := s.eng.DiscordUseChannel(r.Context(), r.FormValue("channel"))
 	if err != nil {
 		s.flash(w, r, "/notifications", "Not added: "+err.Error()+".")
 		return
 	}
-	s.flash(w, r, "/notifications", "Added "+name+". Choose what goes there below.")
+	s.flash(w, r, "/notifications", "Added "+ch.Name+". Choose what goes there below.")
 }
 
 // notifyArrHook points one instance's webhook here with every trigger on.
@@ -206,6 +229,29 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.flash(w, r, "/notifications", "Could not read the form.")
 		return
+	}
+	// A channel picked straight from Discord is added first (its webhook
+	// made if there isn't one), and the pick becomes that channel.
+	added := map[string]string{}
+	for key, vals := range r.PostForm {
+		if !strings.HasPrefix(key, "channel|") && !strings.HasPrefix(key, "arr_channel|") && !strings.HasPrefix(key, "arr_tc|") {
+			continue
+		}
+		for i, v := range vals {
+			id, ok := strings.CutPrefix(v, discordPick)
+			if !ok {
+				continue
+			}
+			if added[id] == "" {
+				ch, err := s.eng.DiscordUseChannel(ctx, id)
+				if err != nil {
+					s.flash(w, r, "/notifications", "Not saved: that Discord channel couldn't be added, "+err.Error()+".")
+					return
+				}
+				added[id] = ch.ID
+			}
+			vals[i] = added[id]
+		}
 	}
 	set := s.eng.NotifySettings(ctx)
 	if h, err := strconv.Atoi(r.FormValue("digest_hour")); err == nil && h >= 0 && h < 24 {

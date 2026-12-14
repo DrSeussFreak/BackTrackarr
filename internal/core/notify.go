@@ -51,6 +51,9 @@ type NotifyChannel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	URL  string `json:"url"` // a secret: anyone with it can post there
+	// DiscordID is the Discord channel it posts to, known when BackTrackarr
+	// made the webhook itself.
+	DiscordID string `json:"discord_id,omitempty"`
 }
 
 // NotifyRule is what happens for one kind of event.
@@ -141,6 +144,9 @@ type Notice struct {
 	// own rule, like an instance's events.
 	Channel, Mention string
 	Color            int
+	// Link is a full address to open, for a notice about something outside
+	// BackTrackarr; From names who it is from in place of BackTrackarr.
+	Link, From string
 }
 
 type notifier struct {
@@ -289,6 +295,14 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 		"timestamp": n.At.UTC().Format(time.RFC3339),
 		"footer":    map[string]string{"text": "BackTrackarr"},
 	}
+	username := "BackTrackarr"
+	if n.From != "" {
+		username = cut(n.From, 60)
+		embed["footer"] = map[string]string{"text": username + " · through BackTrackarr"}
+	}
+	if strings.HasPrefix(n.Link, "https://") || strings.HasPrefix(n.Link, "http://") {
+		embed["url"] = n.Link
+	}
 	if n.Description != "" {
 		embed["description"] = cut(n.Description, 3900)
 	}
@@ -305,7 +319,7 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 		embed["fields"] = fields
 	}
 	body := map[string]any{
-		"username":         "BackTrackarr",
+		"username":         username,
 		"embeds":           []any{embed},
 		"allowed_mentions": map[string]any{"parse": []string{"roles", "users", "everyone"}},
 	}
