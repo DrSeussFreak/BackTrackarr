@@ -329,7 +329,7 @@
     s.classList.toggle("muted", !bad);
   }
 
-  form.querySelectorAll('input[name$="_ROOT_FOLDER"]').forEach((rootInput) => {
+  form.querySelectorAll('input[name$="_ROOT_FOLDER"]:not([name^="was_"]):not([name^="reset_"])').forEach((rootInput) => {
     const prefix = rootInput.name.replace(/_ROOT_FOLDER$/, "");
     const urlEl = field(prefix + "_URL");
     const keyEl = field(prefix + "_API_KEY");
