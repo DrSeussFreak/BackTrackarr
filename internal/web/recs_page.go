@@ -215,6 +215,9 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if last > 0 && every > 0 {
 		data["NextRun"] = time.Unix(last, 0).Add(every).Unix()
+		if at := s.eng.RecRetryAt(ctx, user); at != 0 && at < data["NextRun"].(int64) {
+			data["NextRun"], data["RetryAt"] = at, at // the last automatic run got nothing: sooner
+		}
 	}
 	tm.mark("rest")
 	tm.header(w)

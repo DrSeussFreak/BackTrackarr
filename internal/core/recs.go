@@ -280,13 +280,20 @@ func recRounds(count int) int { return 3 + count/8 }
 // many times as it takes: every call is told what's already listed, and each
 // round is saved as it arrives. One provider failing never hides the other.
 func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(string)) error {
+	_, err := e.recommend(ctx, req, report)
+	return err
+}
+
+// recommend is Recommend, also saying whether any service answered (an
+// answer with no new titles still counts; every service failing doesn't).
+func (e *Engine) recommend(ctx context.Context, req RecRequest, report func(string)) (answered bool, err error) {
 	if req.Count <= 0 {
 		req.Count = 20
 	}
 	req.Count = min(req.Count, RecMax)
 	providers, err := e.recProviders(req)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if req.Sources == nil {
 		req.Sources = e.SavedRecSources(ctx, req.User)
@@ -295,24 +302,24 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	sel := e.resolveRecSources(ctx, req)
 	base, err := e.buildPrompt(ctx, req, sel)
 	if err != nil {
-		return err
+		return false, err
 	}
 	skip, err := e.st.SeenSet(ctx, req.User)
 	if err != nil {
-		return err
+		return false, err
 	}
 	ignored, err := e.st.IgnoredSet(ctx, req.User)
 	if err != nil {
-		return err
+		return false, err
 	}
 	have, err := e.st.ArrHaveSet(ctx, sel.arrNames())
 	if err != nil {
-		return err
+		return false, err
 	}
 	// What's already on the list is never added twice, and the service is told.
 	listed, err := e.st.RecList(ctx, req.User)
 	if err != nil {
-		return err
+		return false, err
 	}
 	f := recFilter{seen: skip, ignored: ignored, have: have, taken: map[string]bool{}, why: map[string]string{}}
 	var onList []string
@@ -449,17 +456,17 @@ func (e *Engine) Recommend(ctx context.Context, req RecRequest, report func(stri
 	for _, p := range providers {
 		if run(p) == "" {
 			if !cutShort || req.Count-found < 1 {
-				return nil
+				return true, nil
 			}
 			added = true
 			req.Count -= found // the next service fills in the rest
 		}
 	}
 	if added {
-		return nil
+		return true, nil
 	}
-	report("no new titles this time: none of the services answered. It tries again at the next refresh.")
-	return nil
+	report("no new titles this time: none of the services answered. It tries again later.")
+	return false, nil
 }
 
 // CheckRecRequest reports, before a job starts, why a request can't run as

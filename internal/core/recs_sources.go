@@ -185,6 +185,8 @@ func (e *Engine) lastRecRequest(ctx context.Context, user string) (RecRequest, b
 }
 
 // RefreshRecs starts a new run for one person with their last choices.
+// Automatic runs never use Claude. When no service answers (out of credit,
+// rate limited, down), the run is tried again sooner than the next refresh.
 func (e *Engine) RefreshRecs(user string) bool {
 	if !e.CanRecommendAutomatically() {
 		return false // automatic runs never use Claude
@@ -193,10 +195,100 @@ func (e *Engine) RefreshRecs(user string) bool {
 	if !ok {
 		return false
 	}
+	req.AllowClaude = false
 	req.Count = min(max(req.Count, 5), recRefreshAdd) // a long list is built on request, not every day
 	return e.Jobs.Start(e.ctx, "recommendations", func(ctx context.Context, report func(string)) error {
-		return e.Recommend(ctx, req, report)
+		answered, err := e.recommend(ctx, req, report)
+		if answered {
+			e.recRetryClear(ctx, user)
+		} else if ctx.Err() == nil {
+			if at := e.recFailed(ctx, user, time.Now()); !at.IsZero() {
+				report("It tries again after " + at.Format("15:04") + ".")
+			}
+		}
+		return err
 	})
+}
+
+// ---------- trying a failed automatic run again sooner ----------
+
+const recRetryKey = "rec_retry:"
+
+// recRetryAfter is how long after a failed automatic run it's tried again,
+// at most recRetriesADay times in 24 hours; after that it waits for the
+// usual refresh.
+var recRetryAfter = 90 * time.Minute
+
+const recRetriesADay = 3
+
+type recRetry struct {
+	Next  int64   `json:"next"`  // when to try again (0: not waiting)
+	Tries []int64 `json:"tries"` // retries started, last 24 hours
+}
+
+func (e *Engine) recRetryState(ctx context.Context, user string) recRetry {
+	var r recRetry
+	if v, _ := e.st.GetKV(ctx, recRetryKey+user); v != "" {
+		json.Unmarshal([]byte(v), &r)
+	}
+	return r
+}
+
+func (e *Engine) recRetrySave(ctx context.Context, user string, r recRetry) {
+	if r.Next == 0 && len(r.Tries) == 0 {
+		_ = e.st.SetKV(ctx, recRetryKey+user, "")
+		return
+	}
+	if b, err := json.Marshal(r); err == nil {
+		_ = e.st.SetKV(ctx, recRetryKey+user, string(b))
+	}
+}
+
+func (e *Engine) recRetryClear(ctx context.Context, user string) {
+	if r := e.recRetryState(ctx, user); r.Next != 0 || len(r.Tries) > 0 {
+		e.recRetrySave(ctx, user, recRetry{})
+	}
+}
+
+// recFailed notes a run where no service answered and says when it's tried
+// again (zero: not before the usual refresh, the day's retries are used up).
+func (e *Engine) recFailed(ctx context.Context, user string, now time.Time) time.Time {
+	r := e.recRetryState(ctx, user)
+	var tries []int64
+	for _, t := range r.Tries {
+		if now.Sub(time.Unix(t, 0)) < 24*time.Hour {
+			tries = append(tries, t)
+		}
+	}
+	r.Tries, r.Next = tries, 0
+	if len(tries) < recRetriesADay {
+		r.Next = now.Add(recRetryAfter).Unix()
+	}
+	e.recRetrySave(ctx, user, r)
+	if r.Next == 0 {
+		e.log.Warn("automatic recommendations got nothing; no retries left today, waiting for the usual refresh", "user", user)
+		return time.Time{}
+	}
+	e.log.Warn("automatic recommendations got nothing; trying again sooner", "user", user, "at", time.Unix(r.Next, 0).Format("15:04"))
+	return time.Unix(r.Next, 0)
+}
+
+// recRetryDue says a retry is due now.
+func (e *Engine) recRetryDue(ctx context.Context, user string, now time.Time) bool {
+	r := e.recRetryState(ctx, user)
+	return r.Next != 0 && now.Unix() >= r.Next
+}
+
+func (e *Engine) recRetryStarted(ctx context.Context, user string, now time.Time) {
+	r := e.recRetryState(ctx, user)
+	r.Next = 0
+	r.Tries = append(r.Tries, now.Unix())
+	e.recRetrySave(ctx, user, r)
+}
+
+// RecRetryAt is when a failed automatic run is tried again (0: none waiting).
+func (e *Engine) RecRetryAt(ctx context.Context, user string) int64 {
+	return e.recRetryState(ctx, user).Next
 }
 
 // RunRecRefresh keeps recommendations current: once every REC_REFRESH_HOURS
@@ -234,14 +326,31 @@ func (e *Engine) RunRecRefresh(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		for _, u := range users {
-			last, err := e.st.LastRecRunAt(ctx, u)
-			if err != nil || time.Since(time.Unix(last, 0)) < every {
-				continue
-			}
-			if e.RefreshRecs(u) {
-				break // one person at a time; the next tick takes the next
-			}
+		e.recRefreshTick(ctx, users, every, time.Now())
+	}
+}
+
+// recRefreshTick starts the run of the first person who is due: the usual
+// refresh, or a sooner retry after a run where no service answered.
+func (e *Engine) recRefreshTick(ctx context.Context, users []string, every time.Duration, now time.Time) {
+	for _, u := range users {
+		last, err := e.st.LastRecRunAt(ctx, u)
+		if err != nil {
+			continue
+		}
+		retry := e.recRetryDue(ctx, u, now)
+		if !retry && now.Sub(time.Unix(last, 0)) < every {
+			continue
+		}
+		before := e.recRetryState(ctx, u)
+		if retry { // counted before it starts, so its own result can't be overwritten
+			e.recRetryStarted(ctx, u, now)
+		}
+		if e.RefreshRecs(u) {
+			return // one person at a time; the next tick takes the next
+		}
+		if retry {
+			e.recRetrySave(ctx, u, before)
 		}
 	}
 }
