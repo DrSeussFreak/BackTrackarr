@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ func (s *Server) routesAutoDelete(admin *http.ServeMux) {
 	s.routesNotify(admin)
 	admin.HandleFunc("GET /autodelete", s.autoDeletePage)
 	admin.HandleFunc("POST /autodelete/rule", s.autoDeleteRule)
+	admin.HandleFunc("POST /autodelete/title", s.autoDeleteTitle)
 	admin.HandleFunc("POST /autodelete/rules", s.autoDeleteRules)
 	admin.HandleFunc("GET /autodelete/suggest", s.autoDeleteSuggest)
 	admin.HandleFunc("POST /autodelete/settings", s.autoDeleteSettings)
@@ -486,6 +488,81 @@ func (s *Server) autoDeleteRule(w http.ResponseWriter, r *http.Request) {
 		to += q
 	}
 	s.flash(w, r, to, msg)
+}
+
+// saveTitleDelete saves one title's choice from its own page and says, in
+// a sentence, what will now happen. Only known people can be chosen.
+func (s *Server) saveTitleDelete(r *http.Request) (string, error) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		return "", errors.New("Could not read the form.")
+	}
+	instance := r.FormValue("instance")
+	id, _ := strconv.ParseInt(r.FormValue("arr_id"), 10, 64)
+	rule, err := s.st.DeleteRuleOf(ctx, instance, id)
+	if err != nil {
+		return "", errors.New("That title is no longer in Sonarr or Radarr.")
+	}
+	known := s.knownUsers(ctx)
+	var users []string
+	for _, list := range r.PostForm["users"] {
+		for _, u := range splitPeople(list) {
+			for _, k := range known {
+				if strings.EqualFold(k, u) && !slices.Contains(users, k) {
+					users = append(users, k)
+				}
+			}
+		}
+	}
+	enabled := r.FormValue("enabled") == "1"
+	whole := r.FormValue("whole") == "1" && rule.Kind == "series"
+	if (enabled || whole) && len(users) == 0 {
+		return "", errors.New("Tick who has to watch it first.")
+	}
+	grace, err := strconv.Atoi(r.FormValue("grace"))
+	if err != nil || grace < 0 || grace > 365*24*60 {
+		grace = s.eng.AutoDeleteOptions(ctx).NewWaitMinutes()
+	}
+	if err := s.st.SaveDeleteRuleWhole(ctx, instance, id, users, enabled, whole, grace); err != nil {
+		return "", errors.New("Not saved: " + err.Error() + ".")
+	}
+	who := peopleNames(strings.Join(users, ", "))
+	var msg string
+	switch {
+	case enabled && whole:
+		msg = "Saved. Each episode is deleted after " + who + " " + plural(len(users), "watches", "watch") + " it, and the whole show goes once it's finished."
+	case whole:
+		msg = "Saved. The whole show is deleted once " + who + " " + plural(len(users), "has", "have") + " watched every episode and the show has ended."
+	case enabled && rule.Kind == "series":
+		msg = "Saved. Each episode is deleted after " + who + " " + plural(len(users), "watches", "watch") + " it."
+	case enabled:
+		msg = "Saved. It's deleted after " + who + " " + plural(len(users), "watches", "watch") + " it."
+	default:
+		return "Saved. " + rule.Title + " won't be deleted.", nil
+	}
+	if !s.eng.AutoDeleteOn(ctx) {
+		msg += " Auto-delete is switched off, so nothing happens until it's on."
+	}
+	return msg, nil
+}
+
+// autoDeleteTitle is the Auto-delete form on a show's or movie's page.
+func (s *Server) autoDeleteTitle(w http.ResponseWriter, r *http.Request) {
+	msg, err := s.saveTitleDelete(r)
+	if err != nil {
+		msg = err.Error()
+	}
+	s.flash(w, r, backTo(r, "/autodelete"), msg)
+}
+
+// apiTitleDelete is the same save for the apps.
+func (s *Server) apiTitleDelete(w http.ResponseWriter, r *http.Request) {
+	msg, err := s.saveTitleDelete(r)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, M{"ok": true, "message": msg})
 }
 
 func scopeMode(v string) string {

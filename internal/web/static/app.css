@@ -179,6 +179,13 @@ img.qr { background: #fff; padding: 8px; border-radius: 8px; image-rendering: pi
 .step fieldset { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }
 .step legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 label.check { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+/* A tick box drawn as an on/off slider. */
+label.switch input { appearance: none; -webkit-appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: var(--r-pill); background: var(--line); border: 1px solid var(--muted); position: relative; cursor: pointer; transition: background .15s; }
+label.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+label.switch input:checked { background: var(--accent); border-color: var(--accent); }
+label.switch input:checked::after { transform: translateX(16px); background: var(--accent-ink); }
+label.switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.titledelete { margin: 4px 0 10px; }
 .fields { display: grid; gap: 10px; max-width: 460px; }
 .fields label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
 .fields input { color: var(--ink); width: 100%; box-sizing: border-box; }

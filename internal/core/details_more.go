@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,79 @@ type LibraryEntry struct {
 	Where string // "Plex", or a Sonarr/Radarr instance's name
 	Note  string // "35 of 40 episodes · 120 GB", "Not downloaded yet"...
 	URL   string // opens it there, "" when there is no address for it
+	// For a Sonarr or Radarr entry: which title it is there, so the page
+	// can offer its auto-delete choice. Kind is series or movie.
+	ArrID int64
+	Kind  string
+}
+
+// TitleDelete is a title's auto-delete choice, for its own page: one rule
+// for each Sonarr or Radarr that has it.
+type TitleDelete struct {
+	On          bool              `json:"on"`           // the master switch
+	People      []string          `json:"people"`       // who can be chosen
+	DefaultWait int               `json:"default_wait"` // minutes, for a title with no rule yet
+	Rules       []TitleDeleteRule `json:"rules"`
+}
+
+// TitleDeleteRule is one Sonarr or Radarr copy's rule.
+type TitleDeleteRule struct {
+	Instance    string   `json:"instance"`
+	ArrID       int64    `json:"arr_id"`
+	Kind        string   `json:"kind"` // series or movie
+	Enabled     bool     `json:"enabled"`
+	WholeSeries bool     `json:"whole_series"` // shows only
+	Users       []string `json:"users"`
+	WaitMinutes int      `json:"wait_minutes"`
+}
+
+// Has reports whether this person is one of the rule's people.
+func (r TitleDeleteRule) Has(name string) bool {
+	for _, u := range r.Users {
+		if strings.EqualFold(u, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// TitleDelete reads the auto-delete choice of a title from the Sonarr and
+// Radarr entries its page already found. Nil when none has it.
+func (e *Engine) TitleDelete(ctx context.Context, info TitleInfo) *TitleDelete {
+	var out *TitleDelete
+	for _, l := range info.Library {
+		if l.ArrID == 0 || l.Kind == "" {
+			continue
+		}
+		r, err := e.st.DeleteRuleOf(ctx, l.Where, l.ArrID)
+		if err != nil {
+			continue
+		}
+		if out == nil {
+			opts := e.AutoDeleteOptions(ctx)
+			out = &TitleDelete{On: e.AutoDeleteOn(ctx), People: []string{}, DefaultWait: opts.NewWaitMinutes()}
+			if users, err := e.VisibleUsers(ctx); err == nil {
+				for _, u := range users {
+					out.People = append(out.People, u.Name)
+				}
+			}
+		}
+		if r.Users == nil {
+			r.Users = []string{}
+		}
+		// Someone already chosen stays choosable, even if hidden from lists.
+		for _, u := range r.Users {
+			if !slices.ContainsFunc(out.People, func(p string) bool { return strings.EqualFold(p, u) }) {
+				out.People = append(out.People, u)
+			}
+		}
+		if !r.Enabled && !r.WholeSeries && len(r.Users) == 0 {
+			r.GraceMinutes = out.DefaultWait // no rule yet: it would start with the usual wait
+		}
+		out.Rules = append(out.Rules, TitleDeleteRule{Instance: r.Instance, ArrID: r.ArrID, Kind: r.Kind, Enabled: r.Enabled,
+			WholeSeries: r.WholeSeries, Users: r.Users, WaitMinutes: r.GraceMinutes})
+	}
+	return out
 }
 
 // tmdbExtras copies the details beyond the summary.
@@ -213,7 +287,7 @@ const arrNoteFor = 10 * time.Minute
 // arrEntry says how a series or movie stands in one instance. Episode
 // counts and sizes aren't kept, so they are asked for (briefly cached).
 func (e *Engine) arrEntry(ctx context.Context, kind string, r store.ArrRecord) LibraryEntry {
-	ent := LibraryEntry{Where: r.Instance}
+	ent := LibraryEntry{Where: r.Instance, ArrID: r.ArrID, Kind: kind}
 	var inst *arrClient
 	for _, in := range e.cfg.Arr {
 		if in.Name == r.Instance {

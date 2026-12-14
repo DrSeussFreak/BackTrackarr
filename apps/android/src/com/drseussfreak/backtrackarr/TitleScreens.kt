@@ -285,6 +285,7 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
             r
         }))
         linksBlock(app, page, info)
+        autoDeleteBlock(app, page, info)
         return scroll
     }
 
@@ -424,6 +425,7 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
         ratingsBlock(app, page, ratings, "Ratings (average of the episodes)")
         detailsBlock(app, page, info)
         linksBlock(app, page, info)
+        autoDeleteBlock(app, page, info)
         return scroll
     }
 }

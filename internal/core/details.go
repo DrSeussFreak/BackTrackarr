@@ -56,6 +56,8 @@ type TitleInfo struct {
 	Links   []Link         `json:"-"`
 	Library []LibraryEntry `json:"-"`
 	Plex    PlexRef        `json:"-"` // the item on the Plex server, when it is there
+	// AutoDelete is the title's auto-delete choice, on a show's or movie's own page.
+	AutoDelete *TitleDelete `json:"-"`
 }
 
 // PlexRef names one item on a Plex server: the server's machine identifier

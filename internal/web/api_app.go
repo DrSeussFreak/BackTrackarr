@@ -27,6 +27,7 @@ func (s *Server) routesAppAPI(admin *http.ServeMux) {
 	admin.HandleFunc("GET /api/unmark/plan", s.apiUnmarkPlan)
 	admin.HandleFunc("POST /api/unmark", s.apiUnmark)
 	admin.HandleFunc("POST /api/show/drop", s.apiDropShow)
+	admin.HandleFunc("POST /api/autodelete", s.apiTitleDelete)
 	// For you: the website's actions, answering in JSON under /api (see flash).
 	admin.HandleFunc("POST /api/recs/{id}/arr", s.recToArr)
 	admin.HandleFunc("POST /api/recs/{id}/ignore", s.recIgnore)
@@ -110,10 +111,12 @@ type apiInfo struct {
 	core.TitleInfo
 	Links   []apiLink    `json:"links"`
 	Library []apiLibrary `json:"library"`
+	// AutoDelete is there on a show's or movie's page when Sonarr or Radarr has it.
+	AutoDelete *core.TitleDelete `json:"autodelete,omitempty"`
 }
 
 func toAPIInfo(t core.TitleInfo) apiInfo {
-	out := apiInfo{TitleInfo: t, Links: []apiLink{}, Library: []apiLibrary{}}
+	out := apiInfo{TitleInfo: t, Links: []apiLink{}, Library: []apiLibrary{}, AutoDelete: t.AutoDelete}
 	for _, l := range t.Links {
 		out.Links = append(out.Links, apiLink{l.Name, l.URL})
 	}
@@ -200,6 +203,7 @@ func (s *Server) apiTitle(w http.ResponseWriter, r *http.Request) {
 	switch m.Kind {
 	case model.Movie:
 		info = s.eng.MovieInfo(ctx, m)
+		info.AutoDelete = s.eng.TitleDelete(ctx, info)
 	case model.Episode:
 		info = s.eng.EpisodeInfo(ctx, m)
 	}
@@ -285,7 +289,9 @@ func (s *Server) apiShow(w http.ResponseWriter, r *http.Request) {
 			seasons = append(seasons, *bySeason[n])
 		}
 		out["seasons"] = seasons
-		out["info"] = toAPIInfo(s.eng.ShowInfo(ctx, show, 0))
+		info := s.eng.ShowInfo(ctx, show, 0)
+		info.AutoDelete = s.eng.TitleDelete(ctx, info)
+		out["info"] = toAPIInfo(info)
 		ratings, _ := s.st.ShowRatings(ctx, show)
 		out["ratings"] = ratings
 	}

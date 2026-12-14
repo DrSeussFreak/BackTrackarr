@@ -223,6 +223,25 @@ struct LibraryEntry: Decodable, Hashable {
     let url: String?
 }
 
+/// A title's auto-delete choice (info.autodelete), there when Sonarr or
+/// Radarr has the title.
+struct TitleDelete: Decodable {
+    let on: Bool
+    let people: [String]
+    let defaultWait: Int?
+    let rules: [TitleDeleteRule]
+}
+
+struct TitleDeleteRule: Decodable, Hashable {
+    let instance: String
+    let arrId: Int
+    let kind: String
+    let enabled: Bool
+    let wholeSeries: Bool?
+    let users: [String]
+    let waitMinutes: Int
+}
+
 struct TitleInfo: Decodable {
     let summary: String?
     let tagline: String?
@@ -248,6 +267,7 @@ struct TitleInfo: Decodable {
     let homepage: String?
     let links: [InfoLink]?
     let library: [LibraryEntry]?
+    let autodelete: TitleDelete?
 }
 
 /// A rating; the server sends these with Go's field names.

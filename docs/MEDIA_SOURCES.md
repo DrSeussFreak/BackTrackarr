@@ -112,6 +112,12 @@ they are watched. The show is added to Sonarr's import list exclusions, so a
 list can't add it back and download it again; you can still add it by hand.
 A show that is still running is never removed this way.
 
+**On a title's own page.** A show's or movie's page, on the website and in
+the Mac and Android apps, has the same switches under *Auto-delete* whenever
+Sonarr or Radarr has the title: delete after watching, the whole show when
+finished, who has to watch, and the wait. A switch saves as soon as it is
+flipped in the apps; the website has a Save button.
+
 **Checks before every delete**
 
 1. Everyone on the rule has a play recorded here, matched by id.

@@ -246,6 +246,7 @@ struct TitleDetails: View {
                 }
                 InfoDetails(info: info)
                 LibraryAndLinks(info: info)
+                AutoDeleteSection(info: info)
                 if let from = info?.from, !from.isEmpty {
                     Text("Details from \(from)" + (from.contains("TMDB") ? ". This product uses the TMDB API but is not endorsed or certified by TMDB." : "."))
                         .font(.system(size: 11)).foregroundColor(Theme.muted)

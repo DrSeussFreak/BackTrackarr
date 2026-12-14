@@ -220,5 +220,23 @@
     <h3 class="small muted">In your library</h3>
     <ul class="librarylist">{{range .Library}}<li>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer"><b>Open in {{.Where}}</b> ↗</a>{{else}}<b>{{.Where}}</b>{{end}}{{with .Note}} <span class="muted small">{{.}}</span>{{end}}</li>{{end}}</ul>
     {{end}}
+    {{with .AutoDelete}}{{$ad := .}}
+    <h3 class="small muted" id="auto-delete">Auto-delete</h3>
+    {{if not .On}}<p class="small warn">Auto-delete is switched off, so nothing is deleted yet. Your choice here is saved for when it's on. <a href="/autodelete">Turn it on</a>.</p>{{end}}
+    {{range $r := .Rules}}
+    <form method="post" action="/autodelete/title" class="titledelete">
+      <input type="hidden" name="instance" value="{{$r.Instance}}"><input type="hidden" name="arr_id" value="{{$r.ArrID}}">
+      {{if gt (len $ad.Rules) 1}}<p class="small"><b>{{$r.Instance}}</b></p>{{end}}
+      <label class="check switch"><input type="checkbox" name="enabled" value="1" {{if $r.Enabled}}checked{{end}}> <span>{{if eq $r.Kind "series"}}Delete each episode after it's watched{{else}}Delete after it's watched{{end}}</span></label>
+      {{if eq $r.Kind "series"}}<label class="check switch"><input type="checkbox" name="whole" value="1" {{if $r.WholeSeries}}checked{{end}}> <span>Delete the whole show when finished <span class="muted small">once every episode is watched and the show has ended</span></span></label>{{end}}
+      <div class="row">
+        <span class="small muted">Watched by</span>
+        {{range $ad.People}}<label class="check"><input type="checkbox" name="users" value="{{.}}" {{if $r.Has .}}checked{{end}}> {{person .}}</label>{{else}}<span class="small warn">Nobody to choose yet.</span>{{end}}
+        <label class="small nowrap">then wait <input type="number" name="grace" min="0" value="{{$r.WaitMinutes}}" style="width:4.5em" aria-label="Minutes to wait"> minutes</label>
+        <button>Save</button>
+      </div>
+    </form>
+    {{end}}
+    {{end}}
     {{with .From}}<p class="small muted">Details from {{.}}{{if or (eq . "TMDB") (eq . "Plex and TMDB")}}. This product uses the TMDB API but is not endorsed or certified by TMDB{{end}}.</p>{{end}}
 {{end}}

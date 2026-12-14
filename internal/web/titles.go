@@ -124,6 +124,9 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	data["Dropped"] = s.st.IsDropped(ctx, user, show)
 	data["Ratings"], _ = s.st.ShowRatings(ctx, show)
 	info := s.eng.ShowInfo(ctx, show, 0)
+	if r.URL.Query().Get("s") == "" {
+		info.AutoDelete = s.eng.TitleDelete(ctx, info)
+	}
 	data["Info"] = info
 	data["WatchID"] = s.watchingFor(ctx, "show", show, 0)
 
@@ -203,6 +206,7 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 	switch m.Kind {
 	case model.Movie:
 		info = s.eng.MovieInfo(ctx, m)
+		info.AutoDelete = s.eng.TitleDelete(ctx, info)
 	case model.Episode:
 		info = s.eng.EpisodeInfo(ctx, m)
 	}
