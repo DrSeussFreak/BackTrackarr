@@ -126,7 +126,26 @@ func pageBlocksFiltered(doc []byte, filter blocksFilter) ([]Block, error) {
 	if out == nil {
 		out = []Block{}
 	}
-	return out, nil
+	return filter.startAtSettings(out), nil
+}
+
+// startAtSettings: with the Settings filter on, the apps' page starts at the
+// settings asked for, under the page title, instead of at the top of the
+// page, where the change couldn't be seen.
+func (f blocksFilter) startAtSettings(out []Block) []Block {
+	if !f.on() {
+		return out
+	}
+	for i, b := range out {
+		if b.ID == "all-settings" {
+			var head []Block
+			if out[0].T == "h" && out[0].Level == 1 {
+				head = append(head, out[0])
+			}
+			return append(head, out[i:]...)
+		}
+	}
+	return out
 }
 
 type conv struct {

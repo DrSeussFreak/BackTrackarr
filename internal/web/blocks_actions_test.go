@@ -78,7 +78,9 @@ func TestFoundAppsAndHooksAsBlocks(t *testing.T) {
 }
 
 func TestSettingsFilterAndCopyAsBlocks(t *testing.T) {
-	doc := `<main>
+	doc := `<main><h1>Settings</h1>
+<section id="apps"><p>Connected apps up top</p></section>
+<h2 id="all-settings">All settings</h2>
 <div class="settings-filter"><label>For: <select id="settings-app"><option value="">Every app</option><option value="Sonarr">Sonarr</option></select></label>
 <button type="button" data-filter="all">All</button><button type="button" data-filter="Essential">Essential</button></div>
 <button type="button" class="ghost show-app" data-app="Sonarr">Show settings</button>
@@ -100,7 +102,10 @@ func TestSettingsFilterAndCopyAsBlocks(t *testing.T) {
 			t.Errorf("missing %s\nin %s", want, s)
 		}
 	}
-	for _, gone := range []string{"Drop me", "Drop too", `"Sonarr","open"`} {
+	if !strings.HasPrefix(s, `[{"t":"h","level":1,"text":"Settings"},{"t":"h","level":2,"text":"All settings"`) {
+		t.Errorf("a filtered page should start at the settings: %.200s", s)
+	}
+	for _, gone := range []string{"Drop me", "Drop too", `"Sonarr","open"`, "Connected apps up top"} {
 		if strings.Contains(s, gone) {
 			t.Errorf("%s should be filtered out: %s", gone, s)
 		}
