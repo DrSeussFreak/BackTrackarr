@@ -31,7 +31,7 @@ var fixedApps = []App{
 	{ID: "listenbrainz", Name: "ListenBrainz", Does: "Sends music plays there", Keys: []string{"LISTENBRAINZ_ENABLED", "LISTENBRAINZ_TOKEN"}},
 	{ID: "anilist", Name: "AniList", Does: "Updates your anime progress", Keys: []string{"ANILIST_ENABLED", "ANILIST_TOKEN"}},
 	{ID: "myanimelist", Name: "MyAnimeList", Does: "Updates your anime progress", Keys: []string{"MAL_ENABLED", "MAL_CLIENT_ID", "MAL_CLIENT_SECRET"}},
-	{ID: "frontarr", Name: "Frontarr", Does: "Play in Frontarr, and Frontarr shows suggestions from here", Keys: []string{"FRONTARR_URL", "FRONTARR_API_KEY"}},
+	{ID: "frontarr", Name: "Frontarr", Does: "Play in Frontarr, and Frontarr shows suggestions from here", Keys: []string{"FRONTARR_URL", "FRONTARR_AWAY_URL", "FRONTARR_API_KEY"}},
 	{ID: "lidarr", Name: "Lidarr", Does: "Album releases on the Calendar", Keys: []string{"LIDARR_URL", "LIDARR_API_KEY"}},
 	{ID: "readarr", Name: "Readarr", Does: "Book releases on the Calendar", Keys: []string{"READARR_URL", "READARR_API_KEY"}},
 	{ID: "mylar", Name: "Mylar3", Does: "New comic issues on the Calendar", Keys: []string{"MYLAR_URL", "MYLAR_API_KEY"}},
