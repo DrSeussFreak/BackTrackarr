@@ -118,8 +118,8 @@ func TestDiscordThroughBackTrackarr(t *testing.T) {
 	// The page offers #movies (not added yet) in its pickers, and saving
 	// with it picked adds it and uses it.
 	page := c.get("/notifications").Body.String()
-	if !strings.Contains(page, `value="discord:c2">#movies`) || strings.Contains(page, `value="discord:c1"`) {
-		t.Fatal("pickers should offer only Discord channels not added yet")
+	if !strings.Contains(page, `value="discord:c2" >#movies (added when you save)`) || strings.Contains(page, `value="discord:c1"`) || !strings.Contains(page, `value="`+ch.ID+`" selected>#`) {
+		t.Fatal("pickers should list every Discord channel, the one already added by its own id:", page[strings.Index(page, "arr_channel|"):][:600])
 	}
 	form := url.Values{"arr": {"sonarr"}, "arr_on|sonarr": {"1"}, "arr_channel|sonarr": {"discord:c2"}, "arr_tc|sonarr|health": {"discord:c2"}, "arr_t|sonarr|health": {"1"}}
 	if w := c.form("/notifications", form); w.Code != 303 {

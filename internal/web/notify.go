@@ -115,7 +115,10 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Picks": picks, "Recent": s.eng.RecentNotices(ctx), "Events": events, "Arrs": arrs,
 		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r),
-		"HasBot": set.BotToken != ""}
+		"HasBot": set.BotToken != "", "PickGroups": channelGroups(set.Channels, nil)}
+	if len(chans) > 0 {
+		data["DefaultChannel"] = chans[0].ID // where anything with no channel of its own goes
+	}
 	if set.BotToken != "" {
 		dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		servers, err := s.eng.DiscordServers(dctx)
@@ -142,6 +145,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		data["DiscordNew"] = fresh
+		data["PickGroups"] = channelGroups(set.Channels, servers)
 		if invite, err := s.eng.DiscordInvite(dctx); err == nil {
 			data["Invite"] = invite
 			data["InviteFull"], _ = s.eng.DiscordInviteFull(dctx)

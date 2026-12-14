@@ -40,7 +40,7 @@
     <form method="post" action="/notifications/discord/add" class="row">
       <select name="channel" aria-label="A Discord channel" required>
         <option value="">Choose a channel…</option>
-        {{range .Servers}}<optgroup label="{{.Name}}">{{range .Channels}}<option value="{{.ID}}">#{{.Name}}{{with .Category}} ({{.}}){{end}}</option>{{end}}</optgroup>{{end}}
+        {{range .PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}{{if not .InUse}}<option value="{{slice .Value 8}}">{{.Label}}</option>{{end}}{{end}}</optgroup>{{end}}
       </select>
       <button>Add this channel</button>
     </form>
@@ -71,7 +71,7 @@
     <tbody>{{range .Events}}{{$ev := .}}<tr>
       <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div>
         {{if eq .ID "digest"}}<label class="small">at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label>{{end}}</td>
-      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}"><optgroup label="Your channels">{{range $.Picks}}<option value="{{.ID}}" {{if eq .ID $ev.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{with $.DiscordNew}}<optgroup label="More from Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
+      <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (or (eq .Value $ev.Rule.Channel) (and (not $ev.Rule.Channel) (eq .Value $.DefaultChannel)))}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></td>
       <td><input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></td>
       <td>{{if .PerPerson}}<select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select>{{else}}<span class="muted small">—</span>{{end}}</td>
     </tr>{{end}}</tbody>
@@ -85,7 +85,7 @@
     <input type="hidden" name="arr" value="{{.Key}}">
     <div class="row">
       <label class="check switch"><input type="checkbox" name="arr_on|{{.Key}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
-      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}"><optgroup label="Your channels">{{range $.Picks}}<option value="{{.ID}}" {{if eq .ID $a.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{with $.DiscordNew}}<optgroup label="More from Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></label>
+      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}">{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (or (eq .Value $a.Rule.Channel) (and (not $a.Rule.Channel) (eq .Value $.DefaultChannel)))}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></label>
       <label class="small">@mention <input name="arr_mention|{{.Key}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
     </div>
     {{if .App}}
@@ -101,7 +101,7 @@
         <thead><tr><th>Send</th><th>To</th></tr></thead>
         <tbody>{{range .Triggers}}{{$t := .}}<tr>
           <td><label class="check"><input type="checkbox" name="arr_t|{{$a.Key}}|{{.ID}}" value="1" {{if not .Rule.Off}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
-          <td><select name="arr_tc|{{$a.Key}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option><optgroup label="Your channels">{{range $.Picks}}<option value="{{.ID}}" {{if eq .ID $t.Rule.Channel}}selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{with $.DiscordNew}}<optgroup label="More from Discord (added when you save)">{{range .}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select></td>
+          <td><select name="arr_tc|{{$a.Key}}|{{.ID}}" aria-label="Channel for {{.Label}} from {{$a.Name}}"><option value="">Same as {{$a.Name}}</option>{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (eq .Value $t.Rule.Channel)}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></td>
         </tr>{{end}}</tbody>
       </table></div>
     </details>
