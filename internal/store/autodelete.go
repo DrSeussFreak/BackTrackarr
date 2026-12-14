@@ -1058,3 +1058,20 @@ func (s *Store) playingEpisodes(ctx context.Context, where string, args ...any) 
 	}
 	return out, rows.Err()
 }
+
+// DeleteRulesFor is the Sonarr, Radarr or Whisparr titles matching one of
+// these ids (kind series or movie), each with its rule. A title in two
+// copies (say Radarr and Radarr 2) comes back twice.
+func (s *Store) DeleteRulesFor(ctx context.Context, kind string, tmdb, tvdb int, imdb string) ([]DeleteRule, error) {
+	if tmdb == 0 && tvdb == 0 && imdb == "" {
+		return nil, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+deleteRuleCols+` FROM arr_items a
+		LEFT JOIN autodelete_rules r ON r.instance=a.instance AND r.arr_id=a.arr_id
+		WHERE a.deleted_at IS NULL AND a.kind=? AND ((?<>0 AND a.tmdb=?) OR (?<>0 AND a.tvdb=?) OR (?<>'' AND a.imdb=?))
+		ORDER BY a.instance`, kind, tmdb, tmdb, tvdb, tvdb, imdb, imdb)
+	if err != nil {
+		return nil, err
+	}
+	return scanDeleteRules(rows)
+}
