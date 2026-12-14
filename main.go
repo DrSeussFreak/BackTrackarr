@@ -236,6 +236,7 @@ func run() (bool, error) {
 		cancel()
 	}
 	go ui.RunPlexManager(ctx)
+	go ui.KeepFrontarrCurrent(ctx) // find Frontarr again when it moves
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           ui.Handler(),

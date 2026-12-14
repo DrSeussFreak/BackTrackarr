@@ -68,6 +68,9 @@ func frontarrPorts() []string {
 	return ports
 }
 
+// scanLAN: tests turn off looking through whole networks.
+var scanLAN = true
+
 // findFrontarr looks at the likely places and every address on the small
 // private networks it can see (the hint is the address this page was opened
 // at, which is on the home network even when this app runs in Docker).
@@ -116,6 +119,9 @@ func findFrontarr(ctx context.Context, hint string, looks func(context.Context, 
 				small(n.IP)
 			}
 		}
+	}
+	if !scanLAN {
+		nets = nil
 	}
 	for _, n := range nets {
 		base := n.IP.To4()

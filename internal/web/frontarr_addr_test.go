@@ -119,3 +119,54 @@ func TestFrontarrGivesAddresses(t *testing.T) {
 		t.Fatalf("the new home address wasn't taken: %q %q", v["FRONTARR_URL"], v["FRONTARR_AWAY_URL"])
 	}
 }
+
+// Frontarr moved: the old address answers wrong, so it's found again on the
+// network and the new address is kept.
+func TestFrontarrRefind(t *testing.T) {
+	resetPairing()
+	t.Cleanup(resetPairing)
+	scanLAN = false
+	t.Cleanup(func() { scanLAN = true })
+	fr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/hello":
+			io.WriteString(w, `{"app":"frontarr"}`)
+		case r.URL.Path == "/api/me" && r.Header.Get("Authorization") == "Bearer fr_back":
+			io.WriteString(w, `{"signedIn":true,"name":"Owner","server":"Test"}`)
+		case r.URL.Path == "/api/activity":
+			io.WriteString(w, `{"streams":[]}`)
+		default:
+			http.Error(w, "no", 401)
+		}
+	}))
+	defer fr.Close()
+	// Something else now answers at the old address.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/hello" {
+			io.WriteString(w, `{"app":"frontarr"}`)
+			return
+		}
+		http.Error(w, "no", 401)
+	}))
+	defer other.Close()
+	h, st := newTestServer(t, "")
+	// The away address is only there so the search tries the new port.
+	st.SaveSettings(context.Background(), map[string]string{"FRONTARR_URL": other.URL, "FRONTARR_AWAY_URL": fr.URL, "FRONTARR_API_KEY": "fr_back"}, nil)
+	config.SetOverrides(map[string]string{"FRONTARR_URL": other.URL, "FRONTARR_AWAY_URL": fr.URL, "FRONTARR_API_KEY": "fr_back"})
+	t.Cleanup(func() { config.SetOverrides(nil) })
+	pairing.Lock()
+	pairing.key = "fr_back"
+	pairing.Unlock()
+	c := newClient(t, h, "10.0.0.3")
+	b := c.get("/frontarr/pair?refind=1").Body.String()
+	if !strings.Contains(b, "Frontarr moved from "+other.URL+" to "+fr.URL) {
+		t.Fatal("not found again:", b)
+	}
+	if v, _ := st.Settings(context.Background()); v["FRONTARR_URL"] != fr.URL {
+		t.Fatal("the new address wasn't kept:", v["FRONTARR_URL"])
+	}
+	b = c.get("/frontarr/pair?refind=1").Body.String()
+	if !strings.Contains(b, "is right") {
+		t.Error("a right address was searched again:", b)
+	}
+}

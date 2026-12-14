@@ -225,8 +225,16 @@ func (s *Server) pairPage(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
 	b.WriteString(`<!doctype html><meta name="viewport" content="width=device-width"><title>Frontarr</title><link rel="stylesheet" href="/static/app.css"><main style="max-width:640px;margin:40px auto;padding:0 16px"><h1>Frontarr</h1>`)
 	if a := s.frontarrAddr(); a != "" {
+		if r.URL.Query().Get("refind") != "" {
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			if s.frontarrRefind(ctx, true) == "" {
+				b.WriteString(`<p class="muted">Frontarr's home address is right, or no other Frontarr that takes the key was found.</p>`)
+			}
+			cancel()
+		}
 		now := s.frontarrNow(r.Context())
 		b.WriteString(s.frontarrAddrPart())
+		b.WriteString(frontarrMovePart())
 		b.WriteString(now)
 	}
 	if len(list) == 0 && s.frontarrAddr() == "" {
@@ -546,7 +554,8 @@ func (s *Server) frontarrAddrPart() string {
 	b.WriteString(`<details><summary class="muted">Change addresses</summary><form method="post" action="/frontarr/addresses" style="margin:10px 0">` +
 		`<p><label>Home address<br><input name="home" type="url" value="` + html.EscapeString(home) + `" placeholder="http://192.168.1.20:8788" style="min-width:300px"></label></p>` +
 		`<p><label>Away address (optional)<br><input name="away" type="url" value="` + html.EscapeString(away) + `" placeholder="https://frontarr.example.com" style="min-width:300px"></label></p>` +
-		`<p class="muted">Home is tried first; when it doesn't answer, away is used.</p><button>Save</button></form></details>`)
+		`<p class="muted">Home is tried first; when it doesn't answer, away is used. If Frontarr moves, this app finds it again by itself (checked every 15 minutes).</p><button>Save</button></form>` +
+		`<form method="get" action="/frontarr/pair"><input type="hidden" name="refind" value="1"><button class="ghost">Find Frontarr again now</button></form></details>`)
 	return b.String()
 }
 
@@ -645,8 +654,10 @@ func (s *Server) frontarrSelfAddresses(w http.ResponseWriter, r *http.Request) {
 	if away != "" && away != s.frontarrAway() {
 		set["FRONTARR_AWAY_URL"] = away
 	}
-	if home != "" && home != s.frontarrHome() && s.frontarrIsOurs(r.Context(), home) {
+	was := s.frontarrHome()
+	if home != "" && home != was && s.frontarrIsOurs(r.Context(), home) {
 		set["FRONTARR_URL"] = home
+		s.noteFrontarrMove(was, home)
 	}
 	if len(set) > 0 {
 		pairing.Lock()
