@@ -272,6 +272,32 @@ func (a arrClient) search(ctx context.Context, t SearchTarget) (bool, error) {
 	return true, a.command(ctx, map[string]any{"name": "SeriesSearch", "seriesId": id})
 }
 
+// SearchAll asks every Sonarr and Radarr to search for everything missing and
+// everything below its quality profile's cutoff, which includes titles whose
+// copy isn't from the first preferred group yet. One line per instance.
+func (e *Engine) SearchAll(ctx context.Context) []string {
+	var out []string
+	for _, a := range e.upgradeInstances() {
+		missing, cutoff := "MissingEpisodeSearch", "CutoffUnmetEpisodeSearch"
+		if a.inst.Kind == "radarr" {
+			missing, cutoff = "MissingMoviesSearch", "CutoffUnmetMoviesSearch"
+		}
+		err := a.command(ctx, map[string]any{"name": missing})
+		if err == nil {
+			err = a.command(ctx, map[string]any{"name": cutoff})
+		}
+		if err != nil {
+			out = append(out, a.inst.Name+": not started: "+err.Error())
+		} else {
+			out = append(out, a.inst.Name+": searching")
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, "No Sonarr or Radarr is connected")
+	}
+	return out
+}
+
 func (a arrClient) command(ctx context.Context, body map[string]any) error {
 	return a.do(ctx, http.MethodPost, "/command", nil, body, nil)
 }

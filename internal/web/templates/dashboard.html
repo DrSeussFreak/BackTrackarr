@@ -7,6 +7,7 @@
     <a class="btn ghost" href="/year{{with .User}}?user={{.}}{{end}}" title="Your year: hours, top titles, busiest days">Year in review</a>
     <button type="button" class="ghost" id="home-add" title="Choose more cards for this page">＋ Add a card</button>
     <button type="button" class="ghost" id="home-customize">Customize</button>
+    {{if .CanSearchAll}}<form method="post" action="/arr/search-all" class="inline" onsubmit="return confirm('Ask every Sonarr and Radarr to search for everything missing and everything not yet at its best quality or preferred group? This can grab a lot at once.')"><button class="ghost" title="Only you see this. Every Sonarr and Radarr searches for what is missing or below its cutoff, preferring PSA, then NeoNoir, then Ivy.">🔎 Search all</button></form>{{end}}
   </div>
 </div>
 

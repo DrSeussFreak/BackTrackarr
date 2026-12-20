@@ -15,6 +15,7 @@ func (s *Server) registerUpgrades(admin *http.ServeMux) {
 	admin.HandleFunc("POST /settings/upgrades", s.upgradesSave)
 	admin.HandleFunc("POST /settings/upgrades/apply", s.upgradesApply)
 	admin.HandleFunc("POST /arr/search", s.arrSearch)
+	admin.HandleFunc("POST /arr/search-all", s.arrSearchAll)
 }
 
 func (s *Server) upgradesSave(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +58,14 @@ func (s *Server) arrSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, back, who+" is searching for "+what+". What it grabs shows up in its queue, and on Notifications if that's on.")
+}
+
+// arrSearchAll is the dashboard's Search all: everything missing or below
+// its cutoff, in every Sonarr and Radarr.
+func (s *Server) arrSearchAll(w http.ResponseWriter, r *http.Request) {
+	lines := s.eng.SearchAll(r.Context())
+	s.log.Info("search all", "result", strings.Join(lines, "; "))
+	s.flash(w, r, "/", strings.Join(lines, ". ")+". What they grab shows in their queues.")
 }
 
 func pad2(n int) string {

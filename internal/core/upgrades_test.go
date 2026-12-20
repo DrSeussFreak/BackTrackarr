@@ -199,3 +199,17 @@ func TestNewDownloadsAreUpgradedButNeverWhileWatched(t *testing.T) {
 		t.Fatal("off means off")
 	}
 }
+
+func TestSearchAllAsksEveryInstance(t *testing.T) {
+	e, son, rad, _ := upgradeEngine(t)
+	lines := e.SearchAll(context.Background())
+	if len(lines) != 2 || !strings.Contains(lines[0], "searching") {
+		t.Fatal(lines)
+	}
+	all := strings.Join(son.commands, " ") + " | " + strings.Join(rad.commands, " ")
+	for _, want := range []string{"MissingEpisodeSearch", "CutoffUnmetEpisodeSearch", "MissingMoviesSearch", "CutoffUnmetMoviesSearch"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %s: %s", want, all)
+		}
+	}
+}
