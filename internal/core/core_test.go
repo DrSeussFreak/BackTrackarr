@@ -32,7 +32,8 @@ type fakePlex struct {
 	marked   []string // "ratingKey token" for each /:/scrobble
 	thumbs   int
 
-	refuseDelete bool // as when "Allow media deletion" is off
+	refuseDelete bool  // as when "Allow media deletion" is off
+	sessions     []any // what is playing, for /status/sessions
 }
 
 // tinyPNG is a one-pixel picture.
@@ -93,6 +94,8 @@ func (f *fakePlex) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/identity":
 		out = mc(map[string]any{"machineIdentifier": f.machine})
+	case p == "/status/sessions":
+		out = mc(map[string]any{"Metadata": f.sessions})
 	case p == "/accounts":
 		out = mc(map[string]any{"Account": []any{map[string]any{"id": 1, "name": "alice"}, map[string]any{"id": 2, "name": "bob"}}})
 	case p == "/library/sections":

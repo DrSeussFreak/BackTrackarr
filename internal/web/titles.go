@@ -129,6 +129,7 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data["Info"] = info
 	data["WatchID"] = s.watchingFor(ctx, "show", show, 0)
+	data["CanSearch"] = s.eng.CanSearch("show")
 
 	if sv := r.URL.Query().Get("s"); sv != "" {
 		season, _ := strconv.Atoi(sv)
@@ -216,6 +217,12 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 		"Now": time.Now().Format("2006-01-02T15:04")}
 	if m.Kind == model.Movie || m.Kind == model.Episode {
 		s.titleWatching(ctx, data, m, user)
+	}
+	switch m.Kind {
+	case model.Movie:
+		data["CanSearch"] = s.eng.CanSearch("movie")
+	case model.Episode:
+		data["CanSearch"] = m.ShowTitle != "" && s.eng.CanSearch("show")
 	}
 	if m.Kind == model.Episode && m.ShowTitle != "" { // every page of a show can drop it
 		data["DropShow"], data["Dropped"] = m.ShowTitle, s.st.IsDropped(ctx, user, m.ShowTitle)

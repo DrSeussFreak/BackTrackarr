@@ -4,6 +4,7 @@
 <nav class="tabs" id="settings-tabs" aria-label="Parts of Settings">
   <a href="#apps" data-tab="apps">Apps</a>
   <a href="#people" data-tab="people">People</a>
+  <a href="#upgrades" data-tab="upgrades">Upgrades</a>
   <a href="#account" data-tab="account">Sign-in and backup</a>
   <a href="#all-settings" data-tab="all">All settings</a>
   <a href="/appearance">Appearance ↗</a>
@@ -48,6 +49,7 @@
 </div>
 <div class="tabpane" data-pane="people">
 {{with .People}}
+
 <section class="panel" id="people">
   <h2>People</h2>
   <p class="small">Who appears in the app's lists of people. <b>{{.Shown}} shown, {{.Hidden}} hidden.</b> Hiding someone only takes their name out of the lists: their history stays, and still counts in totals for everyone.</p>
@@ -93,6 +95,21 @@
 </section>
 {{else}}<p class="muted" id="people">Nobody to list yet.</p>
 {{end}}
+</div>
+<div class="tabpane" data-pane="upgrades">
+<section class="panel" id="upgrades">
+  <h2>Upgrades: preferred release groups</h2>
+  <p class="muted small">Best first. Sonarr and Radarr decide what counts as an upgrade; this tells them which release groups to prefer. When a copy from the first group arrives, BackTrackarr unmonitors that episode or movie so nothing replaces it. Nothing is marked unwatched.</p>
+  <form method="post" action="/settings/upgrades" autocomplete="off">
+    <label>Groups, best first <input name="groups" value="{{$.UpgradeGroups}}" size="40" placeholder="PSA, NeoNoir, Ivy" aria-label="Preferred release groups, best first"></label>
+    <label class="check"><input type="checkbox" name="on" value="1" {{if $.Upgrade.On}}checked{{end}}> Look for a better group's copy of each <b>new</b> download, never while it's playing</label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/settings/upgrades/apply" class="inline" onsubmit="return confirm('Add these groups to every Sonarr and Radarr, with scores in every quality profile? Sonarr and Radarr may then also upgrade older titles by themselves, at any time.')">
+    <button class="ghost">Send to Sonarr and Radarr</button>
+  </form>
+  <p class="muted small">Send to Sonarr and Radarr adds a Custom Format for each group (PSA scores highest) to every quality profile and allows upgrades until the first group's copy is in. From then on, Sonarr and Radarr may also upgrade older titles by themselves, even while they're playing: BackTrackarr only holds back the searches it starts.{{if $.UpgradeWaiting}} <b>{{$.UpgradeWaiting}}</b> waiting for someone to stop watching.{{end}}</p>
+</section>
 </div>
 <div class="tabpane" data-pane="account" id="account">
 <div class="grid2">

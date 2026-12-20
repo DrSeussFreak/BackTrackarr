@@ -178,6 +178,7 @@ func run() (bool, error) {
 	}
 	if px != nil {
 		go eng.RunNowPlaying(ctx)
+		go eng.RunUpgrades(ctx)
 	}
 	later(func() { st.StatsNow(ctx, "") }) // have home page totals ready after a restart
 	if px != nil && cfg.PlexArchiveEvery > 0 {

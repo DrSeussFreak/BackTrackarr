@@ -111,7 +111,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	groups := visibleSettings()
 	apps := config.ConnectedApps()
 	pickers := s.modelSelects(r, groups)
-	s.render(w, "settings", M{"BlocksFilter": blocksFilter{Level: r.URL.Query().Get("level"), App: r.URL.Query().Get("app")}, "Title": "Settings", "Nav": "settings", "Groups": groups, "Apps": apps, "AppNames": settingApps(groups), "ModelPickers": pickers, "EnvCount": envCount,
+	s.render(w, "settings", M{"BlocksFilter": blocksFilter{Level: r.URL.Query().Get("level"), App: r.URL.Query().Get("app")}, "Title": "Settings", "Nav": "settings", "Upgrade": s.eng.UpgradeSettings(r.Context()), "UpgradeWaiting": s.eng.PendingUpgradeCount(r.Context()), "UpgradeGroups": strings.Join(s.eng.UpgradeSettings(r.Context()).Groups, ", "), "Groups": groups, "Apps": apps, "AppNames": settingApps(groups), "ModelPickers": pickers, "EnvCount": envCount,
 		"HasPassword": s.cfg.AdminPassword != "", "Paused": paused, "ConnProbes": s.connProbesJSON(), "Ignored": config.IgnoreSaved(), "People": s.peopleData(r, false), "Flash": takeFlash(w, r)})
 }
 

@@ -23,6 +23,7 @@ func (s *Server) routesNotify(admin *http.ServeMux) {
 	admin.HandleFunc("POST /notifications/app/connect", s.notifyAppConnect)
 	admin.HandleFunc("POST /notifications/mute", s.notifyMute)
 	admin.HandleFunc("GET /api/notices", s.apiNotices)
+	s.registerUpgrades(admin)
 }
 
 // discordPick marks a channel picker's value as a Discord channel that isn't

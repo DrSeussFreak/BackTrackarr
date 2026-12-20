@@ -34,11 +34,12 @@ type Engine struct {
 	wake           chan struct{}
 	Jobs           *Jobs
 
-	secMu    sync.Mutex
-	sections map[string]string // library section id -> title, for private-library checks
-	machine  string
-	users    []PlexUser
-	usersAt  time.Time
+	secMu     sync.Mutex
+	upgradeMu sync.Mutex        // the waiting upgrade searches
+	sections  map[string]string // library section id -> title, for private-library checks
+	machine   string
+	users     []PlexUser
+	usersAt   time.Time
 
 	drive  driveState
 	hooks  arrHooks
