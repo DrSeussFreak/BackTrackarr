@@ -938,7 +938,25 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         switchRow.addView(toggle, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(12) })
         switchRow.setOnClickListener { toggle.toggle() }
         alerts.addView(switchRow)
-        if (on && !Alerts.allowed(app)) {
+        // BackTrackarr's own notices, the ones that go to Discord.
+        val noticesOn = Notices.enabled(app)
+        val noticeRow = ui.hbox().apply { minimumHeight = ui.dp(64) }
+        val noticeTexts = ui.vbox()
+        noticeTexts.addView(ui.text("BackTrackarr notices", 16f, C.INK, true))
+        noticeTexts.addView(ui.text("What your apps report (grabs, imports, problems and the rest), here as well as on Discord. Checks about every 15 minutes. Mute a kind on the Notifications page.", 14f, C.MUTED))
+        noticeRow.addView(noticeTexts, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val noticeToggle = Switch(app).apply {
+            isChecked = noticesOn
+            setOnCheckedChangeListener { _, checked ->
+                Notices.setEnabled(app, checked)
+                if (checked && !Alerts.allowed(app)) app.requestNotifications()
+                draw()
+            }
+        }
+        noticeRow.addView(noticeToggle, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(12) })
+        noticeRow.setOnClickListener { noticeToggle.toggle() }
+        alerts.addView(noticeRow)
+        if ((on || noticesOn) && !Alerts.allowed(app)) {
             alerts.addView(ui.button("Allow notifications", true) { app.requestNotifications() }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = ui.dp(10) })
         }
         page.addView(ui.card().apply {

@@ -17,6 +17,7 @@ type NoticeLog struct {
 	Channel string `json:"channel,omitempty"`
 	Status  string `json:"status"` // waiting | sent | not sent
 	Why     string `json:"why,omitempty"`
+	Mute    string `json:"mute,omitempty"` // the rule it came under; see Notice.mute
 }
 
 // Took is how long it waited before it went, in seconds.
@@ -77,7 +78,10 @@ func (e *Engine) logNotice(ctx context.Context, n Notice, channel, status, why s
 		}
 	}
 	e.notes.logSeq++
-	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why}
+	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: n.mute}
+	if l.Mute == "" && n.Channel == "" && n.Event != "" {
+		l.Mute = "event|" + n.Event // one of BackTrackarr's own kinds
+	}
 	if status != "waiting" {
 		l.Done = now
 	}

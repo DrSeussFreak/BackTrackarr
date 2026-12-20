@@ -21,6 +21,8 @@ func (s *Server) routesNotify(admin *http.ServeMux) {
 	admin.HandleFunc("POST /notifications/discord/add", s.notifyUseChannel)
 	admin.HandleFunc("POST /notifications/arr/hook", s.notifyArrHook)
 	admin.HandleFunc("POST /notifications/app/connect", s.notifyAppConnect)
+	admin.HandleFunc("POST /notifications/mute", s.notifyMute)
+	admin.HandleFunc("GET /api/notices", s.apiNotices)
 }
 
 // discordPick marks a channel picker's value as a Discord channel that isn't
@@ -81,7 +83,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	var arrs []notifyArrRow
 	for _, in := range s.cfg.Arr {
 		row := notifyArrRow{Name: in.Name, Key: in.Name, Kind: in.Kind, Rule: set.Arr[in.Name], Hook: hooks[in.Name]}
-		for _, t := range core.ArrTriggers {
+		for _, t := range core.TriggersFor(in.Kind) {
 			row.Triggers = append(row.Triggers, notifyTriggerRow{t, row.Rule.Triggers[t.ID]})
 		}
 		arrs = append(arrs, row)
@@ -113,7 +115,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 			return strings.ToLower(strings.TrimLeft(picks[1+i].Name, "#")) < strings.ToLower(strings.TrimLeft(picks[1+j].Name, "#"))
 		})
 	}
-	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Picks": picks, "Recent": s.eng.RecentNotices(ctx), "Events": events, "Arrs": arrs,
+	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Picks": picks, "Recent": s.recentNoticeRows(ctx), "Events": events, "Arrs": arrs,
 		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r),
 		"HasBot": set.BotToken != "", "PickGroups": channelGroups(set.Channels, nil)}
 	if len(chans) > 0 {
@@ -215,6 +217,52 @@ func (s *Server) notifyAppConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("tautulli webhook set from notifications")
 	s.flash(w, r, "/notifications", "Tautulli now tells BackTrackarr what happens. Switch it on below, pick its channel and tick the kinds you want.")
+}
+
+// recentNoticeRow is one of the latest notices, with its Mute button.
+type recentNoticeRow struct {
+	core.NoticeLog
+	Kind      string // what Mute switches, as the page names it
+	Muted, Ok bool
+}
+
+func (s *Server) recentNoticeRows(ctx context.Context) []recentNoticeRow {
+	var out []recentNoticeRow
+	for _, l := range s.eng.RecentNotices(ctx) {
+		row := recentNoticeRow{NoticeLog: l}
+		row.Kind, row.Muted, row.Ok = s.eng.MuteInfo(ctx, l.Mute)
+		out = append(out, row)
+	}
+	return out
+}
+
+// notifyMute turns one kind of notice off, or back on, from the list of
+// latest notices.
+func (s *Server) notifyMute(w http.ResponseWriter, r *http.Request) {
+	ctx, mute, off := r.Context(), r.FormValue("mute"), r.FormValue("off") == "1"
+	label, _, ok := s.eng.MuteInfo(ctx, mute)
+	if !ok {
+		s.flash(w, r, "/notifications#recent", "That kind of notice can't be muted from here: untick it further down instead.")
+		return
+	}
+	if err := s.eng.SetMuted(ctx, mute, off); err != nil {
+		s.fail(w, err)
+		return
+	}
+	from, _, _ := strings.Cut(mute, "|")
+	for _, a := range s.eng.AppSenders(ctx) {
+		if a.Key() == from {
+			from = a.Name
+		}
+	}
+	if from == "event" {
+		from = "BackTrackarr"
+	}
+	if off {
+		s.flash(w, r, "/notifications#recent", "Muted \u201c"+label+"\u201d from "+from+". Press Turn back on beside it to hear it again.")
+		return
+	}
+	s.flash(w, r, "/notifications#recent", "\u201c"+label+"\u201d from "+from+" is on again.")
 }
 
 func (s *Server) notifyAddChannel(w http.ResponseWriter, r *http.Request) {

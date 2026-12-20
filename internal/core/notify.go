@@ -150,7 +150,8 @@ type Notice struct {
 	// BackTrackarr; From names who it is from in place of BackTrackarr.
 	Link, From string
 
-	logID int64 // its line in the recent-notices log
+	logID int64  // its line in the recent-notices log
+	mute  string // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
 }
 
 type notifier struct {

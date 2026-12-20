@@ -347,7 +347,7 @@ limits. BackTrackarr only reads from them.
 
 | Source | Settings |
 |---|---|
-| Audiobookshelf | `AUDIOBOOKSHELF_URL`, `AUDIOBOOKSHELF_TOKEN` |
+| Audiobookshelf | `AUDIOBOOKSHELF_URL`, `AUDIOBOOKSHELF_TOKEN`. Its notices (new podcast episodes, backups) reach Discord too: on **Notifications** it gives the address to paste as Audiobookshelf's Apprise API URL. |
 | Komga | `KOMGA_URL`, `KOMGA_API_KEY` |
 | Kavita | `KAVITA_URL`, `KAVITA_API_KEY` |
 | Hardcover | `HARDCOVER_TOKEN` |

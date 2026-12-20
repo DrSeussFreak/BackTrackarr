@@ -17,14 +17,16 @@ import android.os.Build
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** The background check: Android runs it about once an hour while alerts are on. */
+/** The background check: Android runs it about every 15 minutes while alerts or notices are on. */
 class UpNextJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        if (!Alerts.enabled(this)) return false
+        if (!Alerts.enabled(this) && !Notices.enabled(this)) return false
         val context = applicationContext
         Api.pool.execute {
             try {
-                Alerts.check(context)
+                // Each on its own: one failing doesn't stop the other.
+                if (Notices.enabled(context)) runCatching { Notices.check(context) }
+                if (Alerts.enabled(context) && Alerts.due(context)) Alerts.check(context)
             } catch (e: Exception) {
                 // offline, signed out or the server is busy: try again next time
             } finally {
@@ -58,16 +60,20 @@ object Alerts {
         return c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
     }
 
+    /** New episodes are still looked for about once an hour, though the job runs more often for notices. */
+    fun due(c: Context): Boolean = System.currentTimeMillis() / 1000 - Api.prefs(c).getLong("alert_at", 0) >= 55 * 60
+
     fun schedule(c: Context) {
         val jobs = c.getSystemService(JobScheduler::class.java)
-        if (!enabled(c) || Api.server(c).isEmpty()) {
+        if ((!enabled(c) && !Notices.enabled(c)) || Api.server(c).isEmpty()) {
             jobs.cancel(JOB_ID)
             return
         }
-        if (jobs.getPendingJob(JOB_ID) != null) return // keep its place in the schedule
+        val every = TimeUnit.MINUTES.toMillis(15) // the shortest Android allows
+        if (jobs.getPendingJob(JOB_ID)?.intervalMillis == every) return // keep its place in the schedule
         try {
             jobs.schedule(JobInfo.Builder(JOB_ID, ComponentName(c, UpNextJob::class.java))
-                .setPeriodic(TimeUnit.HOURS.toMillis(1))
+                .setPeriodic(every)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .build())

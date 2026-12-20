@@ -6,12 +6,13 @@
 {{if .Recent}}
 <section class="panel" id="recent">
   <h2>What happened to the latest notices</h2>
-  <p class="muted small">Newest first. If something didn't arrive in Discord, find it here: it says whether it was sent, how long it took, or why it wasn't.</p>
+  <p class="muted small">Newest first. If something didn't arrive in Discord, find it here: it says whether it was sent, how long it took, or why it wasn't. Too many of one kind? Press <b>Mute this kind</b> beside it.</p>
   <div class="scroll" style="max-height:22rem"><table>
-    <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th></tr></thead>
+    <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th><th></th></tr></thead>
     <tbody>{{range .Recent}}<tr>
       <td class="nowrap small">{{ts .At}}</td><td>{{.Title}}</td><td class="small">{{.From}}</td><td class="small">{{.Channel}}</td>
       <td class="small">{{if eq .Status "sent"}}<span class="ok">Sent{{if gt .Took 5}}, after {{.Took}} seconds{{end}}</span>{{else if eq .Status "waiting"}}<span class="warn">Waiting to go{{with .Why}}: {{.}}{{end}}</span>{{else}}<span class="bad">Not sent</span>{{with .Why}}: {{.}}{{end}}{{end}}</td>
+      <td class="nowrap">{{if .Ok}}<form method="post" action="/notifications/mute" class="inline"><input type="hidden" name="mute" value="{{.Mute}}">{{if .Muted}}<input type="hidden" name="off" value="0"><button class="ghost small" title="{{.Kind}} is muted">Turn back on</button>{{else}}<input type="hidden" name="off" value="1"><button class="ghost small" title="Stop sending &ldquo;{{.Kind}}&rdquo; from {{.From}}">Mute this kind</button>{{end}}</form>{{end}}</td>
     </tr>{{end}}</tbody>
   </table></div>
 </section>

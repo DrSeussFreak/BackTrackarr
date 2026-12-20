@@ -19,6 +19,24 @@
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28"><span class="brand-name">{{or .Brand "BackTrackarr"}}</span></a>
   {{if not .Bare}}
   {{$n := .Nav}}
+  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security") (eq $n "appearance") (eq $n "frontarr")}}
+  {{if $admin}}
+  <nav class="watchnav adminnav" aria-label="Admin">
+    <a href="/" title="Back to Home">&larr; Home</a>
+    <a href="/setup" {{if eq $n "setup"}}class="on" aria-current="page"{{end}}>Setup</a>
+    <a href="/connections" {{if eq $n "connections"}}class="on" aria-current="page"{{end}}>Connections</a>
+    <a href="/notifications" {{if eq $n "notifications"}}class="on" aria-current="page"{{end}}>Notifications</a>
+    <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
+    <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance</a>
+    <a href="/security" {{if eq $n "security"}}class="on" aria-current="page"{{end}}>Security</a>
+    <a href="/sync" {{if eq $n "sync"}}class="on" aria-current="page"{{end}}>Sync</a>
+    <a href="/import" {{if eq $n "import"}}class="on" aria-current="page"{{end}}>Import</a>
+    <a href="/frontarr/pair" {{if eq $n "frontarr"}}class="on" aria-current="page"{{end}}>Frontarr</a>
+    <a href="/autodelete" {{if eq $n "autodelete"}}class="on" aria-current="page"{{end}}>Auto-delete</a>
+    <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
+    <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
+  </nav>
+  {{else}}
   <nav class="watchnav" aria-label="Watching">
     <a href="/" {{if eq $n "dash"}}class="on" aria-current="page"{{end}}>Home</a>
     <a href="/history" {{if eq $n "history"}}class="on" aria-current="page"{{end}}>History</a>
@@ -31,7 +49,7 @@
     {{if not $.Hide.games}}<a href="/games" {{if eq $n "games"}}class="on" aria-current="page"{{end}}>Games</a>{{end}}
     {{if not $.Hide.comics}}<a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>{{end}}
   </nav>
-  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security") (eq $n "appearance")}}
+  {{end}}
   <form class="navsearch suggest" action="/search" method="get" role="search">
     <input type="search" name="q" id="navsearch" placeholder="Search" aria-label="Search titles (shortcut: /)" autocomplete="off" aria-autocomplete="list" aria-controls="navsearch-list" aria-expanded="false">
     <ul class="suggest-list" id="navsearch-list" role="listbox" hidden></ul>

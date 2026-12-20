@@ -13,7 +13,8 @@ import (
 // their own webhook (notify_arr.go). Any other app that can call a webhook,
 // or that sends through Apprise, reports through /webhook/app/<name>/<token>:
 // Lidarr, Readarr and Prowlarr in the same shape as Sonarr; Bazarr, Jellyseerr,
-// Tautulli and anything else as a title and a message. Plex reports through
+// Tautulli, SABnzbd and anything else as a title and a message. Audiobookshelf
+// takes this address as its Apprise API server and sends {urls, title, body}. Plex reports through
 // the webhook it already sends. Each has its own channel on Notifications.
 
 // AppKeyPrefix marks a sender that isn't a Sonarr, Radarr or Whisparr
@@ -61,9 +62,9 @@ func (e *Engine) AppSenders(ctx context.Context) []AppSender {
 		return "In " + name + ": Settings, Connect, +, Webhook. Paste this as the URL, tick everything you want to hear about, and save."
 	}
 	add(e.cfg.PlexURL != "", AppSender{ID: "plex", Name: "Plex", Triggers: plexTriggers})
-	add(m.LidarrURL != "", AppSender{ID: "lidarr", Name: "Lidarr", Steps: arrSteps("Lidarr"), Triggers: ArrTriggers})
-	add(m.ReadarrURL != "", AppSender{ID: "readarr", Name: "Readarr", Steps: arrSteps("Readarr"), Triggers: ArrTriggers})
-	add(m.ProwlarrURL != "", AppSender{ID: "prowlarr", Name: "Prowlarr", Steps: arrSteps("Prowlarr"), Triggers: ArrTriggers})
+	add(m.LidarrURL != "", AppSender{ID: "lidarr", Name: "Lidarr", Steps: arrSteps("Lidarr"), Triggers: TriggersFor("lidarr")})
+	add(m.ReadarrURL != "", AppSender{ID: "readarr", Name: "Readarr", Steps: arrSteps("Readarr"), Triggers: TriggersFor("readarr")})
+	add(m.ProwlarrURL != "", AppSender{ID: "prowlarr", Name: "Prowlarr", Steps: arrSteps("Prowlarr"), Triggers: TriggersFor("prowlarr")})
 	add(m.BazarrURL != "", AppSender{ID: "bazarr", Name: "Bazarr", Scheme: "json", Triggers: otherTrigger,
 		Steps: "In Bazarr: Settings, Notifications, pick JSON, paste this, and save."})
 	add(e.cfg.SeerrURL != "", AppSender{ID: "seerr", Name: "Jellyseerr or Overseerr", Triggers: otherTrigger,
@@ -72,6 +73,8 @@ func (e *Engine) AppSenders(ctx context.Context) []AppSender {
 		Steps: `Press Connect it and BackTrackarr sets Tautulli up for you. By hand instead: in Tautulli, Settings, Notification Agents, add Webhook, paste this, method POST, and under Data give each trigger a JSON body like {"title": "…", "message": "…"}. A trigger with nothing under Data sends an empty message, which can't be announced.`})
 	add(m.SabnzbdURL != "", AppSender{ID: "sabnzbd", Name: "SABnzbd", Scheme: "json", Triggers: otherTrigger,
 		Steps: "In SABnzbd: Config, Notifications, tick Enable Apprise notifications, paste this under Default Apprise URLs, tick what you want to hear about, and save."})
+	add(e.cfg.Shelf.AudiobookshelfURL != "", AppSender{ID: "audiobookshelf", Name: "Audiobookshelf", Triggers: otherTrigger,
+		Steps: "In Audiobookshelf: Settings, Notifications. Paste this as the Apprise API URL and save. Then press Create for each kind you want (a new podcast episode, a backup finished or failed), type json://backtrackarr under Apprise URLs, and save. BackTrackarr is the one listening, so that address only has to be there."})
 	add(true, AppSender{ID: "other", Name: "Any other app", Triggers: otherTrigger,
 		Steps: `For anything else that can call a webhook or uses Apprise (json://): paste this, with "other" changed to the app's name. Send JSON with a title and a message.`})
 	return out
@@ -81,6 +84,11 @@ func (e *Engine) AppSenders(ctx context.Context) []AppSender {
 func (e *Engine) SenderTriggers(ctx context.Context, key string) []ArrTriggerInfo {
 	id, ok := strings.CutPrefix(key, AppKeyPrefix)
 	if !ok {
+		for _, in := range e.cfg.Arr {
+			if in.Name == key {
+				return TriggersFor(in.Kind)
+			}
+		}
 		return ArrTriggers
 	}
 	for _, a := range e.AppSenders(ctx) {
@@ -131,6 +139,7 @@ func (e *Engine) AppEvent(ctx context.Context, name string, body []byte) string 
 
 // sendFrom queues a notice under one sender's rule. false: it is off.
 func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bool {
+	n.mute = key + "|" + trigger
 	rule, ok := e.NotifySettings(ctx).Arr[key]
 	if !ok || !rule.On {
 		return false

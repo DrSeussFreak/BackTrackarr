@@ -688,7 +688,7 @@ class MainActivity : Activity() {
     // ---------- notifications ----------
 
     private fun askForNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || !Alerts.enabled(this)) return
+        if (Build.VERSION.SDK_INT < 33 || (!Alerts.enabled(this) && !Notices.enabled(this))) return
         val p = Api.prefs(this)
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || p.getBoolean("asked_notify", false)) return
         p.edit().putBoolean("asked_notify", true).apply()
@@ -728,6 +728,10 @@ class MainActivity : Activity() {
         super.onResume()
         if (current is AdminScreen) current?.refresh() // the notification setting may have changed
         refreshHidden() // sections may have been hidden on another device
+        if (Notices.enabled(this) && Api.server(this).isNotEmpty()) {
+            val c = applicationContext
+            Api.pool.execute { runCatching { Notices.check(c) } } // no waiting for the next background check
+        }
     }
 
     // ---------- intents, files, lifecycle ----------
