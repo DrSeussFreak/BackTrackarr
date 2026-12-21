@@ -365,6 +365,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("continue watching", "err", err)
 		next = nil
 	}
+	next = s.libFilterOf(r).upNext(next)
 	tm.mark("next")
 	hide := s.hidden(r)
 	home := visibleHome(s.homeLayout(r.Context(), s.homeOwner(r)), hide) // hidden sections' cards leave Home
@@ -738,6 +739,7 @@ func (s *Server) apiUpNext(w http.ResponseWriter, r *http.Request) {
 		user = s.defaultUser(users)
 	}
 	next, err := s.eng.UpNext(r.Context(), user)
+	next = s.libFilterOf(r).upNext(next)
 	if err != nil {
 		s.fail(w, err)
 		return

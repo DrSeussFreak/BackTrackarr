@@ -174,6 +174,7 @@ func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	list = s.libFilterOf(r).recs(list)
 	q := r.URL.Query()
 	// The same choices as the For you page; the apps' words work too.
 	where := map[string]string{"plex": "plex", "notplex": "notplex", "not-in-plex": "notplex",
@@ -201,6 +202,11 @@ func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiTitle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if s.mediaHidden(r.Context(), permsOf(r), id) {
+		lib, _ := s.st.MediaLibraries(r.Context(), id)
+		s.forbidden(w, r, libPrefix+lib[0])
+		return
+	}
 	m, err := s.st.GetMedia(ctx, id)
 	if err != nil {
 		jsonError(w, http.StatusNotFound, "That title is no longer here.")
@@ -253,6 +259,10 @@ type apiSeason struct {
 func (s *Server) apiShow(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	show := strings.TrimSpace(r.URL.Query().Get("t"))
+	if s.libFilterOf(r).show(show) {
+		s.forbidTitle(w, r, "show", show)
+		return
+	}
 	_, def := s.people(ctx)
 	user := s.apiUser(r, def)
 	eps, err := s.eng.ShowEpisodes(ctx, show, user)

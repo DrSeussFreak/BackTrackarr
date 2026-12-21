@@ -312,7 +312,8 @@ func (s *Server) homeCards(ctx context.Context, layout []HomeSection, user, next
 	}
 	out := make(map[string]any, len(tasks))
 	pending := map[string]bool{}
-	deadline := time.Now().Add(homeWait) // one wait shared by every cold card
+	lf := s.libFilterFor(ctx, permsIn(ctx)) // Plex libraries hidden from them
+	deadline := time.Now().Add(homeWait)    // one wait shared by every cold card
 	for _, t := range tasks {
 		v, wait := t.wait(ctx, deadline)
 		if p, ok := v.(*PickCard); ok && p != nil {
@@ -322,7 +323,7 @@ func (s *Server) homeCards(ctx context.Context, layout []HomeSection, user, next
 		case wait:
 			pending[t.id] = true
 		case v != nil:
-			out[t.id] = v
+			out[t.id] = lf.card(v)
 		}
 		tm.mark("card-" + t.id)
 	}

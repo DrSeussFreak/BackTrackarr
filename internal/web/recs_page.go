@@ -111,6 +111,7 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	list = s.libFilterOf(r).recs(list)
 	tm.mark("list")
 	aside, err := s.st.IgnoredRecs(ctx, user)
 	if err != nil {

@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 )
 
 // PlexLibrary is one library on the Plex server, as the archive saw it.
@@ -60,4 +62,60 @@ func hiddenJSON(ids []string) string {
 	}
 	b, _ := json.Marshal(ids)
 	return string(b)
+}
+
+// TitlesOnlyIn finds the shows and movies the archive holds only in the
+// given libraries: shows by lower-case name, movies by "name|year", and
+// movieNames for movie names held only there in every year.
+func (s *Store) TitlesOnlyIn(ctx context.Context, hidden []string) (shows, movies, movieNames map[string]bool, err error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT type, LOWER(title), COALESCE(year, 0),
+		COALESCE(section_id, '') IN (SELECT value FROM json_each(?))
+		FROM plex_items WHERE deleted_at IS NULL AND type IN ('show', 'movie') AND title IS NOT NULL`, hiddenJSON(hidden))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer rows.Close()
+	in, out := map[string]bool{}, map[string]bool{}
+	for rows.Next() {
+		var typ, title string
+		var year int
+		var isHidden bool
+		if err := rows.Scan(&typ, &title, &year, &isHidden); err != nil {
+			return nil, nil, nil, err
+		}
+		keys := []string{"show:" + title}
+		if typ == "movie" {
+			keys = []string{"movie:" + title, "movie:" + title + "|" + fmt.Sprint(year)}
+		}
+		for _, k := range keys {
+			if isHidden {
+				in[k] = true
+			} else {
+				out[k] = true
+			}
+		}
+	}
+	shows, movies, movieNames = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for k := range in {
+		if out[k] {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(k, "show:"):
+			shows[k[5:]] = true
+		case strings.Contains(k, "|"):
+			movies[k[6:]] = true
+		default:
+			movieNames[k[6:]] = true
+		}
+	}
+	return shows, movies, movieNames, rows.Err()
+}
+
+// TitleLibrary names one library holding a show or movie, for messages.
+func (s *Store) TitleLibrary(ctx context.Context, typ, title string) string {
+	var id string
+	_ = s.DB.QueryRowContext(ctx, `SELECT COALESCE(section_id, '') FROM plex_items
+		WHERE type = ? AND LOWER(title) = LOWER(?) AND deleted_at IS NULL LIMIT 1`, typ, title).Scan(&id)
+	return id
 }

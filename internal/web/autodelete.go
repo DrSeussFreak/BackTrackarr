@@ -34,6 +34,7 @@ func (s *Server) routesAutoDelete(admin *routeMux) {
 
 func (s *Server) apiNowPlaying(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.st.NowPlaying(r.Context())
+	rows = s.libFilterOf(r).nowPlaying(rows)
 	if err != nil {
 		s.fail(w, err)
 		return

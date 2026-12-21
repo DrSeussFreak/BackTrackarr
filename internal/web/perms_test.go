@@ -601,3 +601,85 @@ func TestPlexLibraryPermissions(t *testing.T) {
 		t.Fatalf("after approval: %d", w.Code)
 	}
 }
+
+// TestHiddenShow: a show only in a hidden Plex library is refused on its
+// page and the apps' show API, and left out of search, Home's cards,
+// Continue watching, Coming soon, For you and now playing. One also in an
+// allowed library stays.
+func TestHiddenShow(t *testing.T) {
+	s, h, st := newPermServer(t)
+	ctx := context.Background()
+	for _, q := range []string{
+		`INSERT INTO plex_items (server_id, rating_key, section_id, section_title, type, guid, title, seen_at) VALUES
+			('srv', '1', '1', 'TV', 'show', 'plex://show/open', 'Open Show', 1),
+			('srv', '2', '2', 'Kids', 'show', 'plex://show/secret', 'Secret Show', 1),
+			('srv', '3', '2', 'Kids', 'show', 'plex://show/both', 'Both Show', 1),
+			('srv', '4', '1', 'TV', 'show', 'plex://show/both', 'Both Show', 1),
+			('srv', '5', '2', 'Kids', 'movie', 'plex://movie/m', 'Secret Movie', 1)`,
+		`INSERT INTO media (id, kind, title, show_title, season, episode, updated_at) VALUES
+			(1, 'episode', 'Pilot', 'Secret Show', 1, 1, 1), (2, 'episode', 'Pilot', 'Open Show', 1, 1, 1)`,
+	} {
+		if _, err := st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	a, _ := st.GetAccount(ctx, "kim")
+	a.Denies = []string{"plexlib:2"}
+	if err := st.UpdateAccount(ctx, *a); err != nil {
+		t.Fatal(err)
+	}
+	kim := signIn(t, h, "10.9.4.2", "kim", "kim-password-1")
+	if w := kim.get("/show?t=Secret+Show"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Kids") {
+		t.Fatalf("hidden show page: %d", w.Code)
+	}
+	if w := kim.do("GET", "/api/show?t=Secret+Show", nil, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("hidden show API: %d", w.Code)
+	}
+	if w := kim.get("/show?t=Both+Show"); w.Code == http.StatusForbidden {
+		t.Fatal("a show also in an allowed library was refused")
+	}
+	if w := kim.get("/show?t=Open+Show"); w.Code == http.StatusForbidden {
+		t.Fatal("an open show was refused")
+	}
+	if body := kim.do("GET", "/api/search?q=Show", nil, nil).Body.String(); strings.Contains(body, "Secret Show") {
+		t.Error("search finds the hidden show")
+	}
+	owner := signIn(t, h, "10.9.4.1", "admin", "s3cret-owner")
+	if w := owner.get("/show?t=Secret+Show"); w.Code == http.StatusForbidden {
+		t.Fatal("the owner was refused")
+	}
+
+	f := s.libFilterFor(ctx, s.permsFor(ctx, "kim"))
+	if f == nil || !f.show("secret show") || f.show("Both Show") || f.show("Open Show") || !f.movie("Secret Movie", 0) {
+		t.Fatalf("filter: %+v", f)
+	}
+	next := f.upNext(&core.UpNext{
+		Episodes: []core.NextEpisode{{Show: "Secret Show"}, {Show: "Open Show"}},
+		Movies:   []core.NextMovie{{Title: "Secret Movie"}, {Title: "Open Movie"}},
+		Soon:     []core.ComingSoon{{Kind: "episode", Title: "Secret Show"}, {Kind: "movie", Title: "Open Movie"}},
+	})
+	if len(next.Episodes) != 1 || len(next.Movies) != 1 || len(next.Soon) != 1 || next.Episodes[0].Show != "Open Show" {
+		t.Errorf("continue watching / coming soon: %+v", next)
+	}
+	cards := []any{
+		&AddedCard{Items: []AddedRow{{Kind: "show", Title: "Secret Show"}, {Kind: "show", Title: "Open Show"}}},
+		&ForYouCard{Items: []ForYouItem{{Rec: store.Rec{Kind: "show", Title: "Secret Show"}}, {Rec: store.Rec{Kind: "movie", Title: "Open Movie"}}}},
+		&DroppedCard{Titles: []string{"Secret Show", "Open Show"}},
+		&RatingsCard{Items: []RatedRow{{Kind: "episode", Show: "Secret Show"}, {Kind: "episode", Show: "Open Show"}}},
+		&WeekCard{Days: []WeekDay{{Items: []calItem{{ComingSoon: core.ComingSoon{Kind: "episode", Title: "Secret Show"}}, {ComingSoon: core.ComingSoon{Kind: "episode", Title: "Open Show"}}}}}},
+		&PickCard{Items: []PickItem{{WatchItem: store.WatchItem{Kind: "show", Title: "Secret Show"}}, {WatchItem: store.WatchItem{Kind: "show", Title: "Open Show"}}}},
+	}
+	for _, c := range cards {
+		b, _ := json.Marshal(f.card(c))
+		if strings.Contains(string(b), "Secret") || !strings.Contains(string(b), "Open") {
+			t.Errorf("%T: %s", c, b)
+		}
+		if orig, _ := json.Marshal(c); !strings.Contains(string(orig), "Secret") {
+			t.Errorf("%T: the shared card was changed", c)
+		}
+	}
+	if recs := f.recs([]store.Rec{{Kind: "show", Title: "Secret Show"}, {Kind: "show", Title: "Open Show"}}); len(recs) != 1 {
+		t.Errorf("For you: %+v", recs)
+	}
+}

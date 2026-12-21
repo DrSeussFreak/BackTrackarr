@@ -421,6 +421,7 @@ func (s *Server) calendarPage(w http.ResponseWriter, r *http.Request) {
 		anchor = first
 	}
 	cal := s.eng.Calendar(ctx, from, to)
+	cal.Items = s.libFilterOf(r).soon(cal.Items)
 	user := s.whoFor(ctx, q.Get("user"))
 	mineOnly := q.Get("mine") == "1"
 	mine := s.mineSet(ctx, user)
@@ -907,6 +908,9 @@ func (s *Server) search(ctx context.Context, q string, limit int, hide map[strin
 		}
 		if (h.Kind == model.Movie || h.Kind == model.Episode) && s.mediaHidden(ctx, permsIn(ctx), h.ID) {
 			continue // in a Plex library hidden from them
+		}
+		if h.Kind == "show" && s.libFilterFor(ctx, permsIn(ctx)).show(h.Title) {
+			continue
 		}
 		r := searchResult{SearchHit: h}
 		switch h.Kind {

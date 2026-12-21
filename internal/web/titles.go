@@ -107,6 +107,10 @@ func (s *Server) pickUser(r *http.Request, def string) string {
 func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	show := strings.TrimSpace(r.URL.Query().Get("t"))
+	if s.libFilterOf(r).show(show) {
+		s.forbidTitle(w, r, "show", show)
+		return
+	}
 	users, _ := s.eng.VisibleUsers(ctx)
 	user := s.pickUser(r, s.defaultUser(users))
 	eps, err := s.eng.ShowEpisodes(ctx, show, user)
