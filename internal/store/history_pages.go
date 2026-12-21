@@ -28,6 +28,11 @@ func historyFilter(q HistoryQuery) (string, []any) {
 		where = append(where, `(m.title LIKE ? OR m.show_title LIKE ?)`)
 		args = append(args, like, like)
 	}
+	if len(q.Hidden) > 0 {
+		where = append(where, libraryShown)
+		h := hiddenJSON(q.Hidden)
+		args = append(args, h, h)
+	}
 	if len(where) == 0 {
 		return "", nil
 	}
@@ -45,7 +50,7 @@ var historyCounts struct {
 // change: the same filters are asked for on every page.
 func (s *Store) HistoryCount(ctx context.Context, q HistoryQuery) (int, error) {
 	cond, args := historyFilter(q)
-	key := fmt.Sprint(q.User, "\x00", q.Kind, "\x00", q.Search)
+	key := fmt.Sprint(q.User, "\x00", q.Kind, "\x00", q.Search, "\x00", q.Hidden)
 	gen := s.gen.Load()
 	historyCounts.mu.Lock()
 	if historyCounts.of != s || historyCounts.gen != gen {
@@ -57,7 +62,7 @@ func (s *Store) HistoryCount(ctx context.Context, q HistoryQuery) (int, error) {
 	}
 	historyCounts.mu.Unlock()
 	from := `plays p`
-	if q.Kind != "" || q.Search != "" {
+	if q.Kind != "" || q.Search != "" || len(q.Hidden) > 0 {
 		from = `plays p JOIN media m ON m.id = p.media_id`
 	}
 	var n int
@@ -87,7 +92,7 @@ func (s *Store) HistoryNewer(ctx context.Context, q HistoryQuery) (int, error) {
 	}
 	args = append(args, q.BeforeTS, q.BeforeTS, q.BeforeID)
 	from := `plays p`
-	if q.Kind != "" || q.Search != "" {
+	if q.Kind != "" || q.Search != "" || len(q.Hidden) > 0 {
 		from = `plays p JOIN media m ON m.id = p.media_id`
 	}
 	var n int
@@ -107,7 +112,7 @@ func (s *Store) HistoryCursorAt(ctx context.Context, q HistoryQuery, skip int) (
 	}
 	cond, args := historyFilter(q)
 	from := `plays p`
-	if q.Kind != "" || q.Search != "" {
+	if q.Kind != "" || q.Search != "" || len(q.Hidden) > 0 {
 		from = `plays p JOIN media m ON m.id = p.media_id`
 	}
 	order, offset := `DESC`, skip-1

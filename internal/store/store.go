@@ -492,7 +492,14 @@ type HistoryQuery struct {
 	User, Kind, Search string
 	BeforeTS, BeforeID int64
 	Limit              int
+	Hidden             []string // Plex libraries whose plays to leave out
 }
+
+// libraryShown keeps a title the archive doesn't know, or one that is in at
+// least one Plex library not hidden (both arguments: the hidden ids as JSON).
+const libraryShown = `(m.plex_guid IS NULL
+	OR NOT EXISTS (SELECT 1 FROM plex_items pi WHERE pi.guid = m.plex_guid AND pi.section_id IN (SELECT value FROM json_each(?)))
+	OR EXISTS (SELECT 1 FROM plex_items pi WHERE pi.guid = m.plex_guid AND pi.section_id NOT IN (SELECT value FROM json_each(?))))`
 
 // History returns plays newest first, using keyset pagination so it stays
 // fast no matter how deep into the decades you page.
@@ -520,6 +527,11 @@ func (s *Store) History(ctx context.Context, q HistoryQuery) ([]PlayRow, error) 
 		like := "%" + q.Search + "%"
 		where = append(where, `(m.title LIKE ? OR m.show_title LIKE ?)`)
 		args = append(args, like, like)
+	}
+	if len(q.Hidden) > 0 {
+		where = append(where, libraryShown)
+		h := hiddenJSON(q.Hidden)
+		args = append(args, h, h)
 	}
 	cond := ""
 	if len(where) > 0 {

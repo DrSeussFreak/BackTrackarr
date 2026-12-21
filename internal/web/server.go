@@ -347,7 +347,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	tm := newSteps()
 	stats, updating := s.st.StatsNow(r.Context(), user)
 	tm.mark("stats")
-	recent, err := s.st.History(r.Context(), store.HistoryQuery{User: user, Limit: 15})
+	recent, err := s.st.History(r.Context(), store.HistoryQuery{User: user, Limit: 15, Hidden: permsOf(r).hiddenLibList()})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -422,7 +422,7 @@ func parseCursor(v string) (int64, int64) {
 
 func historyQuery(r *http.Request) store.HistoryQuery {
 	q := r.URL.Query()
-	hq := store.HistoryQuery{User: q.Get("user"), Kind: q.Get("kind"), Search: strings.TrimSpace(q.Get("q"))}
+	hq := store.HistoryQuery{User: q.Get("user"), Kind: q.Get("kind"), Search: strings.TrimSpace(q.Get("q")), Hidden: permsOf(r).hiddenLibList()}
 	hq.BeforeTS, hq.BeforeID = parseCursor(q.Get("before"))
 	hq.Limit, _ = strconv.Atoi(q.Get("limit"))
 	if hq.Limit <= 0 {
