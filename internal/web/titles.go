@@ -421,6 +421,14 @@ func (s *Server) shelfItemPage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "item", M{"Title": "Not found", "Nav": "books", "Missing": true, "BackURL": "/books", "BackText": "Back to Books"})
 		return
 	}
+	need := "books"
+	if it.MediaType == "game" {
+		need = "games"
+	}
+	if !permsOf(r).can(need) {
+		s.forbidden(w, r, need)
+		return
+	}
 	nav, backURL, backText := "books", "/books", "Back to Books"
 	if it.MediaType == "game" {
 		nav, backURL, backText = "games", "/games", "Back to Games"

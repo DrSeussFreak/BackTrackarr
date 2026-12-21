@@ -349,6 +349,7 @@ const (
 
 func (s *Server) pickCard(ctx context.Context, user string) (any, error) {
 	all, err := s.st.WatchItems(ctx, 0, user)
+	all = s.libFilterFor(ctx, permsIn(ctx)).watchItems(all)
 	if err != nil {
 		return nil, err
 	}

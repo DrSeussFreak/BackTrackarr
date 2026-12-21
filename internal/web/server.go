@@ -346,6 +346,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	user := r.URL.Query().Get("user")
 	tm := newSteps()
 	stats, updating := s.st.StatsNow(r.Context(), user)
+	stats = s.libFilterOf(r).stats(stats)
 	tm.mark("stats")
 	recent, err := s.st.History(r.Context(), store.HistoryQuery{User: user, Limit: 15, Hidden: permsOf(r).hiddenLibList()})
 	if err != nil {
@@ -754,6 +755,7 @@ func (s *Server) apiUpNext(w http.ResponseWriter, r *http.Request) {
 // X-Stats-Updating says newer totals are on the way.
 func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
 	st, updating := s.st.StatsNow(r.Context(), r.URL.Query().Get("user"))
+	st = s.libFilterOf(r).stats(st)
 	if updating {
 		w.Header().Set("X-Stats-Updating", "1")
 	}
@@ -779,7 +781,13 @@ func (s *Server) apiExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", `attachment; filename="backtrackarr-export-`+time.Now().Format("20060102")+`.ndjson"`)
 	enc := json.NewEncoder(w)
-	if err := s.st.ExportPlays(r.Context(), func(p store.PlayRow) error { return enc.Encode(p) }); err != nil {
+	lf := s.libFilterOf(r)
+	if err := s.st.ExportPlays(r.Context(), func(p store.PlayRow) error {
+		if lf.play(p.Media) {
+			return nil
+		}
+		return enc.Encode(p)
+	}); err != nil {
 		s.log.Error("export", "err", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
+	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
@@ -249,4 +250,65 @@ func (f *libFilter) card(v any) any {
 		return &n
 	}
 	return v
+}
+
+// named: a name in a list (a show, or a movie as "Title (Year)").
+func (f *libFilter) named(name string) bool {
+	if f == nil {
+		return false
+	}
+	if f.show(name) || f.movie(name, 0) {
+		return true
+	}
+	if i := strings.LastIndex(name, " ("); i > 0 && strings.HasSuffix(name, ")") {
+		var y int
+		if _, err := fmt.Sscan(name[i+2:len(name)-1], &y); err == nil {
+			return f.movie(name[:i], y)
+		}
+	}
+	return false
+}
+
+func (f *libFilter) names(in []store.NameCount) []store.NameCount {
+	var out []store.NameCount
+	for _, n := range in {
+		if !f.named(n.Name) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// stats leaves hidden titles out of the named lists, on a copy.
+func (f *libFilter) stats(st *store.Stats) *store.Stats {
+	if f == nil || st == nil {
+		return st
+	}
+	c := *st
+	c.TopShows, c.TopMovies, c.Rewatched = f.names(st.TopShows), f.names(st.TopMovies), f.names(st.Rewatched)
+	return &c
+}
+
+func (f *libFilter) watchItems(in []store.WatchItem) []store.WatchItem {
+	if f == nil {
+		return in
+	}
+	var out []store.WatchItem
+	for _, it := range in {
+		if !f.kind(it.Kind, it.Title, it.Year) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// play: a play of something only in hidden libraries.
+func (f *libFilter) play(m model.Media) bool {
+	if f == nil {
+		return false
+	}
+	if m.Kind == "episode" {
+		return f.show(m.ShowTitle)
+	}
+	return m.Kind == "movie" && f.movie(m.Title, m.Year)
 }

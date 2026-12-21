@@ -725,7 +725,7 @@ func (s *Server) forbidden(w http.ResponseWriter, r *http.Request, need string) 
 		if perm, ok := s.knownPerm(r.Context(), need); ok {
 			data["NeedLabel"] = perm.Label
 			if perm.Group == groupLibraries {
-				data["NeedLabel"] = "The " + perm.Label + " library"
+				data["NeedLabel"] = "This Plex library" // its name stays hidden too
 			}
 		}
 		s.render(withThemeUser(w, r), "noaccess", data)

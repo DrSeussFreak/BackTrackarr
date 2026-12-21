@@ -227,7 +227,7 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listM3U(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	l, err := s.st.GetList(r.Context(), id)
-	if err != nil || l == nil {
+	if err != nil || l == nil || permsOf(r).libHidden(l.SectionID) {
 		http.NotFound(w, r)
 		return
 	}

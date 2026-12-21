@@ -559,7 +559,7 @@ func TestPlexLibraryPermissions(t *testing.T) {
 	s.forgetPerms()
 	check := func(who string) {
 		t.Helper()
-		if w := kim.get("/title/2"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Private") {
+		if w := kim.get("/title/2"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "This Plex library") || strings.Contains(w.Body.String(), "Private") {
 			t.Errorf("%s: hidden title page: %d", who, w.Code)
 		}
 		if w := kim.get("/title/1"); w.Code != http.StatusOK {
@@ -630,7 +630,7 @@ func TestHiddenShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	kim := signIn(t, h, "10.9.4.2", "kim", "kim-password-1")
-	if w := kim.get("/show?t=Secret+Show"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Kids") {
+	if w := kim.get("/show?t=Secret+Show"); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "Kids") {
 		t.Fatalf("hidden show page: %d", w.Code)
 	}
 	if w := kim.do("GET", "/api/show?t=Secret+Show", nil, nil); w.Code != http.StatusForbidden {

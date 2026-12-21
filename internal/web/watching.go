@@ -208,6 +208,7 @@ func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID 
 		s.fail(w, err)
 		return
 	}
+	all = s.libFilterOf(r).watchItems(all)
 	f := r.URL.Query().Get("show")
 	items := watchFilter(all, f)
 	// Imported watchlists can hold thousands of titles: show them a page at a time.
