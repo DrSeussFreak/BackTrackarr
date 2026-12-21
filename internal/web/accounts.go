@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -128,7 +129,7 @@ func (s *Server) inviteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("invite made", "by", me(r), "role", role)
-	s.renderPeople(w, r, M{"NewLink": s.privateURL(r) + "/join/" + code, "NewNote": in.Note})
+	s.showLinkOnce(w, r, s.privateURL(r)+"/join/"+code, in.Note, false)
 }
 
 func (s *Server) inviteDrop(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +154,7 @@ func (s *Server) personReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.renderPeople(w, r, M{"NewLink": s.privateURL(r) + "/join/" + code, "NewNote": "New password for " + a.Shown(), "Reset": true})
+	s.showLinkOnce(w, r, s.privateURL(r)+"/join/"+code, "New password for "+a.Shown(), true)
 }
 
 func (s *Server) joinData(r *http.Request, in *store.Invite, msg string) M {
@@ -450,7 +451,35 @@ func cmpOrRole(names map[string]string, id string) string {
 	return id
 }
 
-func (s *Server) peoplePage(w http.ResponseWriter, r *http.Request) { s.renderPeople(w, r, nil) }
+func (s *Server) peoplePage(w http.ResponseWriter, r *http.Request) {
+	extra := M{}
+	if c, err := r.Cookie(newLinkCookie); err == nil {
+		s.setCookie(w, r, newLinkCookie, "", 0) // shown once
+		if v, err := url.QueryUnescape(c.Value); err == nil {
+			if parts := strings.SplitN(v, "\n", 3); len(parts) == 3 {
+				extra["Reset"], extra["NewNote"], extra["NewLink"] = parts[0] == "1", parts[1], parts[2]
+			}
+		}
+	}
+	s.renderPeople(w, r, extra)
+}
+
+// newLinkCookie carries a just-made link to the People page for one view,
+// so refreshing the page can't make another link.
+const newLinkCookie = "bt_newlink"
+
+func (s *Server) showLinkOnce(w http.ResponseWriter, r *http.Request, link, note string, reset bool) {
+	flag := "0"
+	if reset {
+		flag = "1"
+	}
+	s.setCookie(w, r, newLinkCookie, url.QueryEscape(flag+"\n"+strings.ReplaceAll(note, "\n", " ")+"\n"+link), time.Minute)
+	if wantsJSON(r) {
+		writeJSON(w, M{"ok": true, "link": link})
+		return
+	}
+	back(w, r, "/people#new-link")
+}
 
 // editable finds the account named in the path that this person may change:
 // not the owner, and not themself (so nobody locks themself out or raises

@@ -202,8 +202,14 @@ var inviteLink = regexp.MustCompile(`/join/([A-Za-z0-9_-]+)`)
 func TestInviteJoinAndOwnSignIn(t *testing.T) {
 	_, h, st := newPermServer(t)
 	owner := signIn(t, h, "10.9.0.4", "admin", "s3cret-owner")
-	w := owner.form("/people/invite", url.Values{"role": {"member"}, "note": {"Sam"}, "plex_user": {"sam"}})
+	if w := owner.form("/people/invite", url.Values{"role": {"member"}, "note": {"Sam"}, "plex_user": {"sam"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("making an invite should move on to the People page: %d", w.Code)
+	}
+	w := owner.get("/people")
 	m := inviteLink.FindStringSubmatch(w.Body.String())
+	if again := owner.get("/people"); inviteLink.MatchString(again.Body.String()) {
+		t.Fatal("the new link should show once")
+	}
 	if m == nil {
 		t.Fatalf("no invite link on the page: %d", w.Code)
 	}
