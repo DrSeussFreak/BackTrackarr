@@ -163,14 +163,18 @@ func TestNewDownloadsAreUpgradedButNeverWhileWatched(t *testing.T) {
 		return b
 	}
 	// Someone is watching it: the search waits.
+	px.mu.Lock() // the app polls the fake Plex in the background
 	px.sessions = []any{map[string]any{"type": "episode", "grandparentTitle": "Animal Control", "parentIndex": 5, "index": 10, "title": "x"}}
+	px.mu.Unlock()
 	e.upgradeAfterImport(ctx, "sonarr", ep("NTb", false))
 	e.RunPendingUpgrades(ctx)
 	if len(son.commands) != 0 || e.PendingUpgradeCount(ctx) != 1 {
 		t.Fatalf("searched while watched: %v", son.commands)
 	}
 	// They stop: it searches, once.
+	px.mu.Lock()
 	px.sessions = nil
+	px.mu.Unlock()
 	e.RunPendingUpgrades(ctx)
 	e.RunPendingUpgrades(ctx)
 	if len(son.commands) != 1 || !strings.Contains(son.commands[0], `"episodeIds":[701]`) || e.PendingUpgradeCount(ctx) != 0 {
