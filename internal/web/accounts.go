@@ -339,7 +339,7 @@ func (s *Server) roleExists(ctx context.Context, id string) bool {
 
 func groupPerms(rows []permRow) []permGroup {
 	var out []permGroup
-	for _, g := range []string{groupSee, groupDo, groupAdmin} {
+	for _, g := range []string{groupSections, groupSee, groupDo, groupAdmin} {
 		pg := permGroup{Name: g}
 		for _, p := range rows {
 			if p.Group == g {

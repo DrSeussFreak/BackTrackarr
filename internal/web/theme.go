@@ -676,8 +676,9 @@ func noCSSRequested(w http.ResponseWriter) bool {
 func (s *Server) themeLayout(w http.ResponseWriter, data M) {
 	t, _, ver := s.themeFor(context.Background(), themeUserOf(w))
 	data["Brand"] = t.brand()
-	data["Hide"] = hideSet(t.Hidden)
-	data["HideSections"] = themeSections(t) // the editor in the shortcuts panel; Appearance passes the same
+	user := themeUserOf(w)
+	data["Hide"] = s.withDenied(context.Background(), user, hideSet(t.Hidden))
+	data["HideSections"] = s.allowedSections(context.Background(), user, themeSections(t)) // the editor in the shortcuts panel; Appearance passes the same
 	if nav, _ := data["Nav"].(string); sectionLabel(nav) != "" {
 		data["SectionKey"], data["SectionLabel"] = nav, sectionLabel(nav)
 	}
@@ -787,7 +788,7 @@ func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t := themeFromForm(r)
 	if h, ok := hiddenFromForm(r); ok {
-		t.Hidden = cleanHidden(h)
+		t.Hidden = s.dropDenied(ctx, user, cleanHidden(h))
 	} else { // a post without the Sections group keeps what was hidden
 		cur, _, _ := s.themeFor(ctx, user)
 		t.Hidden = cur.Hidden
@@ -871,7 +872,7 @@ func (s *Server) appearancePage(w http.ResponseWriter, r *http.Request) {
 	presets, _ := json.Marshal(themePresets())
 	s.render(w, "appearance", M{"Title": "Appearance", "Nav": "appearance", "Theme": t, "Colours": themeColourFields(t),
 		"Fonts": themeFonts, "Sizes": themeSizes, "PresetSections": themePresetSections(), "PresetCount": len(themePresets()), "PresetsJSON": string(presets),
-		"HideSections": themeSections(t),
+		"HideSections": s.allowedSections(ctx, user, themeSections(t)),
 		"DefaultJSON":  mustJSON(defaultTheme()), "SiteCSS": site, "UserCSS": userCSS, "Me": user, "SignIn": user != "" && s.authEnabled(ctx),
 		"DefaultTitle": defaultTitle, "MaxTitle": maxTitle,
 		"Flash": takeFlash(w, r)})

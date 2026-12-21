@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -321,5 +323,94 @@ func TestPatternRegexp(t *testing.T) {
 		if !re.MatchString(ok[0]) || re.MatchString(ok[1]) {
 			t.Errorf("%s → %s", pat, re)
 		}
+	}
+}
+
+// TestSectionPermissions: a section someone may not use is gone for them
+// everywhere (menu, Appearance, /api/sections, /api/me) and its pages are
+// refused; allowing it brings it back.
+func TestSectionPermissions(t *testing.T) {
+	_, h, st := newPermServer(t)
+	ctx := context.Background()
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	a, _ := st.GetAccount(ctx, "kim")
+	a.Denies = []string{"books"}
+	if err := st.UpdateAccount(ctx, *a); err != nil {
+		t.Fatal(err)
+	}
+	kim := signIn(t, h, "10.9.1.1", "kim", "kim-password-1")
+	for _, path := range []string{"/books", "/recs"} { // Books denied; For you isn't in Member
+		if w := kim.get(path); w.Code != http.StatusForbidden {
+			t.Errorf("GET %s: %d", path, w.Code)
+		}
+	}
+	if w := kim.get("/games"); w.Code != http.StatusOK {
+		t.Errorf("GET /games: %d", w.Code)
+	}
+	body := kim.get("/history").Body.String()
+	for _, link := range []string{`href="/books"`, `href="/recs"`} {
+		if strings.Contains(body, link) {
+			t.Errorf("menu still links %s", link)
+		}
+	}
+	if !strings.Contains(body, `href="/games"`) {
+		t.Error("menu lost Games, which is allowed")
+	}
+	if strings.Contains(kim.get("/appearance").Body.String(), `name="show" value="books"`) {
+		t.Error("Appearance offers to show a section they may not use")
+	}
+	for _, api := range []string{"/api/sections", "/api/me"} {
+		var got struct {
+			Hidden []string `json:"hidden"`
+		}
+		w := kim.do("GET", api, nil, nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s: %v", api, err)
+		}
+		if !slices.Contains(got.Hidden, "books") || !slices.Contains(got.Hidden, "recs") || slices.Contains(got.Hidden, "games") {
+			t.Errorf("%s hidden = %v", api, got.Hidden)
+		}
+	}
+	// Saving their sections doesn't store the denied one as their own choice.
+	kim.form("/sections", url.Values{"sections_form": {"1"}, "show": {"watchlist", "calendar", "library", "games", "comics"}})
+	// Allowed again: it comes back.
+	a.Denies = nil
+	a.Grants = []string{"recs"}
+	if err := st.UpdateAccount(ctx, *a); err != nil {
+		t.Fatal(err)
+	}
+	owner := signIn(t, h, "10.9.1.2", "admin", "s3cret-owner")
+	owner.form("/people/kim", url.Values{"display": {"Kim"}}) // any save clears the cached permissions
+	for _, path := range []string{"/books", "/recs"} {
+		if w := kim.get(path); w.Code != http.StatusOK {
+			t.Errorf("allowed again, GET %s: %d", path, w.Code)
+		}
+	}
+	if !strings.Contains(kim.get("/history").Body.String(), `href="/books"`) {
+		t.Error("Books didn't come back to the menu")
+	}
+}
+
+// The first release stored one "shelf" permission for books, games and
+// comics; it still means all three.
+func TestOldShelfPermission(t *testing.T) {
+	s, _, st := newPermServer(t)
+	ctx := context.Background()
+	if err := st.SaveRole(ctx, store.Role{ID: "old", Name: "Old", Perms: []string{"shelf", "home"}}); err != nil {
+		t.Fatal(err)
+	}
+	addAccount(t, st, "lee", "old", "lee-password-1")
+	p := s.permsFor(ctx, "lee")
+	if !p.can("books") || !p.can("games") || !p.can("comics") || !p.can("home") {
+		t.Fatalf("old shelf role: %+v", p.has)
+	}
+	// A Member role saved by the first release loses For you.
+	if err := st.SaveRole(ctx, store.Role{ID: roleMember, Name: "Member", Perms: []string{"shelf", "recs", "home"}}); err != nil {
+		t.Fatal(err)
+	}
+	s.forgetPerms()
+	addAccount(t, st, "max", roleMember, "max-password-1")
+	if p := s.permsFor(ctx, "max"); p.can("recs") || !p.can("books") {
+		t.Fatalf("old member role: %+v", p.has)
 	}
 }

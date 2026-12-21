@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -27,21 +28,27 @@ type Perm struct {
 
 // Groups, in the order the People page shows them.
 const (
-	groupSee   = "See"
-	groupDo    = "Do"
-	groupAdmin = "Run the app"
+	groupSections = "Sections"
+	groupSee      = "See"
+	groupDo       = "Do"
+	groupAdmin    = "Run the app"
 )
 
 var allPerms = []Perm{
+	// Sections: one each, keyed like the sections people can hide. A section
+	// someone may not use is hidden for them everywhere, as if they hid it.
+	{"watchlist", groupSections, "Watchlist", "See the watchlist.", true},
+	{"calendar", groupSections, "Calendar", "What airs and releases soon.", true},
+	{"recs", groupSections, "For you", "Suggestions of what to watch.", false},
+	{"streaming", groupSections, "Streaming", "The Streaming page.", false},
+	{"library", groupSections, "Library", "Browse the library, lists, search and title pages.", true},
+	{"books", groupSections, "Books", "Books and audiobooks.", true},
+	{"games", groupSections, "Games", "Games.", true},
+	{"comics", groupSections, "Comics", "Comics.", true},
+
 	{"home", groupSee, "Home", "The Home page with their own totals.", true},
 	{"history", groupSee, "Their own history", "Their plays and totals. Linked to a Plex person on the People page.", true},
 	{"history.everyone", groupSee, "Everyone's history", "Other people's plays, totals and what they are watching now.", false},
-	{"watchlist", groupSee, "Watchlist", "See the watchlist.", true},
-	{"calendar", groupSee, "Calendar", "What airs and releases soon.", true},
-	{"recs", groupSee, "For you", "Suggestions of what to watch.", true},
-	{"library", groupSee, "Library and search", "Browse the library, lists, years, search and title pages.", true},
-	{"shelf", groupSee, "Books, games and comics", "The Books, Games and Comics pages.", true},
-	{"streaming", groupSee, "Streaming", "The Streaming page.", false},
 
 	{"requests", groupDo, "Ask for things", "Make requests: a title to add, a download, or more access.", true},
 	{"appearance", groupDo, "Their own look", "Theme, Home layout and which sections they see. Only changes what they see.", true},
@@ -216,10 +223,10 @@ var routePerms = map[string]string{
 	"GET /api/library/export":              "library.manage",
 
 	// Books, games, comics.
-	"GET /books":             "shelf",
-	"GET /games":             "shelf",
-	"GET /comics":            "shelf",
-	"GET /comics/{id}":       "shelf",
+	"GET /books":             "books",
+	"GET /games":             "games",
+	"GET /comics":            "comics",
+	"GET /comics/{id}":       "comics",
 	"POST /books/import":     "import",
 	"POST /games/import":     "import",
 	"POST /comics/import":    "import",
@@ -457,6 +464,17 @@ func (s *Server) roles(ctx context.Context) ([]store.Role, error) {
 		}
 		saved = defaultRoles()
 	}
+	for i := range saved { // the first release had one "shelf" for all three
+		if j := slices.Index(saved[i].Perms, "shelf"); j >= 0 {
+			saved[i].Perms = append(slices.Delete(saved[i].Perms, j, j+1), "books", "games", "comics")
+			if saved[i].ID == roleMember { // and gave Members For you, which is no longer a default
+				saved[i].Perms = slices.DeleteFunc(saved[i].Perms, func(k string) bool { return k == "recs" })
+			}
+			if err := s.st.SaveRole(ctx, saved[i]); err != nil {
+				return nil, err
+			}
+		}
+	}
 	all := make([]string, 0, len(allPerms))
 	for _, p := range allPerms {
 		all = append(all, p.Key)
@@ -522,6 +540,14 @@ func (s *Server) loadPerms(ctx context.Context, user string) permSet {
 	}
 	for _, k := range a.Denies {
 		delete(p.has, k)
+	}
+	if p.has["shelf"] { // the first release had one permission for all three
+		delete(p.has, "shelf")
+		for _, k := range []string{"books", "games", "comics"} {
+			if !slices.Contains(a.Denies, k) {
+				p.has[k] = true
+			}
+		}
 	}
 	return p
 }

@@ -83,8 +83,10 @@ type Option struct {
 // part as blocks.
 func (s *Server) renderBlocks(w http.ResponseWriter, page string, data M) {
 	t, _, _ := s.themeFor(context.Background(), themeUserOf(w))
-	hidden := hiddenList(hideSet(t.Hidden))
-	data["Alerts"] = s.eng.Alerts(context.Background())
+	hidden := hiddenList(s.withDenied(context.Background(), themeUserOf(w), hideSet(t.Hidden)))
+	if s.permsFor(context.Background(), themeUserOf(w)).can("health") {
+		data["Alerts"] = s.eng.Alerts(context.Background())
+	}
 	setDisplayNames(s.eng.DisplayNames(context.Background()))
 	s.themeLayout(w, data)
 	var buf bytes.Buffer

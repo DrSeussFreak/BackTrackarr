@@ -67,7 +67,55 @@ func hideSet(keys []string) map[string]bool {
 // site's when they have no look of their own.
 func (s *Server) hiddenFor(ctx context.Context, user string) map[string]bool {
 	t, _, _ := s.themeFor(ctx, user)
-	return hideSet(t.Hidden)
+	return s.withDenied(ctx, user, hideSet(t.Hidden))
+}
+
+// withDenied adds the sections the person may not use: those are hidden
+// for them everywhere, and they can't show them again.
+func (s *Server) withDenied(ctx context.Context, user string, h map[string]bool) map[string]bool {
+	if user == "" {
+		return h
+	}
+	p := s.permsFor(ctx, user)
+	for _, sec := range sections {
+		if !p.can(sec.Key) {
+			h[sec.Key] = true
+		}
+	}
+	return h
+}
+
+// dropDenied takes the sections the person may not use out of their own
+// hidden list: they aren't shown those boxes, and if they are allowed one
+// later it should appear rather than stay hidden by a choice they never made.
+func (s *Server) dropDenied(ctx context.Context, user string, list []string) []string {
+	if user == "" {
+		return list
+	}
+	p := s.permsFor(ctx, user)
+	var out []string
+	for _, k := range list {
+		if p.can(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// allowedSections leaves out the sections the person may not use, for the
+// show and hide choices.
+func (s *Server) allowedSections(ctx context.Context, user string, in []themeSection) []themeSection {
+	if user == "" {
+		return in
+	}
+	p := s.permsFor(ctx, user)
+	var out []themeSection
+	for _, ts := range in {
+		if p.can(ts.Key) {
+			out = append(out, ts)
+		}
+	}
+	return out
 }
 
 // hidden is what the person making this request has hidden.
@@ -229,7 +277,7 @@ func (s *Server) sectionsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	t, siteCSS, _ := s.themeFor(ctx, user)
 	if h, ok := hiddenFromForm(r); ok {
-		t.Hidden = cleanHidden(h)
+		t.Hidden = s.dropDenied(ctx, user, cleanHidden(h))
 	} else if key := r.FormValue("key"); sectionLabel(key) != "" {
 		h := hideSet(t.Hidden)
 		h[key] = r.FormValue("hide") != "0"

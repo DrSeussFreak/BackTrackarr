@@ -261,22 +261,22 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
 	p := s.permsFor(context.Background(), themeUserOf(w))
 	s.limitToOwn(p, data)
+	data["Can"] = p.canMap()
+	data["MeName"] = p.shown
 	if pj, app := w.(pageJSONWriter); app {
 		if _, has := pageFields[page]; (pj.blocks || !has) && page != "login" && page != "mfa" {
 			s.renderBlocks(w, page, data)
 			return
 		}
 		t, _, _ := s.themeFor(context.Background(), themeUserOf(w))
-		data["Hidden"] = hiddenList(hideSet(t.Hidden)) // the apps hide the same sections
+		data["Hidden"] = hiddenList(s.withDenied(context.Background(), themeUserOf(w), hideSet(t.Hidden))) // the apps hide the same sections
 		renderPageJSON(w, page, data)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data["Can"] = p.canMap()
 	if deny := s.denyRules(p, s.adminMux); len(deny) > 0 {
 		data["Deny"] = deny
 	}
-	data["MeName"] = p.shown
 	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" && p.can("health") {
 		data["Alerts"] = s.eng.Alerts(context.Background())
 	}
