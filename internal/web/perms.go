@@ -111,14 +111,15 @@ var routePerms = map[string]string{
 	"GET /no-access":                        permAnyone,
 
 	// Requests.
-	"GET /requests":               "requests",
-	"POST /requests":              "requests",
-	"POST /requests/{id}/cancel":  "requests",
-	"GET /api/requests":           "requests",
-	"POST /api/requests":          "requests",
-	"POST /requests/{id}/approve": "requests.manage",
-	"POST /requests/auto":         "requests.manage",
-	"POST /requests/{id}/deny":    "requests.manage",
+	"GET /requests":                "requests",
+	"POST /requests":               "requests",
+	"POST /requests/{id}/cancel":   "requests",
+	"GET /api/requests":            "requests",
+	"POST /api/requests":           "requests",
+	"POST /api/requests/{id}/{do}": "requests", // approve and deny check requests.manage
+	"POST /requests/{id}/approve":  "requests.manage",
+	"POST /requests/auto":          "requests.manage",
+	"POST /requests/{id}/deny":     "requests.manage",
 
 	// People and roles.
 	"GET /people":                    "people",
@@ -290,6 +291,9 @@ var routePerms = map[string]string{
 	"POST /backup":                       "health",
 	"GET /api/plex/health":               "health",
 	"GET /api/notices":                   "notifications",
+	"GET /api/notices/center":            "notifications",
+	"GET /api/notices/{id}":              "notifications",
+	"POST /api/notices/{id}":             "notifications",
 	"GET /notices":                       "notifications",
 	"GET /notices/kinds":                 "notifications",
 	"GET /notices/{id}":                  "notifications",

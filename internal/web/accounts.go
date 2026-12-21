@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -845,20 +846,31 @@ func (s *Server) requestCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) requestDecide(w http.ResponseWriter, r *http.Request, status string) {
-	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	rq, err := s.st.GetRequest(ctx, id)
-	if err != nil || rq == nil {
-		s.flash(w, r, "/requests", "That request no longer exists.")
-		return
-	}
-	answer := cutText(strings.TrimSpace(r.FormValue("answer")), 500)
-	if ok, err := s.st.DecideRequest(ctx, id, status, answer, me(r)); err != nil {
+	msg, err := s.decideRequest(r, id, status, r.FormValue("answer"))
+	if err != nil && !errors.Is(err, errRequestGone) {
 		s.fail(w, err)
 		return
+	}
+	s.flash(w, r, "/requests", msg)
+}
+
+// errRequestGone: the request was deleted or answered already.
+var errRequestGone = errors.New("request gone")
+
+// decideRequest approves or turns down a request and says so. Approving a
+// request for access gives the permission to the person who asked.
+func (s *Server) decideRequest(r *http.Request, id int64, status, answer string) (string, error) {
+	ctx := r.Context()
+	rq, err := s.st.GetRequest(ctx, id)
+	if err != nil || rq == nil {
+		return "That request no longer exists.", errRequestGone
+	}
+	answer = cutText(strings.TrimSpace(answer), 500)
+	if ok, err := s.st.DecideRequest(ctx, id, status, answer, me(r)); err != nil {
+		return "", err
 	} else if !ok {
-		s.flash(w, r, "/requests", "Someone already answered that request.")
-		return
+		return "Someone already answered that request.", errRequestGone
 	}
 	msg := "Approved."
 	if status == "denied" {
@@ -873,8 +885,7 @@ func (s *Server) requestDecide(w http.ResponseWriter, r *http.Request, status st
 					a.Grants = append(without(a.Grants, rq.Perm), rq.Perm)
 				}
 				if err := s.st.UpdateAccount(ctx, *a); err != nil {
-					s.fail(w, err)
-					return
+					return "", err
 				}
 				s.forgetPerms()
 				msg = "Approved: " + a.Shown() + " can now use " + pm.Label + "."
@@ -884,7 +895,7 @@ func (s *Server) requestDecide(w http.ResponseWriter, r *http.Request, status st
 	verb := map[string]string{"approved": "approved", "denied": "turned down"}[status]
 	n := core.Notice{Event: "request", Title: "Request " + verb + ": " + rq.Title, Description: answer, URL: s.privateURL(r) + "/requests", Person: rq.User}
 	s.eng.Notify(n)
-	s.flash(w, r, "/requests", msg)
+	return msg, nil
 }
 
 func without(list []string, v string) []string {
@@ -897,21 +908,49 @@ func without(list []string, v string) []string {
 	return out
 }
 
+// apiRequests lists your own requests, or with all=1 everyone's for those
+// who answer them, with what can be asked for.
 func (s *Server) apiRequests(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := permsOf(r)
+	manage := p.can("requests.manage")
 	who := me(r)
-	if permsOf(r).can("requests.manage") && r.URL.Query().Get("all") == "1" {
+	if manage && r.URL.Query().Get("all") == "1" {
 		who = ""
 	}
-	list, err := s.st.Requests(r.Context(), who, 200)
+	list, err := s.st.Requests(ctx, who, 200)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	if list == nil {
-		list = []store.Request{}
+	names := map[string]string{s.cfg.AdminUser: s.cfg.AdminUser}
+	if as, err := s.st.Accounts(ctx); err == nil {
+		for _, a := range as {
+			names[a.Name] = a.Shown()
+		}
+	}
+	items := []apiRequestRow{}
+	for _, rq := range list {
+		row := apiRequestRow{Request: rq, KindLabel: requestKindLabel(rq.Kind), Who: cmpOrRole(names, rq.User), Mine: rq.User == me(r)}
+		if strings.HasPrefix(rq.Perm, libPrefix) && !p.can(rq.Perm) {
+			row.Title = "" // a hidden library's name never shows
+		} else if pm, ok := s.knownPerm(ctx, rq.Perm); ok {
+			row.PermLabel = pm.Label
+		}
+		items = append(items, row)
+	}
+	kinds := []M{}
+	for _, k := range requestKinds {
+		kinds = append(kinds, M{"key": k.Key, "label": k.Label, "hint": k.Hint})
+	}
+	askable := []M{}
+	for _, pm := range allPerms {
+		if !p.can(pm.Key) && pm.Group != groupAdmin {
+			askable = append(askable, M{"key": pm.Key, "label": pm.Label})
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"items": list})
+	writeJSON(w, M{"items": items, "manage": manage, "kinds": kinds, "askable": askable, "auto": s.autoApproveOn(ctx, me(r))})
 }
 
 func cutText(v string, n int) string {

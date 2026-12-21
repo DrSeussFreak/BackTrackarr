@@ -162,7 +162,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r)), "names": shownNames(),
-		"user": p.user, "admin": p.admin, "can": can})
+		"user": p.user, "admin": p.admin, "can": can, "shown": p.shown, "hidden_libraries": p.hiddenLibList(), "unread_notices": s.unreadFor(r.Context(), p)})
 }
 
 func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
@@ -366,4 +366,12 @@ func (s *Server) apiMark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, M{"ok": true, "message": "Marking " + req.Show + " as watched. It finishes in the background."})
+}
+
+// unreadFor is the bell's number, for those who may see notices.
+func (s *Server) unreadFor(ctx context.Context, p permSet) int {
+	if p.user == "" || !p.can("notifications") {
+		return 0
+	}
+	return s.unreadNotices(ctx, p.user)
 }

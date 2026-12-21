@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -225,16 +226,28 @@ func (s *Server) noticeDismissAll(w http.ResponseWriter, r *http.Request) {
 
 // noticeKindSet changes one kind: on, silent, paused for a while, or muted.
 func (s *Server) noticeKindSet(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	key, do := r.FormValue("kind"), r.FormValue("do")
 	to := r.FormValue("back")
 	if !strings.HasPrefix(to, "/notices") {
 		to = "/notices/kinds"
 	}
+	msg, err := s.setKind(r.Context(), r.FormValue("kind"), r.FormValue("do"))
+	if err != nil && !errors.Is(err, errKindChoice) {
+		s.fail(w, err)
+		return
+	}
+	s.flash(w, r, to, msg)
+}
+
+// errKindChoice: the kind or what to do with it isn't known; the message
+// says which.
+var errKindChoice = errors.New("not a choice")
+
+// setKind turns one kind on, posts it silently, pauses it or mutes it, and
+// says so in words.
+func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 	k, ok := s.eng.KindInfo(ctx, key)
 	if !ok {
-		s.flash(w, r, to, "That kind of notice isn't known any more.")
-		return
+		return "That kind of notice isn't known any more.", errKindChoice
 	}
 	name := "\u201c" + k.Label + "\u201d from " + k.App
 	var err error
@@ -263,8 +276,7 @@ func (s *Server) noticeKindSet(w http.ResponseWriter, r *http.Request) {
 	default:
 		d, ok := pauseFor(strings.TrimPrefix(do, "pause:"))
 		if !ok {
-			s.flash(w, r, to, "Pick what to do with it first.")
-			return
+			return "Pick what to do with it first.", errKindChoice
 		}
 		if err = s.eng.SetMuted(ctx, key, false); err == nil {
 			err = s.eng.PauseKind(ctx, key, d)
@@ -276,11 +288,7 @@ func (s *Server) noticeKindSet(w http.ResponseWriter, r *http.Request) {
 			msg = "Paused " + name + " until you turn it back on. It is still listed here as paused."
 		}
 	}
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	s.flash(w, r, to, msg)
+	return msg, err
 }
 
 // noticeKindsPage is every app's kinds of notice, changeable in one place.

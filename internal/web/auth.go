@@ -206,13 +206,13 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		if !s.authEnabled(ctx) {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authKey{}, authInfo{User: s.cfg.AdminUser})))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authKey{}, authInfo{User: s.actAs(r, s.cfg.AdminUser)})))
 			return
 		}
 		// API tokens (scripts, dashboards).
 		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 			if user, _ := s.st.CheckAPIToken(ctx, store.HashSecret(strings.TrimPrefix(h, "Bearer "))); user != "" && s.activeUser(ctx, user) {
-				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authKey{}, authInfo{User: user})))
+				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authKey{}, authInfo{User: s.actAs(r, user)})))
 				return
 			}
 			http.Error(w, "invalid API token", http.StatusUnauthorized)
