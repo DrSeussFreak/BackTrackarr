@@ -19,7 +19,7 @@ import (
 // episode or movie its own page. Each page shows when it was watched and
 // offers Mark as watched.
 
-func (s *Server) routesTitles(admin *http.ServeMux) {
+func (s *Server) routesTitles(admin *routeMux) {
 	admin.HandleFunc("GET /show", s.showPage)
 	admin.HandleFunc("GET /title/{id}", s.titlePage)
 	admin.HandleFunc("GET /find", s.findTitle)

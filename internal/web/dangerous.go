@@ -16,7 +16,7 @@ import (
 // first, needs a typed confirmation, and makes a backup before it starts.
 // Only BackTrackarr's own database changes; Plex, Sonarr, Radarr and
 // connected services are never touched.
-func (s *Server) routesDangerous(admin *http.ServeMux) {
+func (s *Server) routesDangerous(admin *routeMux) {
 	admin.HandleFunc("GET /settings/dangerous", s.dangerousPage)
 	admin.HandleFunc("POST /settings/dangerous/purge", s.dangerousPurge)
 	admin.HandleFunc("POST /settings/dangerous/dedupe", s.dangerousDedupe)

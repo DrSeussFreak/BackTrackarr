@@ -16,7 +16,7 @@ import (
 // session; scripts can use an API token. Everything here reads, except
 // POST /api/mark, which does what the Mark as watched button does.
 
-func (s *Server) routesAppAPI(admin *http.ServeMux) {
+func (s *Server) routesAppAPI(admin *routeMux) {
 	admin.HandleFunc("GET /api/me", s.apiMe)
 	admin.HandleFunc("GET /api/sections", s.apiSections)
 	admin.HandleFunc("GET /api/recs", s.apiRecs)
@@ -144,8 +144,25 @@ func (s *Server) apiUser(r *http.Request, def string) string {
 
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	people, def := s.people(r.Context())
+	p := permsOf(r)
+	if !p.can("history.everyone") { // only their own Plex person
+		mine := []apiPerson{}
+		for _, x := range people {
+			if x.Name == p.plexUser {
+				mine = append(mine, x)
+			}
+		}
+		people, def = mine, p.plexUser
+	}
+	var can []string
+	for _, x := range allPerms {
+		if p.can(x.Key) {
+			can = append(can, x.Key)
+		}
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r)), "names": shownNames()})
+	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r)), "names": shownNames(),
+		"user": p.user, "admin": p.admin, "can": can})
 }
 
 func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {

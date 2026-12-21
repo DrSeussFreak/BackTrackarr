@@ -14,7 +14,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/throttle"
 )
 
-func (s *Server) routesSettings(admin *http.ServeMux) {
+func (s *Server) routesSettings(admin *routeMux) {
 	admin.HandleFunc("GET /settings", s.settingsPage)
 	admin.HandleFunc("GET /settings/ai-models", s.settingsModels)
 	admin.HandleFunc("POST /settings/ai-models/refresh", s.settingsModelsRefresh)
@@ -151,7 +151,13 @@ func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request) {
 		if was, ok := r.PostForm["was_"+c.Key]; ok && posted == strings.TrimSpace(was[0]) {
 			continue
 		}
-		if c.Key == "ADMIN_USER" && posted != cur && s.mfaEnabled(r.Context()) {
+		if c.Key == "ADMIN_USER" && posted != cur {
+			if a, _ := s.st.GetAccount(r.Context(), posted); a != nil {
+				s.flash(w, r, settingsReturn(r), "Nothing was saved. Someone on the People page already signs in as "+posted+".")
+				return
+			}
+		}
+		if c.Key == "ADMIN_USER" && posted != cur && s.mfaEnabled(r.Context(), s.cfg.AdminUser) {
 			s.flash(w, r, settingsReturn(r), "Nothing was saved. Turn off two-step sign-in and passkeys before changing the username.")
 			return
 		}
@@ -382,7 +388,7 @@ func (s *Server) settingsImport(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue // only known settings, never DATA_DIR or the like
 		}
-		if k == "ADMIN_USER" && s.mfaEnabled(r.Context()) {
+		if k == "ADMIN_USER" && s.mfaEnabled(r.Context(), s.cfg.AdminUser) {
 			continue // two-step sign-in and passkeys belong to the current username
 		}
 		val, err := config.Validate(c, v)

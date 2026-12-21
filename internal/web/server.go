@@ -60,6 +60,9 @@ type Server struct {
 	Throttle *throttle.Transport
 	uploads  uploads
 	autosave autosaveState
+
+	perms    permCache // what each person may do
+	adminMux *routeMux // every route behind sign-in
 }
 
 var funcs = template.FuncMap{
@@ -182,7 +185,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["onwatchlist"] = func(kind, title string, year int) bool {
 		return s.watchingFor(context.Background(), kind, title, year) != 0
 	}
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous", "appearance", "frontarr"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous", "appearance", "frontarr", "accounts", "requests", "join", "noaccess"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -205,7 +208,8 @@ func (s *Server) Handler() http.Handler {
 		io.WriteString(w, "ok")
 	})
 
-	admin := http.NewServeMux()
+	admin := newRouteMux()
+	s.adminMux = admin
 	admin.HandleFunc("GET /{$}", s.dashboard)
 	admin.HandleFunc("POST /home/layout", s.homeSave)
 	admin.HandleFunc("POST /home/layout/reset", s.homeReset)
@@ -246,14 +250,17 @@ func (s *Server) Handler() http.Handler {
 	s.routesRatings(admin)
 	s.routesWatching(root, admin)
 	s.routesTheme(root, admin)
-	root.Handle("/", s.guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.routesAccounts(root, admin)
+	root.Handle("/", s.guard(s.gate(admin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)
 		admin.ServeHTTP(asPageJSON(withThemeUser(w, r), r), r)
-	})))
+	}))))
 	return withNoCSS(root) // ?nocss=1 on any page: no theme or custom CSS
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data M) {
+	p := s.permsFor(context.Background(), themeUserOf(w))
+	s.limitToOwn(p, data)
 	if pj, app := w.(pageJSONWriter); app {
 		if _, has := pageFields[page]; (pj.blocks || !has) && page != "login" && page != "mfa" {
 			s.renderBlocks(w, page, data)
@@ -265,7 +272,12 @@ func (s *Server) render(w http.ResponseWriter, page string, data M) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" {
+	data["Can"] = p.canMap()
+	if deny := s.denyRules(p, s.adminMux); len(deny) > 0 {
+		data["Deny"] = deny
+	}
+	data["MeName"] = p.shown
+	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" && p.can("health") {
 		data["Alerts"] = s.eng.Alerts(context.Background())
 	}
 	setDisplayNames(s.eng.DisplayNames(context.Background())) // one small settings read: names change rarely, pages must agree

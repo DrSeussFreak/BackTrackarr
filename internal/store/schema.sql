@@ -468,6 +468,51 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   created_at INTEGER NOT NULL,
   last_used  INTEGER
 ) WITHOUT ROWID;
+-- ---------- people, roles and requests ----------
+-- The owner (ADMIN_USER) is not stored here: it always has every permission.
+-- grants and denies are JSON lists of permission names that override the role.
+CREATE TABLE IF NOT EXISTS accounts (
+  name       TEXT PRIMARY KEY,
+  display    TEXT    NOT NULL DEFAULT '',
+  password   TEXT    NOT NULL DEFAULT '',
+  role       TEXT    NOT NULL DEFAULT 'member',
+  plex_user  TEXT    NOT NULL DEFAULT '',
+  grants     TEXT    NOT NULL DEFAULT '[]',
+  denies     TEXT    NOT NULL DEFAULT '[]',
+  disabled   INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS roles (
+  id         TEXT PRIMARY KEY,
+  name       TEXT    NOT NULL,
+  perms      TEXT    NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS invites (
+  code_hash  TEXT PRIMARY KEY,
+  role       TEXT    NOT NULL,
+  plex_user  TEXT    NOT NULL DEFAULT '',
+  note       TEXT    NOT NULL DEFAULT '',
+  reset_for  TEXT    NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_by    TEXT    NOT NULL DEFAULT '',
+  used_at    INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS requests (
+  id         INTEGER PRIMARY KEY,
+  user       TEXT    NOT NULL,
+  kind       TEXT    NOT NULL,
+  title      TEXT    NOT NULL,
+  detail     TEXT    NOT NULL DEFAULT '',
+  perm       TEXT    NOT NULL DEFAULT '',
+  status     TEXT    NOT NULL DEFAULT 'waiting',
+  answer     TEXT    NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  decided_at INTEGER NOT NULL DEFAULT 0,
+  decided_by TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS requests_status ON requests(status, created_at);
 CREATE TABLE IF NOT EXISTS jobs (
   id         TEXT PRIMARY KEY,
   kind       TEXT    NOT NULL,

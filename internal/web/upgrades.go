@@ -11,7 +11,7 @@ import (
 // Preferred release groups (the Upgrades panel on Settings) and the
 // "Search for releases" buttons on shows, seasons, episodes and movies.
 
-func (s *Server) registerUpgrades(admin *http.ServeMux) {
+func (s *Server) registerUpgrades(admin *routeMux) {
 	admin.HandleFunc("POST /settings/upgrades", s.upgradesSave)
 	admin.HandleFunc("POST /settings/upgrades/apply", s.upgradesApply)
 	admin.HandleFunc("POST /arr/search", s.arrSearch)

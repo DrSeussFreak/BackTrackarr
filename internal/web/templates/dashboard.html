@@ -3,11 +3,11 @@
   <h1>Dashboard</h1>
   <div class="row">
     {{template "userpicker" .}}
-    {{if .User}}<a class="btn ghost" href="/history?user={{.User}}">{{person .User}}'s history →</a> <a class="btn ghost" href="/">Everyone</a>{{end}}
+    {{if and .User (index .Can "history.everyone")}}<a class="btn ghost" href="/history?user={{.User}}">{{person .User}}'s history →</a> <a class="btn ghost" href="/">Everyone</a>{{end}}
     <a class="btn ghost" href="/year{{with .User}}?user={{.}}{{end}}" title="Your year: hours, top titles, busiest days">Year in review</a>
     <button type="button" class="ghost" id="home-add" title="Choose more cards for this page">＋ Add a card</button>
     <button type="button" class="ghost" id="home-customize">Customize</button>
-    {{if .CanSearchAll}}<form method="post" action="/arr/search-all" class="inline" onsubmit="return confirm('Ask every Sonarr and Radarr to search for everything missing and everything not yet at its best quality or preferred group? This can grab a lot at once.')"><button class="ghost" title="Only you see this. Every Sonarr and Radarr searches for what is missing or below its cutoff, preferring PSA, then NeoNoir, then Ivy.">🔎 Search all</button></form>{{end}}
+    {{if and .CanSearchAll .Can.upgrades}}<form method="post" action="/arr/search-all" class="inline" onsubmit="return confirm('Ask every Sonarr and Radarr to search for everything missing and everything not yet at its best quality or preferred group? This can grab a lot at once.')"><button class="ghost" title="Only you see this. Every Sonarr and Radarr searches for what is missing or below its cutoff, preferring PSA, then NeoNoir, then Ivy.">🔎 Search all</button></form>{{end}}
   </div>
 </div>
 
@@ -36,8 +36,8 @@
   </div>
 </div>
 
-{{if .NeedsSetup}}<p class="flash"><b>Finish setting up.</b> <a class="btn" href="/setup">Start setup →</a></p>{{end}}
-{{if .PlexNeedsSignIn}}<p class="flash"><b>Plex needs you to sign in again.</b> <a class="btn" href="/setup#plex">Reconnect Plex →</a></p>{{end}}
+{{if and .NeedsSetup .Can.settings}}<p class="flash"><b>Finish setting up.</b> <a class="btn" href="/setup">Start setup →</a></p>{{end}}
+{{if and .PlexNeedsSignIn .Can.settings}}<p class="flash"><b>Plex needs you to sign in again.</b> <a class="btn" href="/setup#plex">Reconnect Plex →</a></p>{{end}}
 
 <div class="home" id="home">
 {{range .Home}}

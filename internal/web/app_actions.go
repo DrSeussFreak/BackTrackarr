@@ -9,7 +9,7 @@ import (
 
 // Routes behind the apps' native stand-ins for buttons the website runs with
 // scripts (see blocks_actions.go). The website keeps using its own scripts.
-func (s *Server) routesAppActions(admin *http.ServeMux) {
+func (s *Server) routesAppActions(admin *routeMux) {
 	admin.HandleFunc("POST /appearance/look", s.appearanceLook)
 	admin.HandleFunc("GET /appearance/export", s.appearanceExport)
 	admin.HandleFunc("GET /home/customize", s.homeCustomize)

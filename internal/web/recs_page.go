@@ -14,7 +14,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-func (s *Server) routesRecs(admin *http.ServeMux) {
+func (s *Server) routesRecs(admin *routeMux) {
 	admin.HandleFunc("GET /recs", s.recsPage)
 	admin.HandleFunc("POST /recs", s.recsRun)
 	admin.HandleFunc("POST /recs/{id}/arr", s.recToArr)

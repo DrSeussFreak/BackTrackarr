@@ -14,7 +14,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-func (s *Server) routesAutoDelete(admin *http.ServeMux) {
+func (s *Server) routesAutoDelete(admin *routeMux) {
 	s.routesPeople(admin)
 	s.routesNotify(admin)
 	admin.HandleFunc("GET /autodelete", s.autoDeletePage)

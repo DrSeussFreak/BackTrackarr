@@ -1,0 +1,691 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// Roles and permissions. The owner (ADMIN_USER) can always do everything.
+// Everyone else has a role, a set of permissions, plus their own extra
+// allows and denies. Every page, form and API route behind sign-in names
+// the permission it needs in routePerms; a route that isn't listed is the
+// owner's and admins' only, so a route added later is never open by mistake.
+
+// Perm is one thing a person may be allowed to do.
+type Perm struct {
+	Key, Group, Label, Help string
+	Member                  bool // in the Member role to start with
+}
+
+// Groups, in the order the People page shows them.
+const (
+	groupSee   = "See"
+	groupDo    = "Do"
+	groupAdmin = "Run the app"
+)
+
+var allPerms = []Perm{
+	{"home", groupSee, "Home", "The Home page with their own totals.", true},
+	{"history", groupSee, "Their own history", "Their plays and totals. Linked to a Plex person on the People page.", true},
+	{"history.everyone", groupSee, "Everyone's history", "Other people's plays, totals and what they are watching now.", false},
+	{"watchlist", groupSee, "Watchlist", "See the watchlist.", true},
+	{"calendar", groupSee, "Calendar", "What airs and releases soon.", true},
+	{"recs", groupSee, "For you", "Suggestions of what to watch.", true},
+	{"library", groupSee, "Library and search", "Browse the library, lists, years, search and title pages.", true},
+	{"shelf", groupSee, "Books, games and comics", "The Books, Games and Comics pages.", true},
+	{"streaming", groupSee, "Streaming", "The Streaming page.", false},
+
+	{"requests", groupDo, "Ask for things", "Make requests: a title to add, a download, or more access.", true},
+	{"appearance", groupDo, "Their own look", "Theme, Home layout and which sections they see. Only changes what they see.", true},
+	{"watchlist.edit", groupDo, "Change the watchlist", "Add to and remove from the watchlist.", false},
+	{"watched", groupDo, "Mark watched", "Mark and unmark things watched, check in, and remove plays.", false},
+	{"rate", groupDo, "Rate titles", "Give titles a rating.", false},
+	{"lists", groupDo, "Make lists", "Make, rename and delete lists.", false},
+	{"download", groupDo, "Add to Sonarr and Radarr", "Send titles straight to Sonarr, Radarr or Seerr without asking.", false},
+
+	{"requests.manage", groupAdmin, "Answer requests", "Approve or deny what people ask for.", false},
+	{"people", groupAdmin, "People and roles", "Invite people and change anyone's role. Someone with this can make anyone an admin.", false},
+	{"library.manage", groupAdmin, "Manage the library", "Refresh, archive and restore the library and playlists.", false},
+	{"import", groupAdmin, "Imports", "Import history and files.", false},
+	{"sync", groupAdmin, "Sync", "Send plays to Trakt and other services.", false},
+	{"jobs", groupAdmin, "Jobs", "See and stop background jobs.", false},
+	{"health", groupAdmin, "Health and backups", "Health checks and backups.", false},
+	{"autodelete", groupAdmin, "Auto-delete", "What gets deleted, and when.", false},
+	{"notifications", groupAdmin, "Notifications", "Discord channels and what is sent.", false},
+	{"frontarr", groupAdmin, "Frontarr", "Pair Frontarr and the things it uses.", false},
+	{"upgrades", groupAdmin, "Search for releases", "The Search for releases buttons and Settings › Upgrades.", false},
+	{"settings", groupAdmin, "Settings", "Settings, setup, connections and encryption.", false},
+}
+
+var permByKey = func() map[string]Perm {
+	m := map[string]Perm{}
+	for _, p := range allPerms {
+		m[p.Key] = p
+	}
+	return m
+}()
+
+// Built-in roles. Admin always has every permission and can't be changed.
+const (
+	roleAdmin  = "admin"
+	roleMember = "member"
+	// permAnyone: any signed-in person, whatever their role (their own
+	// Security page, the app's who-am-I).
+	permAnyone = "*"
+)
+
+// routePerms is what each route behind sign-in needs. permsTest checks that
+// every registered route is here.
+var routePerms = map[string]string{
+	// Anyone signed in: their own sign-in, and the basics the apps need.
+	"GET /security":                         permAnyone,
+	"POST /security/totp/start":             permAnyone,
+	"POST /security/totp/confirm":           permAnyone,
+	"POST /security/totp/disable":           permAnyone,
+	"POST /security/recovery":               permAnyone,
+	"POST /security/passkeys/begin":         permAnyone,
+	"POST /security/passkeys/finish":        permAnyone,
+	"POST /security/passkeys/{id}/delete":   permAnyone,
+	"POST /security/tokens":                 permAnyone,
+	"POST /security/tokens/{hash}/delete":   permAnyone,
+	"POST /security/sessions/others":        permAnyone,
+	"POST /security/sessions/{hash}/delete": permAnyone,
+	"POST /security/password":               permAnyone,
+	"GET /api/me":                           permAnyone,
+	"GET /art/{source}/{name}":              permAnyone,
+	"GET /no-access":                        permAnyone,
+
+	// Requests.
+	"GET /requests":               "requests",
+	"POST /requests":              "requests",
+	"POST /requests/{id}/cancel":  "requests",
+	"GET /api/requests":           "requests",
+	"POST /api/requests":          "requests",
+	"POST /requests/{id}/approve": "requests.manage",
+	"POST /requests/{id}/deny":    "requests.manage",
+
+	// People and roles.
+	"GET /people":                    "people",
+	"POST /people/invite":            "people",
+	"POST /people/invite/{id}/drop":  "people",
+	"POST /people/{name}":            "people",
+	"POST /people/{name}/reset":      "people",
+	"POST /people/{name}/signout":    "people",
+	"POST /people/{name}/delete":     "people",
+	"POST /people/roles":             "people",
+	"POST /people/roles/{id}/delete": "people",
+
+	// Home.
+	"GET /{$}":                "home",
+	"GET /api/stats":          "history",
+	"GET /api/upnext":         "history",
+	"GET /home/customize":     "appearance",
+	"POST /home/layout":       "appearance",
+	"POST /home/layout/reset": "appearance",
+	"POST /home/card":         "appearance",
+
+	// History.
+	"GET /history":              "history",
+	"GET /api/history":          "history",
+	"GET /year":                 "history",
+	"GET /year/{year}":          "history",
+	"GET /api/export":           "history.everyone",
+	"GET /api/now-playing":      "history.everyone",
+	"POST /api/now-playing/end": "watched",
+	"POST /plays/{id}/delete":   "watched",
+	"GET /mark":                 "watched",
+	"POST /mark":                "watched",
+	"GET /api/mark/plan":        "watched",
+	"POST /api/mark":            "watched",
+	"GET /unmark":               "watched",
+	"POST /unmark":              "watched",
+	"GET /api/unmark/plan":      "watched",
+	"POST /api/unmark":          "watched",
+	"POST /checkin":             "watched",
+	"POST /checkin/{id}/cancel": "watched",
+	"POST /checkin/{id}/finish": "watched",
+	"POST /show/drop":           "watched",
+	"POST /api/show/drop":       "watched",
+
+	// Watchlist and calendar.
+	"GET /watchlist":              "watchlist",
+	"POST /watchlist/add":         "watchlist.edit",
+	"POST /api/watchlist/add":     "watchlist.edit",
+	"POST /watchlist/{id}/remove": "watchlist.edit",
+	"POST /watchlist/plex":        "watchlist.edit",
+	"GET /calendar":               "calendar",
+	"POST /calendar/link":         "settings",
+	"POST /calendar/link/off":     "settings",
+
+	// For you.
+	"GET /recs":                   "recs",
+	"GET /api/recs":               "recs",
+	"POST /recs":                  "recs",
+	"POST /recs/defaults":         "settings",
+	"POST /recs/bulk":             "download",
+	"POST /recs/unignore":         "download",
+	"POST /recs/{id}/ignore":      "download",
+	"POST /recs/{id}/watched":     "watched",
+	"POST /recs/{id}/arr":         "download",
+	"POST /recs/{id}/seerr":       "download",
+	"POST /api/recs/{id}/ignore":  "download",
+	"POST /api/recs/{id}/watched": "watched",
+	"POST /api/recs/{id}/arr":     "download",
+	"POST /api/recs/{id}/seerr":   "download",
+
+	// Library, search and titles.
+	"GET /library":                         "library",
+	"GET /library/lists/{id}":              "library",
+	"GET /library/lists/{id}/m3u":          "library",
+	"GET /lists/{id}":                      "library",
+	"GET /search":                          "library",
+	"GET /api/search":                      "library",
+	"GET /find":                            "library",
+	"GET /show":                            "library",
+	"GET /api/show":                        "library",
+	"GET /title/{id}":                      "library",
+	"GET /api/title/{id}":                  "library",
+	"GET /item/{id}":                       "library",
+	"GET /api/sections":                    "library",
+	"POST /title/{id}/rate":                "rate",
+	"GET /ratings/fill":                    "rate",
+	"POST /ratings/fill":                   "rate",
+	"POST /ratings/sync":                   "sync",
+	"POST /lists":                          "lists",
+	"POST /lists/{id}/rename":              "lists",
+	"POST /lists/{id}/delete":              "lists",
+	"POST /library/lists/{id}/copy":        "lists",
+	"POST /library/lists/{id}/copy-ms":     "lists",
+	"POST /library/arr":                    "download",
+	"POST /library/refresh":                "library.manage",
+	"POST /library/archive":                "library.manage",
+	"GET /library/restore":                 "library.manage",
+	"POST /library/restore/fields":         "library.manage",
+	"POST /library/restore/from-backup":    "library.manage",
+	"POST /library/restore/playlists":      "library.manage",
+	"POST /library/restore/playlists-file": "library.manage",
+	"GET /library/playlists/backup":        "library.manage",
+	"GET /api/library/export":              "library.manage",
+
+	// Books, games, comics.
+	"GET /books":             "shelf",
+	"GET /games":             "shelf",
+	"GET /comics":            "shelf",
+	"GET /comics/{id}":       "shelf",
+	"POST /books/import":     "import",
+	"POST /games/import":     "import",
+	"POST /comics/import":    "import",
+	"POST /books/sync":       "sync",
+	"POST /games/sync":       "sync",
+	"GET /api/books/export":  "import",
+	"GET /api/games/export":  "import",
+	"GET /api/comics/export": "import",
+
+	// Streaming.
+	"GET /streaming":                      "streaming",
+	"GET /streaming/backtrackarr.user.js": "streaming",
+	"POST /streaming/import":              "import",
+	"POST /streaming/pull":                "import",
+
+	// Look.
+	"GET /appearance":          "appearance",
+	"POST /appearance":         "appearance",
+	"POST /appearance/look":    "appearance",
+	"POST /appearance/preview": "appearance",
+	"GET /appearance/export":   "appearance",
+	"POST /sections":           "appearance",
+
+	// Release searches and upgrades: the owner's.
+	"POST /arr/search":              "upgrades",
+	"POST /arr/search-all":          "upgrades",
+	"POST /settings/upgrades":       "upgrades",
+	"POST /settings/upgrades/apply": "upgrades",
+
+	// Imports and uploads.
+	"GET /import":                "import",
+	"POST /import":               "import",
+	"POST /import/everything":    "import",
+	"POST /import/plex":          "import",
+	"POST /import/trakt":         "import",
+	"POST /import/source/{name}": "import",
+	"POST /upload/chunk":         "import",
+
+	// Sync.
+	"GET /sync":                    "sync",
+	"POST /sync/{name}/connect":    "sync",
+	"POST /sync/{name}/disconnect": "sync",
+	"GET /sync/{name}/callback":    "sync",
+	"POST /sync/{name}/push":       "sync",
+	"POST /sync/{name}/retry":      "sync",
+
+	// Jobs.
+	"GET /jobs":                "jobs",
+	"POST /jobs/clear":         "jobs",
+	"POST /jobs/{id}/{action}": "jobs",
+
+	// Health and backups.
+	"GET /health":                        "health",
+	"POST /health/check":                 "health",
+	"POST /health/standard":              "health",
+	"POST /health/backups/check":         "health",
+	"POST /health/backups/compress":      "health",
+	"POST /health/backups/parts":         "health",
+	"POST /health/backups/restore-parts": "health",
+	"POST /backup":                       "health",
+	"GET /api/plex/health":               "health",
+	"GET /api/notices":                   "notifications",
+
+	// Auto-delete.
+	"GET /autodelete":           "autodelete",
+	"GET /autodelete/suggest":   "autodelete",
+	"POST /autodelete/dvr":      "autodelete",
+	"POST /autodelete/keep":     "autodelete",
+	"POST /autodelete/now":      "autodelete",
+	"POST /autodelete/rule":     "autodelete",
+	"POST /autodelete/rules":    "autodelete",
+	"POST /autodelete/run":      "autodelete",
+	"POST /autodelete/settings": "autodelete",
+	"POST /autodelete/title":    "autodelete",
+	"POST /api/autodelete":      "autodelete",
+
+	// Notifications.
+	"GET /notifications":                 "notifications",
+	"POST /notifications":                "notifications",
+	"POST /notifications/app/connect":    "notifications",
+	"POST /notifications/arr/hook":       "notifications",
+	"POST /notifications/channel":        "notifications",
+	"POST /notifications/channel/remove": "notifications",
+	"POST /notifications/discord":        "notifications",
+	"POST /notifications/discord/add":    "notifications",
+	"POST /notifications/mute":           "notifications",
+	"POST /notifications/test":           "notifications",
+
+	// Frontarr.
+	"GET /frontarr/pair":                  "frontarr",
+	"GET /frontarr/play":                  "frontarr",
+	"POST /frontarr/addresses":            "frontarr",
+	"POST /frontarr/invite":               "frontarr",
+	"POST /frontarr/pair/{id}/{do}":       "frontarr",
+	"GET /api/frontarr/addresses":         "frontarr",
+	"POST /api/frontarr/addresses":        "frontarr",
+	"GET /api/frontarr/autodelete":        "frontarr",
+	"POST /api/frontarr/autodelete":       "frontarr",
+	"GET /api/frontarr/backups":           "frontarr",
+	"POST /api/frontarr/changed":          "frontarr",
+	"GET /api/frontarr/lists":             "frontarr",
+	"POST /api/frontarr/lists":            "frontarr",
+	"POST /api/frontarr/lists/{id}/items": "frontarr",
+	"GET /api/frontarr/notify/channels":   "frontarr",
+	"POST /api/frontarr/notify/channels":  "frontarr",
+	"POST /api/frontarr/notify":           "frontarr",
+	"GET /api/arr/shared":                 "frontarr",
+	"POST /api/arr/shared":                "frontarr",
+
+	// Settings, setup, connections, encryption.
+	"GET /settings":                       "settings",
+	"POST /settings":                      "settings",
+	"POST /settings/adopt":                "settings",
+	"GET /settings/ai-models":             "settings",
+	"POST /settings/ai-models/refresh":    "settings",
+	"POST /settings/apps/remove":          "settings",
+	"POST /settings/arr-options":          "settings",
+	"POST /settings/autosave":             "settings",
+	"POST /settings/export":               "settings",
+	"POST /settings/import":               "settings",
+	"POST /settings/password":             "settings",
+	"POST /settings/people":               "settings",
+	"POST /settings/people/combine":       "settings",
+	"POST /settings/throttle/clear":       "settings",
+	"GET /settings/dangerous":             "settings",
+	"POST /settings/dangerous/dedupe":     "settings",
+	"POST /settings/dangerous/purge":      "settings",
+	"GET /setup":                          "settings",
+	"POST /setup/address/test":            "settings",
+	"POST /setup/app":                     "settings",
+	"POST /setup/app/options":             "settings",
+	"GET /setup/arr/hooks":                "settings",
+	"POST /setup/arr/hooks":               "settings",
+	"POST /setup/plex/check":              "settings",
+	"POST /setup/plex/choose":             "settings",
+	"POST /setup/plex/people":             "settings",
+	"POST /setup/plex/start":              "settings",
+	"POST /setup/plex/status":             "settings",
+	"POST /setup/scan":                    "settings",
+	"POST /setup/streaming":               "settings",
+	"GET /connections":                    "settings",
+	"POST /connections/test":              "settings",
+	"POST /connections/test-all":          "settings",
+	"GET /encryption":                     "settings",
+	"POST /encryption/drive/connect":      "settings",
+	"POST /encryption/drive/disconnect":   "settings",
+	"POST /encryption/recovery-saved":     "settings",
+	"POST /encryption/remove-unencrypted": "settings",
+}
+
+// routeMux is a ServeMux that remembers its routes, so a test can walk them.
+type routeMux struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func newRouteMux() *routeMux { return &routeMux{ServeMux: http.NewServeMux()} }
+
+func (m *routeMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.HandleFunc(pattern, h)
+}
+
+func (m *routeMux) Handle(pattern string, h http.Handler) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.Handle(pattern, h)
+}
+
+// ---------- who may do what ----------
+
+// permSet is what one person may do.
+type permSet struct {
+	user     string
+	owner    bool // the owner, or anyone with the Admin role
+	admin    bool
+	has      map[string]bool
+	plexUser string // their own plays
+	shown    string
+}
+
+func (p permSet) can(perm string) bool {
+	if perm == permAnyone {
+		return p.user != ""
+	}
+	if p.admin {
+		return true
+	}
+	return p.has[perm]
+}
+
+// canMap is what templates see as .Can.
+func (p permSet) canMap() map[string]bool {
+	m := map[string]bool{}
+	for _, x := range allPerms {
+		m[x.Key] = p.can(x.Key)
+	}
+	m["admin"] = p.admin
+	m["owner"] = p.owner
+	return m
+}
+
+type permCache struct {
+	mu  sync.Mutex
+	set map[string]permSet
+}
+
+func (s *Server) forgetPerms() {
+	s.perms.mu.Lock()
+	s.perms.set = nil
+	s.perms.mu.Unlock()
+}
+
+// defaultRoles are made the first time roles are read.
+func defaultRoles() []store.Role {
+	var member []string
+	for _, p := range allPerms {
+		if p.Member {
+			member = append(member, p.Key)
+		}
+	}
+	return []store.Role{{ID: roleMember, Name: "Member", Perms: member}}
+}
+
+// roles returns every role: Admin first (fixed), then the saved ones.
+func (s *Server) roles(ctx context.Context) ([]store.Role, error) {
+	saved, err := s.st.Roles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(saved) == 0 {
+		for _, r := range defaultRoles() {
+			if err := s.st.SaveRole(ctx, r); err != nil {
+				return nil, err
+			}
+		}
+		saved = defaultRoles()
+	}
+	all := make([]string, 0, len(allPerms))
+	for _, p := range allPerms {
+		all = append(all, p.Key)
+	}
+	return append([]store.Role{{ID: roleAdmin, Name: "Admin", Perms: all}}, saved...), nil
+}
+
+func (s *Server) isOwner(ctx context.Context, user string) bool {
+	return user != "" && user == s.cfg.AdminUser
+}
+
+// permsFor works out what a signed-in person may do. An unknown or disabled
+// person may do nothing.
+func (s *Server) permsFor(ctx context.Context, user string) permSet {
+	if user == "" {
+		if !s.authEnabled(ctx) { // sign-in is off: whoever is here is the owner
+			return permSet{user: cmp.Or(s.cfg.AdminUser, "admin"), owner: true, admin: true, shown: s.cfg.AdminUser}
+		}
+		return permSet{}
+	}
+	if s.isOwner(ctx, user) {
+		return permSet{user: user, owner: true, admin: true, shown: user}
+	}
+	s.perms.mu.Lock()
+	if p, ok := s.perms.set[user]; ok {
+		s.perms.mu.Unlock()
+		return p
+	}
+	s.perms.mu.Unlock()
+	p := s.loadPerms(ctx, user)
+	s.perms.mu.Lock()
+	if s.perms.set == nil {
+		s.perms.set = map[string]permSet{}
+	}
+	s.perms.set[user] = p
+	s.perms.mu.Unlock()
+	return p
+}
+
+func (s *Server) loadPerms(ctx context.Context, user string) permSet {
+	a, err := s.st.GetAccount(ctx, user)
+	if err != nil || a == nil || a.Disabled {
+		return permSet{}
+	}
+	p := permSet{user: a.Name, has: map[string]bool{}, plexUser: a.PlexUser, shown: a.Shown()}
+	if a.Role == roleAdmin {
+		p.admin = true
+		return p
+	}
+	roles, err := s.roles(ctx)
+	if err != nil {
+		return permSet{}
+	}
+	for _, r := range roles {
+		if r.ID == a.Role {
+			for _, k := range r.Perms {
+				p.has[k] = true
+			}
+		}
+	}
+	for _, k := range a.Grants {
+		p.has[k] = true
+	}
+	for _, k := range a.Denies {
+		delete(p.has, k)
+	}
+	return p
+}
+
+type permKey struct{}
+
+func permsOf(r *http.Request) permSet {
+	p, _ := r.Context().Value(permKey{}).(permSet)
+	return p
+}
+
+// noPlexUser matches nobody's plays: a person not linked to anyone sees none.
+const noPlexUser = "\x00nobody"
+
+// gate checks the route's permission and keeps people to their own plays.
+// It runs after guard, so the person is known.
+func (s *Server) gate(admin *routeMux, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		p := s.permsFor(ctx, currentAuth(r).User)
+		_, pattern := admin.Handler(r)
+		if pattern == "" { // not found or wrong method: the mux answers
+			next.ServeHTTP(w, r)
+			return
+		}
+		need, listed := routePerms[pattern]
+		if !listed {
+			need = roleAdmin // not listed: admins only
+		}
+		ok := p.admin || (listed && p.can(need))
+		if !ok {
+			s.forbidden(w, r, need)
+			return
+		}
+		if !p.admin && !p.can("history.everyone") {
+			r = ownPlaysOnly(r, p)
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), permKey{}, p)))
+	})
+}
+
+// ownPlaysOnly sets ?user= (and a posted user) to the person's own Plex
+// name, so "All users" and anyone else's name both mean them.
+func ownPlaysOnly(r *http.Request, p permSet) *http.Request {
+	own := p.plexUser
+	if own == "" {
+		own = noPlexUser
+	}
+	r2 := r.Clone(r.Context())
+	q := r2.URL.Query()
+	q.Set("user", own)
+	r2.URL.RawQuery = q.Encode()
+	if r2.Method == http.MethodPost && strings.HasPrefix(r2.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		if err := r2.ParseForm(); err == nil && r2.PostForm.Has("user") {
+			r2.PostForm.Set("user", own)
+			r2.Form.Set("user", own)
+		}
+	}
+	return r2
+}
+
+// forbidden answers a route the person may not use: a page that says so,
+// with a button to ask for it, or a 403 for apps and forms.
+func (s *Server) forbidden(w http.ResponseWriter, r *http.Request, need string) {
+	if wantsHTML(r) {
+		w.WriteHeader(http.StatusForbidden)
+		p := s.permsFor(r.Context(), currentAuth(r).User)
+		data := M{"Title": "No access", "Need": need, "Path": r.URL.Path, "CanAsk": p.can("requests")}
+		if perm, ok := permByKey[need]; ok {
+			data["NeedLabel"] = perm.Label
+		}
+		s.render(withThemeUser(w, r), "noaccess", data)
+		return
+	}
+	if wantsJSON(r) || strings.HasPrefix(r.URL.Path, "/api/") {
+		jsonError(w, http.StatusForbidden, "You don't have access to this. Ask the admin for it on the Requests page.")
+		return
+	}
+	http.Error(w, "You don't have access to this. Ask the admin for it on the Requests page.", http.StatusForbidden)
+}
+
+func (s *Server) noAccessPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "noaccess", M{"Title": "No access", "Need": r.URL.Query().Get("need")})
+}
+
+// denyRules lists, for the page's script, the routes this person may not
+// use, so their buttons and links are taken off the page.
+func (s *Server) denyRules(p permSet, admin *routeMux) []denyRule {
+	if p.admin || admin == nil {
+		return nil
+	}
+	var out []denyRule
+	for _, pat := range admin.patterns {
+		need, listed := routePerms[pat]
+		if listed && p.can(need) {
+			continue
+		}
+		method, path, ok := strings.Cut(pat, " ")
+		if !ok {
+			continue
+		}
+		out = append(out, denyRule{M: method, Re: patternRegexp(path)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Re < out[j].Re })
+	return out
+}
+
+type denyRule struct {
+	M  string `json:"m"`
+	Re string `json:"re"`
+}
+
+var wildcard = regexp.MustCompile(`\{[^}]*\}`)
+
+// patternRegexp turns "/lists/{id}/delete" into ^/lists/[^/]+/delete$.
+func patternRegexp(path string) string {
+	if strings.HasSuffix(path, "{$}") {
+		path = strings.TrimSuffix(path, "{$}")
+	}
+	parts := wildcard.Split(path, -1)
+	for i := range parts {
+		parts[i] = regexp.QuoteMeta(parts[i])
+	}
+	return "^" + strings.Join(parts, "[^/]+") + "$"
+}
+
+// people lists who can sign in, for the pickers: the owner first.
+func (s *Server) accountNames(ctx context.Context) []string {
+	out := []string{s.cfg.AdminUser}
+	as, _ := s.st.Accounts(ctx)
+	for _, a := range as {
+		out = append(out, a.Name)
+	}
+	return out
+}
+
+// plainPath is a local path for a redirect after a form.
+func plainPath(v string) string {
+	u, err := url.Parse(v)
+	if err != nil || u.Host != "" {
+		return "/"
+	}
+	return safeNext(u.RequestURI())
+}
+
+// limitToOwn takes other people out of a page's data for someone who may
+// only see their own plays: the person pickers list just them.
+func (s *Server) limitToOwn(p permSet, data M) {
+	if p.user == "" || p.can("history.everyone") {
+		return
+	}
+	if _, ok := data["Users"]; ok && p.plexUser == "" {
+		data["Unlinked"] = true
+	}
+	if users, ok := data["Users"].([]store.NameCount); ok {
+		var own []store.NameCount
+		for _, u := range users {
+			if u.Name == p.plexUser {
+				own = append(own, u)
+			}
+		}
+		data["Users"] = own
+	}
+	if _, ok := data["Checkins"]; ok {
+		data["Checkins"] = nil
+	}
+}

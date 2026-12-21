@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -114,23 +115,38 @@ func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, name, value s
 	http.SetCookie(w, c)
 }
 
-func (s *Server) hasPasskeys(ctx context.Context) bool {
-	ps, _ := s.st.Passkeys(ctx, s.cfg.AdminUser)
+func (s *Server) hasPasskeys(ctx context.Context, user string) bool {
+	ps, _ := s.st.Passkeys(ctx, user)
 	return len(ps) > 0
 }
 
-func (s *Server) totpEnabled(ctx context.Context) bool {
-	t, _ := s.st.GetTOTP(ctx, s.cfg.AdminUser)
+func (s *Server) totpEnabled(ctx context.Context, user string) bool {
+	t, _ := s.st.GetTOTP(ctx, user)
 	return t != nil && t.Enabled
 }
 
-// authEnabled: sign-in is required once a password or a passkey exists.
+// authEnabled: sign-in is required once the owner has a password or a
+// passkey. Until then the app is open and nobody else can sign in.
 func (s *Server) authEnabled(ctx context.Context) bool {
-	return s.cfg.AdminPassword != "" || s.hasPasskeys(ctx)
+	return s.cfg.AdminPassword != "" || s.hasPasskeys(ctx, s.cfg.AdminUser)
 }
 
-func (s *Server) mfaEnabled(ctx context.Context) bool {
-	return s.totpEnabled(ctx) || s.hasPasskeys(ctx)
+func (s *Server) mfaEnabled(ctx context.Context, user string) bool {
+	return s.totpEnabled(ctx, user) || s.hasPasskeys(ctx, user)
+}
+
+// hasPassword: the person can sign in with a password.
+func (s *Server) hasPassword(ctx context.Context, user string) bool {
+	if user == s.cfg.AdminUser {
+		return s.cfg.AdminPassword != ""
+	}
+	a, _ := s.st.GetAccount(ctx, user)
+	return a != nil && a.Password != ""
+}
+
+// activeUser: the owner, or an account that isn't switched off.
+func (s *Server) activeUser(ctx context.Context, user string) bool {
+	return s.permsFor(ctx, user).user != ""
 }
 
 func (s *Server) sessionFromCookie(r *http.Request) (*store.AuthSession, string) {
@@ -140,13 +156,13 @@ func (s *Server) sessionFromCookie(r *http.Request) (*store.AuthSession, string)
 	}
 	h := store.HashSecret(c.Value)
 	sess, err := s.st.GetAuthSession(r.Context(), h)
-	if err != nil || sess == nil || sess.User != s.cfg.AdminUser {
+	if err != nil || sess == nil || !s.activeUser(r.Context(), sess.User) {
 		return nil, ""
 	}
 	return sess, h
 }
 
-func (s *Server) startSession(w http.ResponseWriter, r *http.Request, mfaDone bool) error {
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user string, mfaDone bool) error {
 	// Always a fresh id after any step of sign-in (no session fixation).
 	if _, old := s.sessionFromCookie(r); old != "" {
 		_ = s.st.DeleteAuthSession(r.Context(), old)
@@ -160,7 +176,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, mfaDone bo
 	if len(agent) > 200 {
 		agent = agent[:200]
 	}
-	if err := s.st.CreateAuthSession(r.Context(), store.HashSecret(id), s.cfg.AdminUser, mfaDone, ttl, s.clientIP(r), agent); err != nil {
+	if err := s.st.CreateAuthSession(r.Context(), store.HashSecret(id), user, mfaDone, ttl, s.clientIP(r), agent); err != nil {
 		return err
 	}
 	s.setCookie(w, r, sessionCookie, id, ttl)
@@ -195,7 +211,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		// API tokens (scripts, dashboards).
 		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-			if user, _ := s.st.CheckAPIToken(ctx, store.HashSecret(strings.TrimPrefix(h, "Bearer "))); user == s.cfg.AdminUser && user != "" {
+			if user, _ := s.st.CheckAPIToken(ctx, store.HashSecret(strings.TrimPrefix(h, "Bearer "))); user != "" && s.activeUser(ctx, user) {
 				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authKey{}, authInfo{User: user})))
 				return
 			}
@@ -210,7 +226,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				return
 			}
 			if subtle.ConstantTimeCompare([]byte(u), []byte(s.cfg.AdminUser)) == 1 && auth.CheckPassword(s.cfg.AdminPassword, p) {
-				if s.mfaEnabled(ctx) {
+				if s.mfaEnabled(ctx, s.cfg.AdminUser) {
 					http.Error(w, "two-step sign-in is on: sign in on the login page, or use an API token (Security page)", http.StatusUnauthorized)
 					return
 				}
@@ -279,7 +295,7 @@ func (s *Server) routesAuth(root *http.ServeMux) {
 func (s *Server) loginData(r *http.Request, msg string) M {
 	_, rpErr := s.relyingParty(r)
 	return M{"Title": "Sign in", "Bare": true, "Next": safeNext(r.FormValue("next")), "Error": msg,
-		"HasPassword": s.cfg.AdminPassword != "", "HasPasskeys": s.hasPasskeys(r.Context()), "PasskeyErr": errString(rpErr),
+		"HasPassword": s.cfg.AdminPassword != "" || s.anyAccounts(r.Context()), "HasPasskeys": s.anyPasskeys(r.Context()), "PasskeyErr": errString(rpErr),
 		"HidePasskey": inWrapperApp(r) && s.cfg.AdminPassword != ""}
 }
 
@@ -328,8 +344,8 @@ func (s *Server) loginPassword(w http.ResponseWriter, r *http.Request) {
 	if s.tooMany(w, r, "login", data) {
 		return
 	}
-	u, p := r.FormValue("username"), r.FormValue("password")
-	ok := subtle.ConstantTimeCompare([]byte(u), []byte(s.cfg.AdminUser)) == 1 && auth.CheckPassword(s.cfg.AdminPassword, p)
+	u, p := strings.TrimSpace(r.FormValue("username")), r.FormValue("password")
+	user, ok := s.checkPassword(r.Context(), u, p)
 	if !ok {
 		s.signin.limiter.Fail(s.clientIP(r))
 		s.log.Warn("failed sign-in", "ip", s.clientIP(r))
@@ -338,8 +354,8 @@ func (s *Server) loginPassword(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "login", data)
 		return
 	}
-	mfa := s.mfaEnabled(r.Context())
-	if err := s.startSession(w, r, !mfa); err != nil {
+	mfa := s.mfaEnabled(r.Context(), user)
+	if err := s.startSession(w, r, user, !mfa); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -353,11 +369,15 @@ func (s *Server) loginPassword(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mfaData(r *http.Request, msg string) M {
 	ctx := r.Context()
-	left, _ := s.st.RecoveryCodesLeft(ctx, s.cfg.AdminUser)
+	user := ""
+	if sess, _ := s.sessionFromCookie(r); sess != nil {
+		user = sess.User
+	}
+	left, _ := s.st.RecoveryCodesLeft(ctx, user)
 	_, rpErr := s.relyingParty(r)
 	return M{"Title": "Two-step sign-in", "Bare": true, "Next": safeNext(r.FormValue("next")), "Error": msg,
-		"TOTP": s.totpEnabled(ctx), "HasPasskeys": s.hasPasskeys(ctx), "RecoveryLeft": left, "PasskeyErr": errString(rpErr),
-		"HidePasskey": inWrapperApp(r) && (s.totpEnabled(ctx) || left > 0)}
+		"TOTP": s.totpEnabled(ctx, user), "HasPasskeys": s.hasPasskeys(ctx, user), "RecoveryLeft": left, "PasskeyErr": errString(rpErr),
+		"HidePasskey": inWrapperApp(r) && (s.totpEnabled(ctx, user) || left > 0)}
 }
 
 func (s *Server) mfaPage(w http.ResponseWriter, r *http.Request) {
@@ -375,11 +395,11 @@ func (s *Server) mfaPage(w http.ResponseWriter, r *http.Request) {
 
 // checkSecondFactor accepts a current authenticator code or an unused
 // recovery code.
-func (s *Server) checkSecondFactor(ctx context.Context, code string) (bool, string, error) {
+func (s *Server) checkSecondFactor(ctx context.Context, user, code string) (bool, string, error) {
 	code = strings.TrimSpace(code)
 	digits := strings.ReplaceAll(code, " ", "")
 	if len(digits) == 6 && strings.Trim(digits, "0123456789") == "" {
-		t, err := s.st.GetTOTP(ctx, s.cfg.AdminUser)
+		t, err := s.st.GetTOTP(ctx, user)
 		if err != nil || t == nil || !t.Enabled {
 			return false, "", err
 		}
@@ -387,13 +407,13 @@ func (s *Server) checkSecondFactor(ctx context.Context, code string) (bool, stri
 		if !ok {
 			return false, "", nil
 		}
-		fresh, err := s.st.UseTOTPStep(ctx, s.cfg.AdminUser, step)
+		fresh, err := s.st.UseTOTPStep(ctx, user, step)
 		if !fresh {
 			return false, "That code was already used. Wait for the next one.", err
 		}
 		return true, "", err
 	}
-	ok, err := s.st.UseRecoveryCode(ctx, s.cfg.AdminUser, store.HashSecret(auth.NormalizeRecoveryCode(code)))
+	ok, err := s.st.UseRecoveryCode(ctx, user, store.HashSecret(auth.NormalizeRecoveryCode(code)))
 	return ok, "", err
 }
 
@@ -411,7 +431,7 @@ func (s *Server) mfaCode(w http.ResponseWriter, r *http.Request) {
 	if s.tooMany(w, r, "mfa", data) {
 		return
 	}
-	ok, why, err := s.checkSecondFactor(r.Context(), r.FormValue("code"))
+	ok, why, err := s.checkSecondFactor(r.Context(), sess.User, r.FormValue("code"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -426,7 +446,7 @@ func (s *Server) mfaCode(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "mfa", data)
 		return
 	}
-	if err := s.startSession(w, r, true); err != nil {
+	if err := s.startSession(w, r, sess.User, true); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -491,8 +511,8 @@ func (s *Server) relyingParty(r *http.Request) (*webauthn.WebAuthn, error) {
 	return rp, nil
 }
 
-func (s *Server) waUser(ctx context.Context, rpID string) (*waUser, error) {
-	idHex, err := s.st.EnsureSecret(ctx, "webauthn_user_handle|"+s.cfg.AdminUser)
+func (s *Server) waUser(ctx context.Context, user, rpID string) (*waUser, error) {
+	idHex, err := s.st.EnsureSecret(ctx, "webauthn_user_handle|"+user)
 	if err != nil {
 		return nil, err
 	}
@@ -500,8 +520,8 @@ func (s *Server) waUser(ctx context.Context, rpID string) (*waUser, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := &waUser{id: id, name: s.cfg.AdminUser}
-	ps, err := s.st.Passkeys(ctx, s.cfg.AdminUser)
+	u := &waUser{id: id, name: user}
+	ps, err := s.st.Passkeys(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -563,18 +583,23 @@ func (s *Server) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	u, err := s.waUser(r.Context(), rp.Config.RPID)
+	var opts *protocol.CredentialAssertion
+	var data *webauthn.SessionData
+	sess, _ := s.sessionFromCookie(r)
+	who := ""
+	if sess != nil && !sess.MFADone {
+		who = sess.User
+	}
+	u, err := s.waUser(r.Context(), cmp.Or(who, s.cfg.AdminUser), rp.Config.RPID)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if len(u.creds) == 0 {
+	if (who != "" && len(u.creds) == 0) || (who == "" && !s.anyPasskeysFor(r.Context(), rp.Config.RPID)) {
 		jsonError(w, http.StatusBadRequest, "No passkey is registered for this address.")
 		return
 	}
-	var opts *protocol.CredentialAssertion
-	var data *webauthn.SessionData
-	if sess, _ := s.sessionFromCookie(r); sess != nil && !sess.MFADone {
+	if who != "" {
 		// Second step after the password: this account's passkeys only.
 		opts, data, err = rp.BeginLogin(u, webauthn.WithUserVerification(protocol.VerificationPreferred))
 	} else {
@@ -586,7 +611,7 @@ func (s *Server) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.saveCeremony(w, r, ceremony{kind: "login", user: u.name, data: *data})
+	s.saveCeremony(w, r, ceremony{kind: "login", user: who, data: *data})
 	writeJSON(w, opts)
 }
 
@@ -602,20 +627,26 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	u, err := s.waUser(r.Context(), rp.Config.RPID)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	var cred *webauthn.Credential
-	if c.data.UserID != nil && len(c.data.AllowedCredentialIDs) > 0 {
-		cred, err = rp.FinishLogin(u, c.data, r)
+	who := c.user
+	if c.user != "" && c.data.UserID != nil && len(c.data.AllowedCredentialIDs) > 0 {
+		var u *waUser
+		if u, err = s.waUser(r.Context(), c.user, rp.Config.RPID); err == nil {
+			cred, err = rp.FinishLogin(u, c.data, r)
+		}
 	} else {
 		_, cred, err = rp.FinishPasskeyLogin(func(rawID, userHandle []byte) (webauthn.User, error) {
-			if subtle.ConstantTimeCompare(userHandle, u.id) != 1 {
-				return nil, errors.New("unknown passkey")
+			for _, name := range s.accountNames(r.Context()) {
+				if !s.activeUser(r.Context(), name) {
+					continue
+				}
+				u, err := s.waUser(r.Context(), name, rp.Config.RPID)
+				if err == nil && subtle.ConstantTimeCompare(userHandle, u.id) == 1 {
+					who = name
+					return u, nil
+				}
 			}
-			return u, nil
+			return nil, errors.New("unknown passkey")
 		}, c.data, r)
 	}
 	if err != nil {
@@ -630,7 +661,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	if cred.Authenticator.CloneWarning {
 		s.log.Warn("passkey signature counter went backwards: the authenticator may have been cloned", "credential", base64.RawURLEncoding.EncodeToString(cred.ID))
 	}
-	if err := s.startSession(w, r, true); err != nil {
+	if err := s.startSession(w, r, who, true); err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -640,7 +671,7 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 
 // ---------- Security page ----------
 
-func (s *Server) routesSecurity(admin *http.ServeMux) {
+func (s *Server) routesSecurity(admin *routeMux) {
 	s.routesEncryption(admin)
 	admin.HandleFunc("GET /security", s.securityPage)
 	admin.HandleFunc("POST /security/totp/start", s.totpStart)
@@ -667,7 +698,7 @@ func qrDataURI(text string) string {
 
 func (s *Server) securityData(r *http.Request, extra M) (M, error) {
 	ctx := r.Context()
-	user := s.cfg.AdminUser
+	user := currentAuth(r).User
 	t, err := s.st.GetTOTP(ctx, user)
 	if err != nil {
 		return nil, err
@@ -690,7 +721,7 @@ func (s *Server) securityData(r *http.Request, extra M) (M, error) {
 	if rp != nil {
 		rpID = rp.Config.RPID
 	}
-	data := M{"Title": "Security", "Nav": "security", "User": user, "HasPassword": s.cfg.AdminPassword != "",
+	data := M{"Title": "Security", "Nav": "security", "User": user, "HasPassword": s.hasPassword(ctx, user), "IsOwner": user == s.cfg.AdminUser,
 		"AuthEnabled": s.authEnabled(ctx), "TOTPOn": t != nil && t.Enabled, "Passkeys": passkeys, "RPID": rpID,
 		"PasskeyErr": errString(rpErr), "Tokens": tokens, "Sessions": sessions, "Current": currentAuth(r).SessionID,
 		"RecoveryLeft": left, "SessionDays": int(s.cfg.SessionTTL.Hours() / 24)}
@@ -717,14 +748,16 @@ func (s *Server) renderSecurity(w http.ResponseWriter, r *http.Request, extra M)
 	s.render(w, "security", data)
 }
 
-func (s *Server) securityPage(w http.ResponseWriter, r *http.Request) { s.renderSecurity(w, r, nil) }
+func (s *Server) securityPage(w http.ResponseWriter, r *http.Request) {
+	s.renderSecurity(w, r, M{"Welcome": r.URL.Query().Get("welcome") == "1" && !s.mfaEnabled(r.Context(), currentAuth(r).User)})
+}
 
 func (s *Server) totpStart(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.AdminPassword == "" {
+	if !s.hasPassword(r.Context(), currentAuth(r).User) {
 		s.flash(w, r, "/security", "Set a password on the Settings page first: an authenticator code is a second step after the password.")
 		return
 	}
-	if err := s.st.SetPendingTOTP(r.Context(), s.cfg.AdminUser, auth.NewTOTPSecret()); err != nil {
+	if err := s.st.SetPendingTOTP(r.Context(), currentAuth(r).User, auth.NewTOTPSecret()); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -732,25 +765,25 @@ func (s *Server) totpStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // ensureRecoveryCodes creates codes the first time a second factor is set up.
-func (s *Server) ensureRecoveryCodes(ctx context.Context) ([]string, error) {
-	if left, err := s.st.RecoveryCodesLeft(ctx, s.cfg.AdminUser); err != nil || left > 0 {
+func (s *Server) ensureRecoveryCodes(ctx context.Context, user string) ([]string, error) {
+	if left, err := s.st.RecoveryCodesLeft(ctx, user); err != nil || left > 0 {
 		return nil, err
 	}
-	return s.newRecoveryCodes(ctx)
+	return s.newRecoveryCodes(ctx, user)
 }
 
-func (s *Server) newRecoveryCodes(ctx context.Context) ([]string, error) {
+func (s *Server) newRecoveryCodes(ctx context.Context, user string) ([]string, error) {
 	codes := auth.NewRecoveryCodes(10)
 	hashes := make([]string, len(codes))
 	for i, c := range codes {
 		hashes[i] = store.HashSecret(c)
 	}
-	return codes, s.st.SetRecoveryCodes(ctx, s.cfg.AdminUser, hashes)
+	return codes, s.st.SetRecoveryCodes(ctx, user, hashes)
 }
 
 func (s *Server) totpConfirm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	t, err := s.st.GetTOTP(ctx, s.cfg.AdminUser)
+	t, err := s.st.GetTOTP(ctx, currentAuth(r).User)
 	if err != nil || t == nil || t.Enabled {
 		back(w, r, "/security")
 		return
@@ -760,21 +793,21 @@ func (s *Server) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		s.renderSecurity(w, r, M{"TOTPError": "That code didn't match. Check the time on your phone and try the next code."})
 		return
 	}
-	if err := s.st.EnableTOTP(ctx, s.cfg.AdminUser, step); err != nil {
+	if err := s.st.EnableTOTP(ctx, currentAuth(r).User, step); err != nil {
 		s.fail(w, err)
 		return
 	}
-	codes, err := s.ensureRecoveryCodes(ctx)
+	codes, err := s.ensureRecoveryCodes(ctx, currentAuth(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.log.Info("authenticator app enabled", "user", s.cfg.AdminUser)
+	s.log.Info("authenticator app enabled", "user", currentAuth(r).User)
 	s.renderSecurity(w, r, M{"NewCodes": codes, "Flash": "Authenticator app is on. Next sign-in will ask for a code."})
 }
 
 func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
-	ok, why, err := s.checkSecondFactor(r.Context(), r.FormValue("code"))
+	ok, why, err := s.checkSecondFactor(r.Context(), currentAuth(r).User, r.FormValue("code"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -786,23 +819,23 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 		s.renderSecurity(w, r, M{"TOTPError": why})
 		return
 	}
-	if err := s.st.DeleteTOTP(r.Context(), s.cfg.AdminUser); err != nil {
+	if err := s.st.DeleteTOTP(r.Context(), currentAuth(r).User); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if !s.hasPasskeys(r.Context()) {
-		_ = s.st.SetRecoveryCodes(r.Context(), s.cfg.AdminUser, nil)
+	if !s.hasPasskeys(r.Context(), currentAuth(r).User) {
+		_ = s.st.SetRecoveryCodes(r.Context(), currentAuth(r).User, nil)
 	}
-	s.log.Info("authenticator app disabled", "user", s.cfg.AdminUser)
+	s.log.Info("authenticator app disabled", "user", currentAuth(r).User)
 	s.flash(w, r, "/security", "Authenticator app turned off.")
 }
 
 func (s *Server) recoveryRegenerate(w http.ResponseWriter, r *http.Request) {
-	if !s.mfaEnabled(r.Context()) {
+	if !s.mfaEnabled(r.Context(), currentAuth(r).User) {
 		back(w, r, "/security")
 		return
 	}
-	codes, err := s.newRecoveryCodes(r.Context())
+	codes, err := s.newRecoveryCodes(r.Context(), currentAuth(r).User)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -816,7 +849,7 @@ func (s *Server) passkeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	u, err := s.waUser(r.Context(), rp.Config.RPID)
+	u, err := s.waUser(r.Context(), currentAuth(r).User, rp.Config.RPID)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -849,7 +882,7 @@ func (s *Server) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	u, err := s.waUser(r.Context(), rp.Config.RPID)
+	u, err := s.waUser(r.Context(), currentAuth(r).User, rp.Config.RPID)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -874,7 +907,7 @@ func (s *Server) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	codes, err := s.ensureRecoveryCodes(ctx)
+	codes, err := s.ensureRecoveryCodes(ctx, currentAuth(r).User)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -883,24 +916,24 @@ func (s *Server) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 	// Adding a passkey turns sign-in on even without a password; keep this
 	// browser signed in.
 	if currentAuth(r).SessionID == "" {
-		_ = s.startSession(w, r, true)
+		_ = s.startSession(w, r, currentAuth(r).User, true)
 	}
 	writeJSON(w, M{"ok": true, "recovery_codes": codes})
 }
 
 func (s *Server) passkeyDelete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	ps, _ := s.st.Passkeys(ctx, s.cfg.AdminUser)
-	if len(ps) == 1 && s.cfg.AdminPassword == "" {
+	ps, _ := s.st.Passkeys(ctx, currentAuth(r).User)
+	if len(ps) == 1 && !s.hasPassword(ctx, currentAuth(r).User) {
 		s.flash(w, r, "/security", "That's your only way to sign in. Set a password on the Settings page or add another passkey first.")
 		return
 	}
-	if err := s.st.DeletePasskey(ctx, s.cfg.AdminUser, r.PathValue("id")); err != nil {
+	if err := s.st.DeletePasskey(ctx, currentAuth(r).User, r.PathValue("id")); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if !s.mfaEnabled(ctx) {
-		_ = s.st.SetRecoveryCodes(ctx, s.cfg.AdminUser, nil)
+	if !s.mfaEnabled(ctx, currentAuth(r).User) {
+		_ = s.st.SetRecoveryCodes(ctx, currentAuth(r).User, nil)
 	}
 	s.flash(w, r, "/security", "Passkey removed.")
 }
@@ -911,7 +944,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		name = "API token"
 	}
 	tok := "bt_" + auth.Token(32)
-	if err := s.st.AddAPIToken(r.Context(), store.HashSecret(tok), s.cfg.AdminUser, name); err != nil {
+	if err := s.st.AddAPIToken(r.Context(), store.HashSecret(tok), currentAuth(r).User, name); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -919,7 +952,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tokenDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.st.DeleteAPIToken(r.Context(), s.cfg.AdminUser, r.PathValue("hash")); err != nil {
+	if err := s.st.DeleteAPIToken(r.Context(), currentAuth(r).User, r.PathValue("hash")); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -927,7 +960,7 @@ func (s *Server) tokenDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sessionsRevokeOthers(w http.ResponseWriter, r *http.Request) {
-	n, err := s.st.DeleteAuthSessionsExcept(r.Context(), s.cfg.AdminUser, currentAuth(r).SessionID)
+	n, err := s.st.DeleteAuthSessionsExcept(r.Context(), currentAuth(r).User, currentAuth(r).SessionID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -936,7 +969,7 @@ func (s *Server) sessionsRevokeOthers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request) {
-	if err := s.st.DeleteAuthSession(r.Context(), r.PathValue("hash")); err != nil {
+	if err := s.st.DeleteAuthSessionOf(r.Context(), currentAuth(r).User, r.PathValue("hash")); err != nil {
 		s.fail(w, err)
 		return
 	}

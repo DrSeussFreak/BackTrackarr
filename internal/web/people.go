@@ -10,7 +10,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
-func (s *Server) routesPeople(admin *http.ServeMux) {
+func (s *Server) routesPeople(admin *routeMux) {
 	admin.HandleFunc("POST /settings/people", s.peopleSave)
 	admin.HandleFunc("POST /settings/people/combine", s.peopleCombine)
 }
@@ -128,6 +128,9 @@ func setDisplayNames(m map[string]string) { displayNames.Store(&m) }
 // personName is the name to show for a person: the one chosen for them on
 // Settings, or their own.
 func personName(name string) string {
+	if name == noPlexUser {
+		return "You"
+	}
 	if m := displayNames.Load(); m != nil {
 		if a := (*m)[strings.ToLower(name)]; a != "" {
 			return a

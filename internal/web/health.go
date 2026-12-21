@@ -11,7 +11,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-func (s *Server) routesHealth(admin *http.ServeMux) {
+func (s *Server) routesHealth(admin *routeMux) {
 	admin.HandleFunc("GET /health", s.healthPage)
 	admin.HandleFunc("POST /health/check", s.healthCheckNow)
 	admin.HandleFunc("POST /health/backups/check", s.healthVerifyBackups)

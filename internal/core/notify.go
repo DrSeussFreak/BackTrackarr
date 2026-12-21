@@ -39,7 +39,14 @@ var NotifyEvents = []NotifyEventInfo{
 	{"delete_failed", "Auto-delete couldn't remove a file", "A delete that Sonarr, Radarr or Plex refused.", 0xf85149, false},
 	{"alert", "Something needs attention", "The alerts shown at the top of every page: backups, health checks, the database.", 0xf85149, false},
 	{"job_failed", "A job failed", "An import, archive, backup or other job ended with an error.", 0xd29922, false},
+	{"request", "Someone asked for something", "A request from someone you invited (a title, a download, more access), its answer, and someone joining. On unless you switch it off.", 0xe3b341, false},
 }
+
+// notifyOnByDefault are kinds that are sent before they are first set up.
+var notifyOnByDefault = map[string]bool{"request": true}
+
+// NotifyOnByDefault reports a kind that is sent before it is first set up.
+func NotifyOnByDefault(id string) bool { return notifyOnByDefault[id] }
 
 // NotifyEventInfo describes one kind of event for the settings page.
 type NotifyEventInfo struct {
@@ -269,7 +276,10 @@ func (e *Engine) sendNotices(q chan Notice) {
 // mention. A nil channel with no reason means its kind is switched off.
 func (e *Engine) noticeRoute(ctx context.Context, n Notice, onlyChannel string) (*NotifyChannel, string, string) {
 	s := e.NotifySettings(ctx)
-	rule := s.Rules[n.Event]
+	rule, set := s.Rules[n.Event]
+	if !set && notifyOnByDefault[n.Event] {
+		rule.On = true
+	}
 	chID := rule.Channel
 	if n.Channel != "" {
 		rule = NotifyRule{On: true, Channel: n.Channel, Mention: n.Mention}

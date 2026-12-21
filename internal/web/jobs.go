@@ -5,7 +5,7 @@ import (
 	"net/url"
 )
 
-func (s *Server) routesJobs(admin *http.ServeMux) {
+func (s *Server) routesJobs(admin *routeMux) {
 	admin.HandleFunc("GET /jobs", s.jobsPage)
 	admin.HandleFunc("POST /jobs/clear", s.jobsClear)
 	admin.HandleFunc("POST /jobs/{id}/{action}", s.jobAction)

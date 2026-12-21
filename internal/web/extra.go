@@ -16,7 +16,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-func (s *Server) routesExtra(admin *http.ServeMux) {
+func (s *Server) routesExtra(admin *routeMux) {
 	admin.HandleFunc("GET /library", s.libraryPage)
 	admin.HandleFunc("POST /library/archive", s.archiveNow)
 	admin.HandleFunc("POST /library/refresh", s.refreshLibraries)

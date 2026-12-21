@@ -88,8 +88,8 @@
 <section class="panel">
   <h2>Custom CSS <span class="muted small">for people who know CSS; leave blank otherwise</span></h2>
   <p class="muted small">This goes after the built-in styles, so it wins. The colours above are CSS variables (<code>--accent</code>, <code>--bg</code>, <code>--ink</code>, <code>--panel</code>, <code>--r-l</code>, <code>--font</code> and more) that you can use or change here. HTML tags are not allowed.</p>
-  <label class="small"><b>Whole site</b> <span class="muted">everyone sees this</span><br>
-    <textarea name="css_site" spellcheck="false" autocapitalize="off" placeholder=".panel { border-width: 2px; }">{{.SiteCSS}}</textarea></label>
+  {{if .Can.settings}}<label class="small"><b>Whole site</b> <span class="muted">everyone sees this</span><br>
+    <textarea name="css_site" spellcheck="false" autocapitalize="off" placeholder=".panel { border-width: 2px; }">{{.SiteCSS}}</textarea></label>{{end}}
   {{if .Me}}
   <p></p>
   <label class="small"><b>Just for you</b> <span class="muted">signed in as {{person .Me}}; added after the whole-site CSS</span><br>
@@ -108,7 +108,7 @@
 </section>
 
 {{if .SignIn}}<p class="small">Your look is saved to your sign-in, so it follows you to every browser and device you sign in on.</p>
-<label class="small"><input type="checkbox" name="everyone" value="1"> Also make this the look for everyone else and the sign-in page</label>{{end}}
+{{if .Can.settings}}<label class="small"><input type="checkbox" name="everyone" value="1"> Also make this the look for everyone else and the sign-in page</label>{{end}}{{end}}
 <div class="savebar" id="theme-bar">
   <span class="previewing" id="theme-previewing" hidden><b>Previewing — not saved</b></span>
   <button>Save</button>
@@ -230,7 +230,7 @@
     f.elements.corners.value = Number.isFinite(+t.corners) ? +t.corners : std.corners;
     setRadio("font", t.font) || setRadio("font", std.font);
     setRadio("size", t.size) || setRadio("size", std.size);
-    if (typeof t.css === "string") f.elements.css_site.value = t.css;
+    if (typeof t.css === "string" && f.elements.css_site) f.elements.css_site.value = t.css;
     if (Array.isArray(t.hidden)) { // a theme file can carry sections; ready-made themes leave them alone
       f.querySelectorAll("input[name=show]").forEach(function (c) { c.checked = t.hidden.indexOf(c.value) < 0; });
     }

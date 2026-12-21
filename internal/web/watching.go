@@ -23,7 +23,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-func (s *Server) routesWatching(root, admin *http.ServeMux) {
+func (s *Server) routesWatching(root *http.ServeMux, admin *routeMux) {
 	admin.HandleFunc("POST /title/{id}/rate", s.rateTitle)
 	admin.HandleFunc("POST /checkin", s.checkinStart)
 	admin.HandleFunc("POST /checkin/{id}/finish", s.checkinFinish)

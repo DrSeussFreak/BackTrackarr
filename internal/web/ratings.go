@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func (s *Server) routesRatings(admin *http.ServeMux) {
+func (s *Server) routesRatings(admin *routeMux) {
 	admin.HandleFunc("POST /ratings/sync", s.ratingsSync)
 	admin.HandleFunc("GET /ratings/fill", s.ratingsFillPreview)
 	admin.HandleFunc("POST /ratings/fill", s.ratingsFill)

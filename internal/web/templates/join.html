@@ -1,0 +1,32 @@
+{{define "content"}}
+<div class="auth-box panel">
+  <img class="auth-logo" src="/static/logo.svg" alt="BackTrackarr logo">
+  {{if .Gone}}
+    <h1>This link doesn't work</h1>
+    <p>It may have been used already, or it ran out. Ask whoever sent it to you for a new one.</p>
+    <p><a class="btn ghost" href="/login">Go to sign in</a></p>
+  {{else if .Reset}}
+    <h1>Choose a new password</h1>
+    <p class="muted">For <b>{{.Reset}}</b>. This also removes your old passkeys and authenticator app, so you can set them up again.</p>
+    {{with .Error}}<p class="err">{{.}}</p>{{end}}
+    <form method="post" action="/join/{{.Code}}">
+      <input type="text" name="username" value="{{.Reset}}" autocomplete="username" hidden>
+      <p><label>New password<br><input name="password" type="password" autocomplete="new-password" minlength="10" required autofocus></label></p>
+      <p><label>New password again<br><input name="password2" type="password" autocomplete="new-password" minlength="10" required></label></p>
+      <p><button>Save and sign in</button></p>
+    </form>
+  {{else}}
+    <h1>You're invited</h1>
+    <p class="muted">Make your own sign-in for BackTrackarr.{{with .Note}} ({{.}}){{end}}</p>
+    {{with .Error}}<p class="err">{{.}}</p>{{end}}
+    <form method="post" action="/join/{{.Code}}">
+      <p><label>Your name <span class="muted small">(how it's shown)</span><br><input name="display" value="{{.Display}}" maxlength="40" autocomplete="name" autofocus></label></p>
+      <p><label>Username <span class="muted small">(what you sign in with)</span><br><input name="username" value="{{.Username}}" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required></label></p>
+      <p><label>Password <span class="muted small">(10 characters or more)</span><br><input name="password" type="password" autocomplete="new-password" minlength="10" required></label></p>
+      <p><label>Password again<br><input name="password2" type="password" autocomplete="new-password" minlength="10" required></label></p>
+      <p><button>Make my account</button></p>
+    </form>
+    <p class="muted small">Next you can add a passkey or an authenticator app, so nobody else can get in with your password.</p>
+  {{end}}
+</div>
+{{end}}

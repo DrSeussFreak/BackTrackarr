@@ -13,7 +13,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
-func (s *Server) routesShelf(admin *http.ServeMux) {
+func (s *Server) routesShelf(admin *routeMux) {
 	for _, covers := range []string{"books", "games"} {
 		admin.HandleFunc("GET /"+covers, func(w http.ResponseWriter, r *http.Request) { s.shelfPage(w, r, covers) })
 		admin.HandleFunc("POST /"+covers+"/import", func(w http.ResponseWriter, r *http.Request) { s.shelfImport(w, r, covers) })

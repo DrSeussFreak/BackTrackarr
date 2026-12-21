@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-func (s *Server) routesEncryption(admin *http.ServeMux) {
+func (s *Server) routesEncryption(admin *routeMux) {
 	admin.HandleFunc("GET /encryption", s.encryptionPage)
 	admin.HandleFunc("POST /encryption/recovery-saved", s.encryptionRecoverySaved)
 	admin.HandleFunc("POST /encryption/remove-unencrypted", s.encryptionRemovePlain)

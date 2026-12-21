@@ -7,7 +7,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
-func (s *Server) routesConnections(admin *http.ServeMux) {
+func (s *Server) routesConnections(admin *routeMux) {
 	admin.HandleFunc("GET /connections", s.connectionsPage)
 	admin.HandleFunc("POST /connections/test", s.connectionTest)
 	admin.HandleFunc("POST /connections/test-all", s.connectionTestAll)

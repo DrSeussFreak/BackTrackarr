@@ -1,7 +1,15 @@
 {{define "content"}}
-<div class="head"><h1>Security</h1><a class="btn ghost" href="/encryption">Encryption and backups</a></div>
+<div class="head"><h1>Security</h1>{{if .IsOwner}}<a class="btn ghost" href="/encryption">Encryption and backups</a>{{end}}</div>
 
-{{if not .AuthEnabled}}
+{{if .Welcome}}
+<section class="panel">
+  <h2>Welcome, {{or .MeName .User}}</h2>
+  <p>You're signed in. To keep your account safe, add a second step below: a <b>passkey</b> (Face ID, Touch ID, Windows Hello or your phone) is the easiest, or an <b>authenticator app</b>. You can do it later from this page, under the menu at the top right.</p>
+  <p><a class="btn ghost" href="/">Skip for now and go Home</a></p>
+</section>
+{{end}}
+
+{{if and .IsOwner (not .AuthEnabled)}}
 <p class="warn">Sign-in is off: anyone who can reach this page can use BackTrackarr. Set <code>ADMIN_PASSWORD</code> (and restart), or add a passkey below to require it.</p>
 {{end}}
 
@@ -49,7 +57,7 @@
     {{else}}
       <p class="muted">Ask for a code from your phone after the password.</p>
       {{if .HasPassword}}<form method="post" action="/security/totp/start"><button>Set up</button></form>
-      {{else}}<p class="warn small">Set <code>ADMIN_PASSWORD</code> first; the code is a second step after it. (Or use passkeys, which work without a password.)</p>{{end}}
+      {{else if .IsOwner}}<p class="warn small">Set <code>ADMIN_PASSWORD</code> first; the code is a second step after it. (Or use passkeys, which work without a password.)</p>{{end}}
     {{end}}
   </section>
 
@@ -80,7 +88,8 @@
       <p>{{.RecoveryLeft}} of 10 unused.</p>
       <form method="post" action="/security/recovery" onsubmit="return confirm('Make new codes? The old ones will stop working.')"><button class="ghost">Make new codes</button></form>
     {{else}}<p class="muted">Made when you turn on an authenticator app or add a passkey.</p>{{end}}
-    <p class="muted small">Locked out with no codes left? Start BackTrackarr once with <code>AUTH_RESET=true</code> to remove two-step sign-in, then sign in with the password.</p>
+    {{if .IsOwner}}<p class="muted small">Locked out with no codes left? Start BackTrackarr once with <code>AUTH_RESET=true</code> to remove two-step sign-in, then sign in with the password.</p>
+    {{else}}<p class="muted small">Locked out with no codes left? Ask the admin for a new sign-in link.</p>{{end}}
   </section>
 
   <section class="panel">
@@ -95,6 +104,20 @@
     <form method="post" action="/security/tokens" class="row"><input name="name" placeholder="Name, e.g. Home Assistant" size="20"><button class="ghost">Create token</button></form>
   </section>
 </div>
+
+{{if not .IsOwner}}
+<section class="panel" id="password">
+  <h2>Password</h2>
+  {{with .PasswordError}}<p class="err">{{.}}</p>{{end}}
+  <form method="post" action="/security/password" class="stack">
+    <input type="text" name="username" value="{{.User}}" autocomplete="username" hidden>
+    <p><label>Current password <input type="password" name="current" autocomplete="current-password" required></label></p>
+    <p><label>New password <input type="password" name="password" autocomplete="new-password" minlength="10" required></label></p>
+    <p><label>New password again <input type="password" name="password2" autocomplete="new-password" minlength="10" required></label></p>
+    <p><button class="ghost">Change password</button></p>
+  </form>
+</section>
+{{end}}
 
 <section class="panel">
   <h2>Signed-in sessions</h2>

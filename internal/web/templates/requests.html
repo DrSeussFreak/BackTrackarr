@@ -1,0 +1,64 @@
+{{define "content"}}
+<div class="head"><h1>Requests</h1></div>
+
+<section class="panel" id="ask">
+  <h2>Ask for something</h2>
+  <form method="post" action="/requests" class="stack" id="ask-form">
+    <div class="choices" role="radiogroup" aria-label="What do you want?">
+      {{range .Kinds}}<label><input type="radio" name="kind" value="{{.Key}}" data-hint="{{.Hint}}" {{if eq .Key (or $.Kind "title")}}checked{{end}}> {{.Label}}</label>{{end}}
+    </div>
+    <p data-for="access" hidden><label>What would you like to be able to do?<br>
+      <select name="perm">{{range .Askable}}<option value="{{.Key}}" {{if eq .Key $.AskPerm}}selected{{end}}>{{.Label}} — {{.Help}}</option>{{else}}<option value="">You can already use everything you can ask for</option>{{end}}</select></label></p>
+    <p data-not="access"><label><span id="ask-hint">Its name, and the year if you know it.</span><br><input name="title" value="{{.AskTitle}}" maxlength="200" size="48"></label></p>
+    <p><label>Anything else? <span class="muted small">(optional)</span><br><textarea name="detail" rows="2" cols="48" maxlength="2000"></textarea></label></p>
+    <p><button>Send request</button> <span class="muted small">The admin gets a message and answers here.</span></p>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>{{if .Manage}}Everyone's requests{{else}}Your requests{{end}}</h2>
+  {{if .Requests}}
+  <table class="requests">
+    <thead><tr><th>What</th>{{if .Manage}}<th>Who</th>{{end}}<th>Asked</th><th>Answer</th><th></th></tr></thead>
+    <tbody>
+    {{range .Requests}}
+    <tr id="r{{.ID}}">
+      <td><span class="tag">{{.KindLabel}}</span> <b>{{.Title}}</b>{{with .Detail}}<div class="muted small">{{.}}</div>{{end}}</td>
+      {{if $.Manage}}<td>{{.Who}}</td>{{end}}
+      <td class="small">{{ts .CreatedAt}}</td>
+      <td>{{if eq .Status "waiting"}}<span class="muted">Waiting</span>{{else if eq .Status "approved"}}<span class="ok">✓ Approved</span>{{else}}<span class="err">✗ Denied</span>{{end}}{{with .Answer}}<div class="small">{{.}}</div>{{end}}</td>
+      <td>
+        {{if eq .Status "waiting"}}
+          {{if $.Manage}}
+          <form method="post" class="row" action="/requests/{{.ID}}/approve">
+            <input name="answer" placeholder="Reply (optional)" size="18" maxlength="500">
+            <button>Approve</button>
+            <button class="ghost" formaction="/requests/{{.ID}}/deny">Deny</button>
+          </form>
+          {{if .PermLabel}}<div class="muted small">Approving gives {{.Who}} “{{.PermLabel}}”.</div>{{end}}
+          {{else if .Mine}}
+          <form method="post" action="/requests/{{.ID}}/cancel"><button class="link small">Take back</button></form>
+          {{end}}
+        {{end}}
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">Nothing yet.</p>{{end}}
+</section>
+<script>
+(function () {
+  var f = document.getElementById("ask-form");
+  function show() {
+    var k = f.querySelector("input[name=kind]:checked");
+    var v = k ? k.value : "title";
+    f.querySelectorAll("[data-for]").forEach(function (e) { e.hidden = e.dataset.for !== v; });
+    f.querySelectorAll("[data-not]").forEach(function (e) { e.hidden = e.dataset.not === v; });
+    if (k) document.getElementById("ask-hint").textContent = k.dataset.hint;
+  }
+  f.addEventListener("change", show);
+  show();
+})();
+</script>
+{{end}}

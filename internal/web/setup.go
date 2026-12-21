@@ -34,7 +34,7 @@ type setupState struct {
 	pins map[int64]*plexSignin
 }
 
-func (s *Server) routesSetup(admin *http.ServeMux) {
+func (s *Server) routesSetup(admin *routeMux) {
 	admin.HandleFunc("GET /setup", s.setupPage)
 	admin.HandleFunc("POST /setup/plex/start", s.setupPlexStart)
 	admin.HandleFunc("POST /setup/plex/status", s.setupPlexStatus)

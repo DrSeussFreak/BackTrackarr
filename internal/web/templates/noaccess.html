@@ -1,0 +1,16 @@
+{{define "content"}}
+<section class="panel">
+  <h1>You don't have access to this</h1>
+  {{if .NeedLabel}}<p><b>{{.NeedLabel}}</b> isn't part of what your account can do.</p>
+  {{else}}<p>Only an admin can use this.</p>{{end}}
+  {{if and .CanAsk .NeedLabel}}
+  <form method="post" action="/requests" class="row">
+    <input type="hidden" name="kind" value="access">
+    <input type="hidden" name="perm" value="{{.Need}}">
+    <input name="detail" placeholder="Why you'd like it (optional)" size="32" maxlength="500">
+    <button>Ask the admin for access</button>
+  </form>
+  {{end}}
+  <p><a class="btn ghost" href="/">Back to Home</a></p>
+</section>
+{{end}}

@@ -10,7 +10,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
-func (s *Server) routesImport(root, admin *http.ServeMux) {
+func (s *Server) routesImport(root *http.ServeMux, admin *routeMux) {
 	admin.HandleFunc("GET /import", s.importPage)
 	admin.HandleFunc("POST /import", s.importUpload)
 	root.HandleFunc("POST /api/scrobble/{token}/history", s.apiBrowserHistory)

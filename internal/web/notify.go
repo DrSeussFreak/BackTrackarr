@@ -11,7 +11,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
-func (s *Server) routesNotify(admin *http.ServeMux) {
+func (s *Server) routesNotify(admin *routeMux) {
 	admin.HandleFunc("GET /notifications", s.notifyPage)
 	admin.HandleFunc("POST /notifications", s.notifySave)
 	admin.HandleFunc("POST /notifications/channel", s.notifyAddChannel)
@@ -74,7 +74,11 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	var events []notifyEventRow
 	for _, ev := range core.NotifyEvents {
-		events = append(events, notifyEventRow{ev, set.Rules[ev.ID]})
+		rule, ok := set.Rules[ev.ID]
+		if !ok && core.NotifyOnByDefault(ev.ID) {
+			rule.On = true // shown as it behaves
+		}
+		events = append(events, notifyEventRow{ev, rule})
 	}
 	// Each instance, with whether it sends its events here at all.
 	hooks := map[string]core.ArrHook{}

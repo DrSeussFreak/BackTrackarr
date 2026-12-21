@@ -12,7 +12,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
-func (s *Server) routesStreaming(root, admin *http.ServeMux) {
+func (s *Server) routesStreaming(root *http.ServeMux, admin *routeMux) {
 	// token-protected, no admin login (called by Jellyfin/Emby, the userscript, scripts)
 	root.HandleFunc("POST /webhook/jellyfin/{token}", s.mediaServerWebhook)
 	root.HandleFunc("POST /webhook/emby/{token}", s.mediaServerWebhook)

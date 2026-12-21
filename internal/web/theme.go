@@ -695,7 +695,7 @@ func (s *Server) themeLayout(w http.ResponseWriter, data M) {
 
 // ---------- pages ----------
 
-func (s *Server) routesTheme(root, admin *http.ServeMux) {
+func (s *Server) routesTheme(root *http.ServeMux, admin *routeMux) {
 	root.HandleFunc("GET /theme.css", s.themeCSS) // the sign-in page uses it too
 	admin.HandleFunc("GET /appearance", s.appearancePage)
 	admin.HandleFunc("POST /appearance", s.appearanceSave)
@@ -792,13 +792,19 @@ func (s *Server) appearanceSave(w http.ResponseWriter, r *http.Request) {
 		cur, _, _ := s.themeFor(ctx, user)
 		t.Hidden = cur.Hidden
 	}
-	// With sign-in off there is only one look, so it is everyone's.
-	everyone := user == "" || !s.authEnabled(ctx) || r.FormValue("everyone") != ""
+	// With sign-in off there is only one look, so it is everyone's. Only
+	// someone who may change Settings changes the look for everyone.
+	siteOK := permsOf(r).can("settings")
+	everyone := user == "" || !s.authEnabled(ctx) || (siteOK && r.FormValue("everyone") != "")
 	site := t
 	if !everyone {
 		site, _, _ = s.themeNow(ctx) // keep the site's look, still save the CSS boxes
 	}
-	if err := s.saveTheme(ctx, site, r.FormValue("css_site"), user, r.FormValue("css_user")); err != nil {
+	siteCSS := r.FormValue("css_site")
+	if !siteOK {
+		_, siteCSS, _ = s.themeNow(ctx)
+	}
+	if err := s.saveTheme(ctx, site, siteCSS, user, r.FormValue("css_user")); err != nil {
 		s.fail(w, err)
 		return
 	}

@@ -19,7 +19,7 @@
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28"><span class="brand-name">{{or .Brand "BackTrackarr"}}</span></a>
   {{if not .Bare}}
   {{$n := .Nav}}
-  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security") (eq $n "appearance") (eq $n "frontarr")}}
+  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "security") (eq $n "appearance") (eq $n "frontarr") (eq $n "people")}}
   {{if $admin}}
   <nav class="watchnav adminnav" aria-label="Admin">
     <a href="/" title="Back to Home">&larr; Home</a>
@@ -35,6 +35,7 @@
     <a href="/autodelete" {{if eq $n "autodelete"}}class="on" aria-current="page"{{end}}>Auto-delete</a>
     <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
     <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
+    {{if .Can.people}}<a href="/people" {{if eq $n "people"}}class="on" aria-current="page"{{end}}>People</a>{{end}}
   </nav>
   {{else}}
   <nav class="watchnav" aria-label="Watching">
@@ -48,6 +49,7 @@
     {{if not $.Hide.books}}<a href="/books" {{if eq $n "books"}}class="on" aria-current="page"{{end}}>Books</a>{{end}}
     {{if not $.Hide.games}}<a href="/games" {{if eq $n "games"}}class="on" aria-current="page"{{end}}>Games</a>{{end}}
     {{if not $.Hide.comics}}<a href="/comics" {{if eq $n "comics"}}class="on" aria-current="page"{{end}}>Comics</a>{{end}}
+    {{if and .Can.requests (not .Can.admin)}}<a href="/requests" {{if eq $n "requests"}}class="on" aria-current="page"{{end}}>Requests</a>{{end}}
   </nav>
   {{end}}
   <form class="navsearch suggest" action="/search" method="get" role="search">
@@ -55,18 +57,21 @@
     <ul class="suggest-list" id="navsearch-list" role="listbox" hidden></ul>
   </form>
   <details class="adminmenu{{if $admin}} on{{end}}">
-    <summary title="Settings, imports and upkeep"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="label">Admin</span> <span class="caret" aria-hidden="true">▾</span></summary>
+    <summary title="Settings, imports and upkeep"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="label">{{if .Can.admin}}Admin{{else}}{{or .MeName "Account"}}{{end}}</span> <span class="caret" aria-hidden="true">▾</span></summary>
     <div class="menu">
-      <h3>Connect</h3>
+      {{if or .Can.settings .Can.sync .Can.import .Can.frontarr}}<h3>Connect</h3>{{end}}
       <a href="/setup" {{if eq $n "setup"}}class="on" aria-current="page"{{end}}>Setup <small>connect Plex and more</small></a>
       <a href="/sync" {{if eq $n "sync"}}class="on" aria-current="page"{{end}}>Sync <small>send plays out</small></a>
       <a href="/import" {{if eq $n "import"}}class="on" aria-current="page"{{end}}>Import <small>files and services</small></a>
       <a href="/connections" {{if eq $n "connections"}}class="on" aria-current="page"{{end}}>Connections <small>test each service</small></a>
       <a href="/frontarr/pair" {{if eq $n "frontarr"}}class="on" aria-current="page"{{end}}>Frontarr <small>pair and addresses</small></a>
-      <h3>Upkeep</h3>
+      {{if or .Can.autodelete .Can.jobs .Can.health}}<h3>Upkeep</h3>{{end}}
       <a href="/autodelete" {{if eq $n "autodelete"}}class="on" aria-current="page"{{end}}>Auto-delete</a>
       <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
       <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
+      {{if or .Can.people .Can.requests}}<h3>People</h3>
+      {{if .Can.people}}<a href="/people" {{if eq $n "people"}}class="on" aria-current="page"{{end}}>People <small>invites, roles and access</small></a>{{end}}
+      {{if .Can.requests}}<a href="/requests" {{if eq $n "requests"}}class="on" aria-current="page"{{end}}>Requests <small>{{if index .Can "requests.manage"}}approve or deny{{else}}ask for things{{end}}</small></a>{{end}}{{end}}
       <h3>Preferences</h3>
       <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
       <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance</a>
@@ -84,11 +89,13 @@
 {{if .NoCSS}}<p class="flash">The theme and custom CSS are off for this page, because its address ends in <code>?nocss=1</code>. <a href="/appearance?nocss=1">Fix the look on Appearance</a></p>{{end}}
 {{range .Alerts}}<p class="flash alert" role="alert">{{.}} <a href="/health">Open Health</a></p>{{end}}
 {{with .Flash}}<p class="flash">{{.}}</p>{{end}}
+{{if .Unlinked}}<p class="flash">Your account isn't linked to anyone's plays in Plex yet, so there's nothing of yours to show. Ask the admin to link it.{{if .Can.requests}} <a href="/requests?kind=other&amp;title=Link%20my%20account%20to%20my%20Plex%20plays#ask">Ask now</a>{{end}}</p>{{end}}
 {{template "content" .}}
 {{with .SectionKey}}{{if not (index $.Hide .)}}<form method="post" action="/sections" class="section-toggle small muted"><input type="hidden" name="key" value="{{.}}"><input type="hidden" name="hide" value="1">Don't use {{$.SectionLabel}}? <button class="link" data-key="h" title="Takes it off the menu, Home, search and the apps. Nothing is deleted.">Hide this section</button> <span>(<kbd>h</kbd>) · change any section with <kbd>e</kbd></span></form>{{end}}{{end}}
 </main>
 {{if not .Bare}}{{with .HideSections}}<template id="bt-sections"><form method="post" action="/sections" class="sections-editor"><input type="hidden" name="sections_form" value="1"><h3>Sections <span class="muted small">untick to hide; nothing is deleted</span></h3><div class="choices">{{range .}}<label><input type="checkbox" name="show" value="{{.Key}}" {{if .Shown}}checked{{end}}> {{.Label}}</label>{{end}}</div><p class="muted small" role="status" data-sections-status>Saves as you tick. Home and History always stay.</p></form></template>{{end}}{{end}}
 <script>try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (z && !document.cookie.includes("bt_tz=" + encodeURIComponent(z))) document.cookie = "bt_tz=" + encodeURIComponent(z) + "; path=/; max-age=31536000; samesite=lax"; } catch (e) {}</script>
+{{with .Deny}}<script id="bt-deny" type="application/json">{{.}}</script><script src="{{asset "deny.js"}}"></script>{{end}}
 <script src="{{asset "dropzone.js"}}" defer></script>
 <script src="{{asset "refresh.js"}}" defer></script>
 <script src="{{asset "floatsave.js"}}" defer></script>
@@ -97,7 +104,7 @@
 </body>
 </html>{{end}}
 
-{{define "userpicker"}}
+{{define "userpicker"}}{{if index .Can "history.everyone"}}
 <form method="get" class="inline">
   <select name="user" onchange="this.form.submit()">
     <option value="">All users</option>
@@ -105,7 +112,7 @@
     {{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}} ({{num .Count}})</option>{{end}}
   </select>
 </form>
-{{end}}
+{{end}}{{end}}
 
 {{define "jobs"}}
 {{if .}}

@@ -713,3 +713,15 @@ code.big-link { font-size: 1em; }
 dialog.keys .sections-editor { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 14px; }
 dialog.keys .sections-editor h3 { margin: 0 0 8px; font-size: var(--fs); }
 dialog.keys .sections-editor .choices { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+
+/* People page: invites, people and roles */
+details.person { border-top: 1px solid var(--line); padding: 10px 0; }
+details.person > summary { cursor: pointer; }
+details.person[open] > summary { margin-bottom: 10px; }
+.row.wrap { flex-wrap: wrap; }
+.permgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 8px 0; }
+.permgrid fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0; }
+.permgrid legend { font-weight: 600; padding: 0 4px; }
+.permline { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; }
+.permline select { max-width: 11em; }
+table.requests td { vertical-align: top; }
