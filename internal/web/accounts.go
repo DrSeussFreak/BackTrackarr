@@ -43,6 +43,7 @@ func (s *Server) routesAccounts(root *http.ServeMux, admin *routeMux) {
 	admin.HandleFunc("POST /requests/{id}/cancel", s.requestCancel)
 	admin.HandleFunc("POST /requests/{id}/approve", func(w http.ResponseWriter, r *http.Request) { s.requestDecide(w, r, "approved") })
 	admin.HandleFunc("POST /requests/{id}/deny", func(w http.ResponseWriter, r *http.Request) { s.requestDecide(w, r, "denied") })
+	admin.HandleFunc("POST /requests/auto", s.requestsAutoSave)
 	admin.HandleFunc("GET /api/requests", s.apiRequests)
 	admin.HandleFunc("POST /api/requests", s.requestCreate)
 }
@@ -313,6 +314,7 @@ type personRow struct {
 	TOTP     bool
 	Passkeys int
 	Groups   []permGroup
+	Auto     bool // their title and download requests are approved automatically
 }
 
 type permRow struct {
@@ -387,7 +389,7 @@ func (s *Server) renderPeople(w http.ResponseWriter, r *http.Request, extra M) {
 	}
 	for _, a := range accounts {
 		counts[a.Role]++
-		row := personRow{Account: a, Self: a.Name == me(r), RoleName: roleName[a.Role], TOTP: s.totpEnabled(ctx, a.Name)}
+		row := personRow{Account: a, Self: a.Name == me(r), RoleName: roleName[a.Role], TOTP: s.totpEnabled(ctx, a.Name), Auto: s.autoApprovePerson(ctx, a.Name)}
 		ps, _ := s.st.Passkeys(ctx, a.Name)
 		row.Passkeys = len(ps)
 		grants, denies := map[string]bool{}, map[string]bool{}
@@ -499,6 +501,14 @@ func (s *Server) personSave(w http.ResponseWriter, r *http.Request) {
 		a.Display = cutText(strings.TrimSpace(r.FormValue("display")), 40)
 	}
 	if r.Form.Has("perms_form") {
+		auto := ""
+		if r.FormValue("auto_approve") == "1" {
+			auto = "1"
+		}
+		if err := s.st.SetKV(ctx, autoApprovePersonKey+a.Name, auto); err != nil {
+			s.fail(w, err)
+			return
+		}
 		a.Grants, a.Denies = nil, nil
 		for _, p := range allPerms {
 			switch r.FormValue("perm_" + p.Key) {
@@ -545,6 +555,7 @@ func (s *Server) personDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	_ = s.st.SetKV(r.Context(), autoApprovePersonKey+a.Name, "")
 	s.forgetPerms()
 	s.log.Info("person removed", "user", a.Name, "by", me(r))
 	s.flash(w, r, "/people", a.Shown()+" was removed and can no longer sign in. Their plays stay.")
@@ -672,17 +683,19 @@ func (s *Server) requestsPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := M{"Title": "Requests", "Nav": "requests", "Requests": rows, "Manage": manage, "Kinds": requestKinds, "Askable": askable,
-		"Flash": takeFlash(w, r), "Kind": r.URL.Query().Get("kind"), "AskTitle": r.URL.Query().Get("title"), "AskPerm": r.URL.Query().Get("perm")}
+		"Flash": takeFlash(w, r), "Kind": r.URL.Query().Get("kind"), "AskTitle": r.URL.Query().Get("title"), "AskPerm": r.URL.Query().Get("perm"),
+		"AskSection": r.URL.Query().Get("section"), "AutoAll": s.autoApproveAll(ctx), "AutoBy": autoBy}
 	s.render(w, "requests", data)
 }
 
 func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var in struct {
-		Kind   string `json:"kind"`
-		Title  string `json:"title"`
-		Detail string `json:"detail"`
-		Perm   string `json:"perm"`
+		Kind    string `json:"kind"`
+		Title   string `json:"title"`
+		Detail  string `json:"detail"`
+		Perm    string `json:"perm"`
+		Section string `json:"section"`
 	}
 	asJSON := strings.HasPrefix(r.Header.Get("Content-Type"), "application/json")
 	if asJSON {
@@ -691,7 +704,7 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		in.Kind, in.Title, in.Detail, in.Perm = r.FormValue("kind"), r.FormValue("title"), r.FormValue("detail"), r.FormValue("perm")
+		in.Kind, in.Title, in.Detail, in.Perm, in.Section = r.FormValue("kind"), r.FormValue("title"), r.FormValue("detail"), r.FormValue("perm"), r.FormValue("section")
 	}
 	in.Title = cutText(strings.TrimSpace(in.Title), 200)
 	in.Detail = cutText(strings.TrimSpace(in.Detail), 2000)
@@ -727,10 +740,20 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	id, err := s.st.AddRequest(ctx, store.Request{User: me(r), Kind: in.Kind, Title: in.Title, Detail: in.Detail, Perm: in.Perm})
+	rq := store.Request{User: me(r), Kind: in.Kind, Title: in.Title, Detail: in.Detail, Perm: in.Perm}
+	id, err := s.st.AddRequest(ctx, rq)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	rq.ID = id
+	auto := false
+	if s.autoApproveOn(ctx, me(r)) && autoApprovable(rq, in.Section, permsOf(r)) {
+		auto, err = s.approveAutomatically(ctx, rq, in.Section, permsOf(r))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	who := permsOf(r).shown
 	if who == "" {
@@ -738,12 +761,19 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	n := core.Notice{Event: "request", Title: who + " asked for " + strings.ToLower(requestKindLabel(in.Kind)[:1]) + requestKindLabel(in.Kind)[1:],
 		Description: in.Title, URL: s.privateURL(r) + "/requests", Dedupe: fmt.Sprint("request-", id), Person: me(r)}
+	if auto {
+		n.Title += " (approved automatically)"
+	}
 	if in.Detail != "" {
 		n.Fields = append(n.Fields, [2]string{"Note", cutText(in.Detail, 500)})
 	}
 	s.eng.Notify(n)
 	if asJSON {
-		writeJSON(w, M{"ok": true, "id": id})
+		writeJSON(w, M{"ok": true, "id": id, "approved": auto})
+		return
+	}
+	if auto {
+		s.flash(w, r, "/requests", "Sent, and approved automatically.")
 		return
 	}
 	s.flash(w, r, "/requests", "Sent. You'll see the answer here.")
@@ -849,3 +879,78 @@ func cutText(v string, n int) string {
 }
 
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
+
+// ---------- auto-approve ----------
+
+// Auto-approve is only ever for content: a title to add or a download, in a
+// section the person may already use. Anything that would change what
+// someone may do (more access, a section, a role) always waits for a person
+// to answer it, whatever the switches say.
+
+const (
+	autoApproveKey       = "requests|auto"
+	autoApprovePersonKey = "requests|auto|" // + account name
+	autoBy               = "automatically"
+)
+
+// contentKinds are the only kinds that can be approved automatically.
+var contentKinds = map[string]bool{"title": true, "download": true}
+
+func (s *Server) autoApproveAll(ctx context.Context) bool {
+	v, _ := s.st.GetKV(ctx, autoApproveKey)
+	return v == "1"
+}
+
+func (s *Server) autoApprovePerson(ctx context.Context, user string) bool {
+	v, _ := s.st.GetKV(ctx, autoApprovePersonKey+user)
+	return v == "1"
+}
+
+func (s *Server) autoApproveOn(ctx context.Context, user string) bool {
+	return s.autoApproveAll(ctx) || s.autoApprovePerson(ctx, user)
+}
+
+// autoApprovable says whether a request may be approved without a person:
+// content only, never a permission, and only in a section the person may
+// use already (movies and shows are in Library).
+func autoApprovable(rq store.Request, section string, p permSet) bool {
+	if !contentKinds[rq.Kind] || rq.Perm != "" || p.user == "" {
+		return false
+	}
+	if section == "" {
+		section = "library"
+	}
+	known := false
+	for _, sec := range sections {
+		if sec.Key == section {
+			known = true
+		}
+	}
+	return known && section != "requests" && p.can(section) && p.can("requests")
+}
+
+// approveAutomatically marks a content request approved. It refuses, on its
+// own, anything autoApprovable refuses, so no switch can ever grant access:
+// it never touches accounts, roles or permissions.
+func (s *Server) approveAutomatically(ctx context.Context, rq store.Request, section string, p permSet) (bool, error) {
+	if !autoApprovable(rq, section, p) {
+		return false, nil
+	}
+	return s.st.DecideRequest(ctx, rq.ID, "approved", "", autoBy)
+}
+
+func (s *Server) requestsAutoSave(w http.ResponseWriter, r *http.Request) {
+	v := ""
+	if r.FormValue("on") == "1" {
+		v = "1"
+	}
+	if err := s.st.SetKV(r.Context(), autoApproveKey, v); err != nil {
+		s.fail(w, err)
+		return
+	}
+	msg := "Requests wait for you again."
+	if v == "1" {
+		msg = "Requests for titles and downloads are now approved automatically. Requests for more access still wait for you."
+	}
+	s.flash(w, r, "/requests", msg)
+}

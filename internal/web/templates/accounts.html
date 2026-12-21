@@ -68,6 +68,7 @@
         </fieldset>
       {{end}}
       </div>
+      <p><label class="check"><input type="checkbox" name="auto_approve" value="1" {{if .Auto}}checked{{end}}> Auto-approve {{.Shown}}'s requests for titles and downloads. Requests for more access always wait for you.</label></p>
       <p><button>Save {{.Shown}}</button></p>
     </form>
     <div class="row wrap">

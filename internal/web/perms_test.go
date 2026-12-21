@@ -414,3 +414,100 @@ func TestOldShelfPermission(t *testing.T) {
 		t.Fatalf("old member role: %+v", p.has)
 	}
 }
+
+// TestAutoApprove: with both switches on, titles and downloads in sections
+// the person can see are approved at once; access requests, and titles in a
+// section they can't see, still wait, and nothing is granted.
+func TestAutoApprove(t *testing.T) {
+	s, h, st := newPermServer(t)
+	ctx := context.Background()
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	a, _ := st.GetAccount(ctx, "kim")
+	a.Denies = []string{"books"}
+	if err := st.UpdateAccount(ctx, *a); err != nil {
+		t.Fatal(err)
+	}
+	owner := signIn(t, h, "10.9.2.1", "admin", "s3cret-owner")
+	owner.form("/requests/auto", url.Values{"on": {"1"}})
+	owner.form("/people/kim", url.Values{"perms_form": {"1"}, "perm_books": {"deny"}, "auto_approve": {"1"}})
+	if !s.autoApproveAll(ctx) || !s.autoApprovePerson(ctx, "kim") {
+		t.Fatal("switches didn't save")
+	}
+	kim := signIn(t, h, "10.9.2.2", "kim", "kim-password-1")
+	status := func(id int64) store.Request {
+		rq, _ := st.GetRequest(ctx, id)
+		if rq == nil {
+			t.Fatalf("request %d missing", id)
+		}
+		return *rq
+	}
+	kim.form("/requests", url.Values{"kind": {"access"}, "perm": {"rate"}})
+	kim.form("/requests", url.Values{"kind": {"access"}, "perm": {"settings"}})
+	kim.form("/requests", url.Values{"kind": {"other"}, "title": {"Make me an admin"}})
+	kim.form("/requests", url.Values{"kind": {"title"}, "title": {"Some Film (2020)"}})
+	kim.form("/requests", url.Values{"kind": {"download"}, "title": {"A Book"}, "section": {"books"}})
+	kim.form("/requests", url.Values{"kind": {"title"}, "title": {"Sneaky"}, "perm": {"settings"}})
+	for id, want := range map[int64]string{1: "waiting", 2: "waiting", 3: "waiting", 4: "approved", 5: "waiting", 6: "approved"} {
+		if got := status(id); got.Status != want {
+			t.Errorf("request %d (%s %q): %s, want %s", id, got.Kind, got.Title, got.Status, want)
+		}
+	}
+	if status(4).DecidedBy != autoBy {
+		t.Error("an automatic approval isn't marked as one")
+	}
+	if status(6).Perm != "" {
+		t.Error("a title request carried a permission")
+	}
+	if !strings.Contains(owner.get("/requests").Body.String(), "Approved automatically") {
+		t.Error("the list doesn't say it was approved automatically")
+	}
+	p := s.permsFor(ctx, "kim")
+	if p.can("rate") || p.can("settings") || p.can("books") || p.admin {
+		t.Fatalf("auto-approve granted access: %+v", p.has)
+	}
+	a, _ = st.GetAccount(ctx, "kim")
+	if len(a.Grants) != 0 || a.Role != roleMember {
+		t.Fatalf("auto-approve changed the account: %+v", a)
+	}
+	// The server-side guard refuses an access request on its own.
+	if ok, _ := s.approveAutomatically(ctx, store.Request{ID: 1, Kind: "access", Perm: "rate"}, "", p); ok {
+		t.Fatal("approveAutomatically approved an access request")
+	}
+	// Switch off: titles wait again.
+	owner.form("/requests/auto", url.Values{"on": {"0"}})
+	owner.form("/people/kim", url.Values{"perms_form": {"1"}, "perm_books": {"deny"}})
+	kim.form("/requests", url.Values{"kind": {"title"}, "title": {"Another Film"}})
+	if got := status(7); got.Status != "waiting" {
+		t.Fatalf("with the switches off: %s", got.Status)
+	}
+}
+
+// TestRequestsSection: Requests can be taken away like any section.
+func TestRequestsSection(t *testing.T) {
+	_, h, st := newPermServer(t)
+	ctx := context.Background()
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	a, _ := st.GetAccount(ctx, "kim")
+	a.Denies = []string{"requests"}
+	if err := st.UpdateAccount(ctx, *a); err != nil {
+		t.Fatal(err)
+	}
+	kim := signIn(t, h, "10.9.2.3", "kim", "kim-password-1")
+	if w := kim.get("/requests"); w.Code != http.StatusForbidden {
+		t.Fatalf("GET /requests: %d", w.Code)
+	}
+	if w := kim.form("/requests", url.Values{"kind": {"title"}, "title": {"x"}}); w.Code != http.StatusForbidden {
+		t.Fatalf("POST /requests: %d", w.Code)
+	}
+	body := kim.get("/settings").Body.String()
+	if strings.Contains(body, "Ask the admin for access") || strings.Contains(body, `href="/requests"`) {
+		t.Error("someone without Requests is offered requests")
+	}
+	var got struct {
+		Hidden []string `json:"hidden"`
+	}
+	json.Unmarshal(kim.do("GET", "/api/sections", nil, nil).Body.Bytes(), &got)
+	if !slices.Contains(got.Hidden, "requests") {
+		t.Errorf("/api/sections hidden = %v", got.Hidden)
+	}
+}

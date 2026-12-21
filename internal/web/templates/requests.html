@@ -1,9 +1,19 @@
 {{define "content"}}
 <div class="head"><h1>Requests</h1></div>
 
+{{if .Manage}}
+<form method="post" action="/requests/auto" class="panel">
+  <input type="hidden" name="on" value="{{if .AutoAll}}0{{else}}1{{end}}">
+  <p class="row"><span>{{if .AutoAll}}<span class="ok">● On:</span>{{else}}<span class="muted">○ Off:</span>{{end}} <b>Auto-approve requests for titles and downloads.</b> Requests for more access always wait for you.</span>
+    <button class="ghost">{{if .AutoAll}}Turn off{{else}}Turn on{{end}}</button></p>
+  <p class="muted small">Only for things in a section the person can already see. To do this for just one person, use their switch on the <a href="/people">People</a> page.</p>
+</form>
+{{end}}
+
 <section class="panel" id="ask">
   <h2>Ask for something</h2>
   <form method="post" action="/requests" class="stack" id="ask-form">
+    {{with .AskSection}}<input type="hidden" name="section" value="{{.}}">{{end}}
     <div class="choices" role="radiogroup" aria-label="What do you want?">
       {{range .Kinds}}<label><input type="radio" name="kind" value="{{.Key}}" data-hint="{{.Hint}}" {{if eq .Key (or $.Kind "title")}}checked{{end}}> {{.Label}}</label>{{end}}
     </div>
@@ -26,7 +36,7 @@
       <td><span class="tag">{{.KindLabel}}</span> <b>{{.Title}}</b>{{with .Detail}}<div class="muted small">{{.}}</div>{{end}}</td>
       {{if $.Manage}}<td>{{.Who}}</td>{{end}}
       <td class="small">{{ts .CreatedAt}}</td>
-      <td>{{if eq .Status "waiting"}}<span class="muted">Waiting</span>{{else if eq .Status "approved"}}<span class="ok">✓ Approved</span>{{else}}<span class="err">✗ Denied</span>{{end}}{{with .Answer}}<div class="small">{{.}}</div>{{end}}</td>
+      <td>{{if eq .Status "waiting"}}<span class="muted">Waiting</span>{{else if and (eq .Status "approved") (eq .DecidedBy $.AutoBy)}}<span class="ok">✓ Approved automatically</span>{{else if eq .Status "approved"}}<span class="ok">✓ Approved</span>{{else}}<span class="err">✗ Denied</span>{{end}}{{with .Answer}}<div class="small">{{.}}</div>{{end}}</td>
       <td>
         {{if eq .Status "waiting"}}
           {{if $.Manage}}

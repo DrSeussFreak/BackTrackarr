@@ -45,12 +45,12 @@ var allPerms = []Perm{
 	{"books", groupSections, "Books", "Books and audiobooks.", true},
 	{"games", groupSections, "Games", "Games.", true},
 	{"comics", groupSections, "Comics", "Comics.", true},
+	{"requests", groupSections, "Requests", "Ask for things: a title to add, a download, or more access.", true},
 
 	{"home", groupSee, "Home", "The Home page with their own totals.", true},
 	{"history", groupSee, "Their own history", "Their plays and totals. Linked to a Plex person on the People page.", true},
 	{"history.everyone", groupSee, "Everyone's history", "Other people's plays, totals and what they are watching now.", false},
 
-	{"requests", groupDo, "Ask for things", "Make requests: a title to add, a download, or more access.", true},
 	{"appearance", groupDo, "Their own look", "Theme, Home layout and which sections they see. Only changes what they see.", true},
 	{"watchlist.edit", groupDo, "Change the watchlist", "Add to and remove from the watchlist.", false},
 	{"watched", groupDo, "Mark watched", "Mark and unmark things watched, check in, and remove plays.", false},
@@ -117,6 +117,7 @@ var routePerms = map[string]string{
 	"GET /api/requests":           "requests",
 	"POST /api/requests":          "requests",
 	"POST /requests/{id}/approve": "requests.manage",
+	"POST /requests/auto":         "requests.manage",
 	"POST /requests/{id}/deny":    "requests.manage",
 
 	// People and roles.

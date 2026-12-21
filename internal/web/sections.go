@@ -35,6 +35,7 @@ var sections = []section{
 	{"books", "Books", "/books"},
 	{"games", "Games", "/games"},
 	{"comics", "Comics", "/comics"},
+	{"requests", "Requests", "/requests"},
 }
 
 // cleanHidden keeps only known section keys, once each, in menu order.
