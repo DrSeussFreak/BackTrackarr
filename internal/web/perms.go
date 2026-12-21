@@ -290,6 +290,12 @@ var routePerms = map[string]string{
 	"POST /backup":                       "health",
 	"GET /api/plex/health":               "health",
 	"GET /api/notices":                   "notifications",
+	"GET /notices":                       "notifications",
+	"GET /notices/kinds":                 "notifications",
+	"GET /notices/{id}":                  "notifications",
+	"POST /notices/{id}/dismiss":         "notifications",
+	"POST /notices/dismiss-all":          "notifications",
+	"POST /notices/kind":                 "notifications",
 
 	// Auto-delete.
 	"GET /autodelete":           "autodelete",

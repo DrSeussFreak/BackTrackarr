@@ -6,6 +6,7 @@
 {{if .Recent}}
 <section class="panel" id="recent">
   <h2>What happened to the latest notices</h2>
+  <p class="small"><a href="/notices">Open the notification center</a> to dismiss notices, pause a kind for a while, or see every app's kinds in one place.</p>
   <p class="muted small">Newest first. If something didn't arrive in Discord, find it here: it says whether it was sent, how long it took, or why it wasn't. Too many of one kind? Press <b>Mute this kind</b> beside it.</p>
   <div class="scroll" style="max-height:22rem"><table>
     <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th><th></th></tr></thead>
@@ -66,7 +67,7 @@
 
 {{if .Channels}}
 <form method="post" action="/notifications" class="panel" data-float-save="Notifications changed">
-  <h2>What to send, and where</h2>
+  <h2 id="events">What to send, and where</h2>
   <div class="scroll"><table>
     <thead><tr><th>Send</th><th>To</th><th>@mention</th><th>Only for</th></tr></thead>
     <tbody>{{range .Events}}{{$ev := .}}<tr>
@@ -82,7 +83,7 @@
   <h2 id="arr">From your other apps</h2>
   <p class="muted small">Each app tells BackTrackarr what it does, and BackTrackarr tells you, so the apps need no Discord connection of their own. Switch an app on, choose its channel, then untick anything you don't want or send it somewhere else.</p>
   {{range .Arrs}}{{$a := .}}
-  <fieldset class="arr-notify">
+  <fieldset class="arr-notify" id="n-{{.Key}}">
     <input type="hidden" name="arr" value="{{.Key}}">
     <div class="row">
       <label class="check switch"><input type="checkbox" name="arr_on|{{.Key}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>

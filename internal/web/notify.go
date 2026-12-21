@@ -23,6 +23,7 @@ func (s *Server) routesNotify(admin *routeMux) {
 	admin.HandleFunc("POST /notifications/app/connect", s.notifyAppConnect)
 	admin.HandleFunc("POST /notifications/mute", s.notifyMute)
 	admin.HandleFunc("GET /api/notices", s.apiNotices)
+	s.routesNotices(admin)
 	s.registerUpgrades(admin)
 }
 

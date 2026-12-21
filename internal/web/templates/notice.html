@@ -1,0 +1,46 @@
+{{define "content"}}{{$n := .N}}
+<p class="small"><a href="/notices">&larr; Notification center</a></p>
+<div class="head"><h1>{{$n.Title}}</h1></div>
+<p class="muted">{{if $n.Has}}{{$n.Kind.App}} · {{$n.Kind.Label}}{{else}}{{$n.From}}{{end}} · {{ts $n.At}}</p>
+
+<section class="panel">
+  {{with $n.Description}}<p class="notice-desc">{{.}}</p>{{end}}
+  {{if $n.Fields}}<dl class="facts">{{range $n.Fields}}<dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}</dl>{{end}}
+  <p class="small">{{if eq $n.Status "sent"}}<span class="ok">Sent{{with $n.Channel}} to {{.}}{{end}}{{if $n.Silent}}, silently{{end}}{{if gt $n.Took 5}}, after {{$n.Took}} seconds{{end}}.</span>{{else if eq $n.Status "waiting"}}<span class="warn">Waiting to go{{with $n.Why}}: {{.}}{{end}}.</span>{{else if eq $n.Status "paused"}}<span class="warn">Not sent: {{$n.Why}}.</span>{{else}}<span class="bad">Not sent</span>{{with $n.Why}}: {{.}}{{end}}.{{end}}</p>
+  <div class="notice-actions">{{with $n.URL}}<a class="btn" href="{{.}}">Open what it's about</a>{{end}}
+     {{with $n.Link}}<a class="btn ghost" href="{{.}}" target="_blank" rel="noopener">Open in {{if $n.Has}}{{$n.Kind.App}}{{else}}{{$n.From}}{{end}}</a>{{end}}
+     {{if $n.Dismissed}}<form method="post" action="/notices/{{$n.ID}}/dismiss" class="inline"><input type="hidden" name="undo" value="1"><button class="ghost">Bring it back</button></form>
+     {{else}}<form method="post" action="/notices/{{$n.ID}}/dismiss" class="inline"><button class="ghost">Dismiss</button></form>{{end}}</div>
+</section>
+
+{{if $n.Has}}{{$k := $n.Kind}}
+<section class="panel">
+  <h2>This kind of notice</h2>
+  <p><b>&ldquo;{{$k.Label}}&rdquo;</b> from {{$k.App}}{{with $k.Help}} <span class="muted">— {{.}}</span>{{end}}</p>
+  <p class="small">Now: {{template "kindstate" $k}}</p>
+  {{if $k.AppOff}}<p class="warn small">{{$k.App}} itself is switched off on <a href="{{$.OptionsAt}}">Notifications</a>, so none of its notices go to Discord.</p>{{end}}
+  <div class="kind-actions">
+    <form method="post" action="/notices/kind" class="inline">
+      <input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}">
+      <label>Mute for now <select name="do" aria-label="Pause this kind for">{{range $.Pauses}}<option value="pause:{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+      <button>Pause</button>
+    </form>
+    <p class="muted small">Paused notices still show up here, marked paused, but don't go to Discord or your phone. A pause ends by itself.</p>
+    <form method="post" action="/notices/kind" class="inline"><input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}">
+      {{if eq $k.State "muted"}}<input type="hidden" name="do" value="on"><button class="ghost">Turn this kind back on</button>
+      {{else}}<input type="hidden" name="do" value="mute"><button class="ghost danger" title="Stop sending &ldquo;{{$k.Label}}&rdquo; from {{$k.App}} until you turn it back on">Mute this kind</button>{{end}}
+    </form>
+    {{if ne $k.State "muted"}}<form method="post" action="/notices/kind" class="inline"><input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}">
+      {{if $k.Silent}}<input type="hidden" name="do" value="on"><button class="ghost">Ping me again</button>
+      {{else}}<input type="hidden" name="do" value="silent"><button class="ghost" title="Still posted in Discord, but nobody's phone buzzes">Post silently</button>{{end}}
+    </form>{{end}}
+    {{if eq $k.State "paused"}}<form method="post" action="/notices/kind" class="inline"><input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}"><input type="hidden" name="do" value="on"><button class="ghost">End the pause now</button></form>{{end}}
+  </div>
+  <p class="small"><a href="{{$.OptionsAt}}">All of {{$k.App}}'s options on Notifications</a> · <a href="/notices/kinds#k-{{$k.AppKey}}">Every kind from {{$k.App}}</a> · <a href="/notices?app={{$k.App}}">Every notice from {{$k.App}}</a></p>
+</section>
+{{else}}
+<p class="muted small">This notice doesn't belong to a kind that can be paused or muted here. <a href="/notifications">Open Notifications</a> to change what is sent.</p>
+{{end}}
+<style>.facts{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}.facts dt{color:var(--muted,#888)}.facts dd{margin:0}.notice-desc{white-space:pre-line}.kind-actions form{margin:.35rem .5rem .35rem 0}.notice-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.notice-actions form{margin:0}</style>
+{{end}}
+{{define "kindstate"}}{{if eq .State "muted"}}<span class="bad">Muted</span>{{else if eq .State "paused"}}<span class="warn">Paused {{if .Until}}until {{ts .Until}}{{else}}until turned back on{{end}}</span>{{if .Silent}} <span class="muted">(silent after)</span>{{end}}{{else if eq .State "silent"}}<span class="ok">On, posted silently</span>{{else}}<span class="ok">On</span>{{end}}{{end}}

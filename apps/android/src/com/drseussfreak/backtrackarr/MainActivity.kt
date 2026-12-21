@@ -744,6 +744,14 @@ class MainActivity : Activity() {
     /** Opens the screen a widget was tapped for, at the start of its tab. */
     private fun goTo(to: String) {
         if (modal != null) return
+        if (to.startsWith("/")) { // a page of the website: a notice's page in the notification center
+            tab = 0
+            val s = stack()
+            while (s.size > 1) s.removeAt(s.size - 1).destroy()
+            render()
+            push(WebScreen(this, to))
+            return
+        }
         val i = when (to) {
             "history" -> 1
             "watchlist" -> 2

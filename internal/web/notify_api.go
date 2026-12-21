@@ -7,13 +7,19 @@ import (
 
 // The phone app's notices: the same ones that go to Discord, read by the
 // app every quarter of an hour and shown as Android notifications. A kind
-// muted on Notifications stays quiet on the phone too.
+// muted or paused, and a notice dismissed, stays quiet on the phone too.
+// Tapping one opens its page in the notification center (Page).
 
 type apiNotice struct {
-	ID    int64  `json:"id"`
-	At    int64  `json:"at"`
-	Title string `json:"title"`
-	From  string `json:"from"`
+	ID          int64  `json:"id"`
+	At          int64  `json:"at"`
+	Title       string `json:"title"`
+	From        string `json:"from"`
+	Kind        string `json:"kind,omitempty"` // the kind, in its app's words
+	Description string `json:"description,omitempty"`
+	Page        string `json:"page"`          // its page here: dismiss, pause or mute
+	URL         string `json:"url,omitempty"` // what it is about, here
+	Silent      bool   `json:"silent,omitempty"`
 }
 
 func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
@@ -28,10 +34,19 @@ func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
 		if l.ID <= after || len(out.Notices) >= 20 {
 			continue
 		}
-		if _, muted, ok := s.eng.MuteInfo(ctx, l.Mute); ok && muted {
+		if l.Status == "paused" || l.Dismissed {
 			continue
 		}
-		out.Notices = append(out.Notices, apiNotice{ID: l.ID, At: l.At, Title: l.Title, From: l.From})
+		k, known := s.eng.KindInfo(ctx, l.Mute)
+		if known && (k.Muted || k.Paused) {
+			continue
+		}
+		n := apiNotice{ID: l.ID, At: l.At, Title: l.Title, From: l.From, Description: l.Description, URL: l.URL,
+			Page: "/notices/" + strconv.FormatInt(l.ID, 10), Silent: l.Silent || k.Silent}
+		if known {
+			n.From, n.Kind = k.App, k.Label
+		}
+		out.Notices = append(out.Notices, n)
 	}
 	writeJSON(w, out)
 }

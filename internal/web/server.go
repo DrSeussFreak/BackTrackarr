@@ -185,7 +185,7 @@ func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger
 	fm["onwatchlist"] = func(kind, title string, year int) bool {
 		return s.watchingFor(context.Background(), kind, title, year) != 0
 	}
-	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous", "appearance", "frontarr", "accounts", "requests", "join", "noaccess"} {
+	for _, page := range []string{"dashboard", "history", "sync", "library", "list", "restore", "comics", "recs", "streaming", "settings", "setup", "import", "autodelete", "shelf", "login", "mfa", "security", "encryption", "jobs", "connections", "health", "show", "title", "mark", "unmark", "ratingsfill", "item", "notifications", "watchlist", "calendar", "year", "search", "dangerous", "appearance", "frontarr", "accounts", "requests", "join", "noaccess", "notices", "notice", "noticekinds"} {
 		s.tmpl[page] = template.Must(template.New("").Funcs(fm).ParseFS(assets, "templates/layout.html", "templates/"+page+".html"))
 	}
 	return s
@@ -279,6 +279,9 @@ func (s *Server) render(w http.ResponseWriter, page string, data M) {
 	}
 	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" && p.can("health") {
 		data["Alerts"] = s.eng.Alerts(context.Background())
+	}
+	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" && p.can("notifications") {
+		data["Bell"] = s.unreadNotices(context.Background(), p.user)
 	}
 	setDisplayNames(s.eng.DisplayNames(context.Background())) // one small settings read: names change rarely, pages must agree
 	s.themeLayout(w, data)

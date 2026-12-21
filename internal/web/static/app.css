@@ -380,6 +380,10 @@ body:has(.settings-savebar) .float-save { bottom: 76px; }
 header.top nav.watchnav { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 header.top nav.watchnav::-webkit-scrollbar { display: none; }
 .adminmenu { position: relative; margin-left: auto; flex: none; }
+.bell { position: relative; margin-left: auto; flex: none; display: inline-flex; align-items: center; padding: 6px 8px; border-radius: var(--r-pill); color: var(--muted); }
+.bell:hover, .bell.on { color: var(--text, inherit); }
+.bell + .adminmenu { margin-left: 4px; }
+.bell-count { position: absolute; top: 0; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad, #f85149); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 .adminmenu > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); color: var(--muted); font-weight: 500; cursor: pointer; user-select: none; }
 .adminmenu > summary::-webkit-details-marker { display: none; }
 .adminmenu > summary:hover, .adminmenu[open] > summary { color: var(--ink); background: var(--bg); }

@@ -18,6 +18,14 @@ type NoticeLog struct {
 	Status  string `json:"status"` // waiting | sent | not sent
 	Why     string `json:"why,omitempty"`
 	Mute    string `json:"mute,omitempty"` // the rule it came under; see Notice.mute
+
+	// The notice itself, for its page in the notification center.
+	Description string      `json:"desc,omitempty"`
+	Fields      [][2]string `json:"fields,omitempty"`
+	URL         string      `json:"url,omitempty"`  // the title or page here it is about
+	Link        string      `json:"link,omitempty"` // a full address outside BackTrackarr
+	Silent      bool        `json:"silent,omitempty"`
+	Dismissed   bool        `json:"dismissed,omitempty"` // hidden from the center
 }
 
 // Took is how long it waited before it went, in seconds.
@@ -30,7 +38,7 @@ func (l NoticeLog) Took() int64 {
 
 const (
 	noticeLogKey  = "notify|log"
-	noticeLogKeep = 150
+	noticeLogKeep = 400
 )
 
 func (e *Engine) loadNoticeLog(ctx context.Context) {
@@ -78,7 +86,13 @@ func (e *Engine) logNotice(ctx context.Context, n Notice, channel, status, why s
 		}
 	}
 	e.notes.logSeq++
-	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: n.mute}
+	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: n.mute,
+		Description: cut(n.Description, 1500), URL: n.URL, Link: n.Link, Silent: n.silent}
+	for _, f := range n.Fields {
+		if f[1] != "" && len(l.Fields) < 12 {
+			l.Fields = append(l.Fields, [2]string{cut(f[0], 80), cut(f[1], 300)})
+		}
+	}
 	if l.Mute == "" && n.Channel == "" && n.Event != "" {
 		l.Mute = "event|" + n.Event // one of BackTrackarr's own kinds
 	}

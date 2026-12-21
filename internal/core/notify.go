@@ -157,8 +157,9 @@ type Notice struct {
 	// BackTrackarr; From names who it is from in place of BackTrackarr.
 	Link, From string
 
-	logID int64  // its line in the recent-notices log
-	mute  string // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
+	logID  int64  // its line in the recent-notices log
+	mute   string // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
+	silent bool   // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
 }
 
 type notifier struct {
@@ -172,6 +173,8 @@ type notifier struct {
 	log    []NoticeLog
 	logSeq int64
 	logGot bool
+
+	quietMu sync.Mutex // the paused and silent kinds
 }
 
 // errTryLater: Discord asked to wait or couldn't be reached. The notice is
@@ -208,6 +211,15 @@ func (e *Engine) Notify(n Notice) {
 			e.logNotice(ctx, n, "", "not sent", why)
 		}
 		return
+	}
+	// A kind paused for now is still written down, but not sent.
+	key := noticeKind(n)
+	if q, ok := e.kindQuiet(ctx, key); ok {
+		if q.pausedAt(time.Now()) {
+			e.logNotice(ctx, n, "", "paused", "Paused "+q.untilText())
+			return
+		}
+		n.silent = q.Silent
 	}
 	if n.Dedupe != "" {
 		e.notes.mu.Lock()
@@ -407,6 +419,14 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 			fields = append(fields, field{cut(f[0], 250), cut(f[1], 1000), len(f[1]) < 40})
 		}
 	}
+	// Its own page here, where it can be dismissed or its kind muted.
+	if n.logID != 0 && e.cfg.BaseURL != "" {
+		page := e.cfg.BaseURL + "/notices/" + strconv.FormatInt(n.logID, 10)
+		if _, has := embed["url"]; !has {
+			embed["url"] = page
+		}
+		fields = append(fields, field{"In BackTrackarr", "[Open, dismiss or mute](" + page + ")", true})
+	}
 	if len(fields) > 0 {
 		embed["fields"] = fields
 	}
@@ -417,6 +437,9 @@ func (e *Engine) postDiscord(ctx context.Context, hook string, n Notice, mention
 	}
 	if m := mentionText(mention); m != "" {
 		body["content"] = m
+	}
+	if n.silent {
+		body["flags"] = 4096 // SUPPRESS_NOTIFICATIONS: posted, but nobody's phone buzzes
 	}
 	b, _ := json.Marshal(body)
 	for attempt := 0; attempt < 3; attempt++ {

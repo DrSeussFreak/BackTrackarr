@@ -1,0 +1,50 @@
+{{define "content"}}
+<div class="head"><h1>Notification center</h1>
+  <span><a class="btn ghost" href="/notices/kinds">Notices by app</a> <a class="btn ghost" href="/notifications">Discord settings</a></span>
+</div>
+<p class="muted">Everything your apps and BackTrackarr have told you, newest first. Open one to dismiss it, pause that kind for a while, or mute it.</p>
+{{with .Undo}}<form method="post" action="/notices/{{.ID}}/dismiss" class="flash"><input type="hidden" name="undo" value="1">Dismissed &ldquo;{{.Title}}&rdquo;. <button class="link">Undo</button></form>{{end}}
+{{with .UndoAll}}<form method="post" action="/notices/dismiss-all" class="flash"><input type="hidden" name="undo" value="{{.}}">Cleared {{$.Cleared}} notices. <button class="link">Undo</button></form>{{end}}
+
+<nav class="tabs small" aria-label="Which notices">
+  <a href="/notices{{with .App}}?app={{.}}{{end}}" {{if eq .Show ""}}class="on" aria-current="page"{{end}}>To look at</a>
+  <a href="/notices?show=dismissed{{with .App}}&amp;app={{.}}{{end}}" {{if eq .Show "dismissed"}}class="on" aria-current="page"{{end}}>Dismissed{{with .Dismissed}} ({{.}}){{end}}</a>
+  <a href="/notices?show=all{{with .App}}&amp;app={{.}}{{end}}" {{if eq .Show "all"}}class="on" aria-current="page"{{end}}>All</a>
+</nav>
+{{if .Apps}}<p class="chips small">From:
+  <a href="/notices{{with .Show}}?show={{.}}{{end}}" class="chip{{if not .App}} on{{end}}">Every app</a>
+  {{range .Apps}}<a href="/notices?app={{.Name}}{{with $.Show}}&amp;show={{.}}{{end}}" class="chip{{if eq .Name $.App}} on{{end}}">{{.Name}} <span class="muted">{{.Count}}</span></a>{{end}}
+</p>{{end}}
+
+{{if .Rows}}
+<section class="panel notices">
+  {{if eq .Show ""}}<form method="post" action="/notices/dismiss-all" class="notices-bar"><input type="hidden" name="upto" value="{{.Newest}}"><button class="ghost small" title="Hide every notice here; Undo brings them back">Clear all</button></form>{{end}}
+  <ul class="notice-list">{{range .Rows}}
+    <li class="notice{{if .New}} new{{end}}{{if .Dismissed}} dismissed{{end}}">
+      <a href="/notices/{{.ID}}" class="notice-link">
+        <span class="notice-title">{{if .New}}<span class="dot" title="New" aria-label="New"></span>{{end}}{{.Title}}</span>
+        <span class="muted small">{{if .Has}}{{.Kind.App}} · {{.Kind.Label}}{{else}}{{.From}}{{end}} · {{ts .At}}</span>
+        <span class="small">{{if eq .Status "sent"}}<span class="ok">Sent{{with .Channel}} to {{.}}{{end}}{{if .Silent}}, silently{{end}}</span>{{else if eq .Status "waiting"}}<span class="warn">Waiting to go</span>{{else if eq .Status "paused"}}<span class="warn">Paused: not sent</span>{{else}}<span class="bad">Not sent</span>{{with .Why}}: {{.}}{{end}}{{end}}
+        {{if .Has}}{{if eq .Kind.State "muted"}} · <span class="bad">this kind is muted</span>{{else if eq .Kind.State "paused"}} · <span class="warn">this kind is paused</span>{{end}}{{end}}</span>
+      </a>
+      {{if not .Dismissed}}<form method="post" action="/notices/{{.ID}}/dismiss" class="inline"><button class="ghost small" title="Hide it from here">Dismiss</button></form>{{end}}
+    </li>{{end}}
+  </ul>
+</section>
+{{else}}
+<p class="panel muted">{{if eq .Show "dismissed"}}Nothing dismissed.{{else}}Nothing here. New notices from your apps land here as they come in.{{end}}</p>
+{{end}}
+<style>
+.notice-list{list-style:none;margin:0;padding:0}
+.notice{display:flex;gap:.75rem;align-items:center;border-bottom:1px solid var(--line,#3333);padding:.55rem 0}
+.notice-link{flex:1;display:flex;flex-direction:column;gap:.1rem;color:inherit;text-decoration:none}
+.notice-link:hover .notice-title{text-decoration:underline}
+.notice-title{font-weight:600}
+.notice.dismissed{opacity:.6}
+.notice .dot{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;background:var(--accent,#58a6ff);margin-right:.4rem;vertical-align:middle}
+.chips .chip{display:inline-block;padding:.15rem .55rem;border:1px solid var(--line,#3335);border-radius:1rem;margin:.1rem;text-decoration:none}
+.chips .chip.on{border-color:var(--accent,#58a6ff);font-weight:600}
+.tabs a{margin-right:.8rem}.tabs a.on{font-weight:700}
+.notices-bar{display:flex;justify-content:flex-end;margin:0 0 .25rem}
+</style>
+{{end}}
