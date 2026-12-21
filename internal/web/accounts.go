@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -342,14 +343,16 @@ func (s *Server) roleExists(ctx context.Context, id string) bool {
 
 func groupPerms(rows []permRow) []permGroup {
 	var out []permGroup
-	for _, g := range []string{groupSections, groupSee, groupDo, groupAdmin} {
+	for _, g := range []string{groupSections, groupLibraries, groupSee, groupDo, groupAdmin} {
 		pg := permGroup{Name: g}
 		for _, p := range rows {
 			if p.Group == g {
 				pg.Perms = append(pg.Perms, p)
 			}
 		}
-		out = append(out, pg)
+		if len(pg.Perms) > 0 {
+			out = append(out, pg)
+		}
 	}
 	return out
 }
@@ -368,6 +371,7 @@ func (s *Server) renderPeople(w http.ResponseWriter, r *http.Request, extra M) {
 		s.fail(w, err)
 		return
 	}
+	every := s.everyPerm(ctx)
 	roleName := map[string]string{}
 	rolePerms := map[string]map[string]bool{}
 	for _, ro := range roles {
@@ -402,8 +406,12 @@ func (s *Server) renderPeople(w http.ResponseWriter, r *http.Request, extra M) {
 		}
 		final := s.permsFor(ctx, a.Name)
 		var perms []permRow
-		for _, p := range allPerms {
-			pr := permRow{Perm: p, FromRole: a.Role == roleAdmin || rolePerms[a.Role][p.Key], Final: final.can(p.Key)}
+		for _, p := range every {
+			fromRole := a.Role == roleAdmin || rolePerms[a.Role][p.Key]
+			if id, ok := strings.CutPrefix(p.Key, libPrefix); ok {
+				fromRole = a.Role == roleAdmin || !rolePerms[a.Role][roleHidesLib+id]
+			}
+			pr := permRow{Perm: p, FromRole: fromRole, Final: final.can(p.Key)}
 			if grants[p.Key] {
 				pr.State = "allow"
 			} else if denies[p.Key] {
@@ -421,8 +429,12 @@ func (s *Server) renderPeople(w http.ResponseWriter, r *http.Request, extra M) {
 			has[k] = true
 		}
 		var rows []permRow
-		for _, p := range allPerms {
-			rows = append(rows, permRow{Perm: p, Final: has[p.Key]})
+		for _, p := range every {
+			on := has[p.Key]
+			if id, ok := strings.CutPrefix(p.Key, libPrefix); ok {
+				on = ro.ID == roleAdmin || !has[roleHidesLib+id]
+			}
+			rows = append(rows, permRow{Perm: p, Final: on})
 		}
 		roleRows = append(roleRows, roleRow{Role: ro, Fixed: ro.ID == roleAdmin, Groups: groupPerms(rows), People: counts[ro.ID]})
 	}
@@ -433,7 +445,7 @@ func (s *Server) renderPeople(w http.ResponseWriter, r *http.Request, extra M) {
 	}
 	plexUsers, _ := s.eng.VisibleUsers(ctx)
 	var newRolePerms []permRow
-	for _, p := range allPerms {
+	for _, p := range every {
 		newRolePerms = append(newRolePerms, permRow{Perm: p, Final: p.Member})
 	}
 	data := M{"Title": "People", "Nav": "people", "People": people, "Roles": roleRows, "Invites": inviteRows,
@@ -539,7 +551,7 @@ func (s *Server) personSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.Grants, a.Denies = nil, nil
-		for _, p := range allPerms {
+		for _, p := range s.everyPerm(ctx) {
 			switch r.FormValue("perm_" + p.Key) {
 			case "allow":
 				a.Grants = append(a.Grants, p.Key)
@@ -631,6 +643,11 @@ func (s *Server) roleSave(w http.ResponseWriter, r *http.Request) {
 			perms = append(perms, k)
 		}
 	}
+	for _, p := range s.everyPerm(ctx) { // a role keeps the libraries it hides
+		if id, ok := strings.CutPrefix(p.Key, libPrefix); ok && !slices.Contains(r.Form["perm"], p.Key) {
+			perms = append(perms, roleHidesLib+id)
+		}
+	}
 	sort.Strings(perms)
 	if err := s.st.SaveRole(ctx, store.Role{ID: id, Name: name, Perms: perms}); err != nil {
 		s.fail(w, err)
@@ -700,7 +717,7 @@ func (s *Server) requestsPage(w http.ResponseWriter, r *http.Request) {
 	var rows []requestRow
 	for _, rq := range list {
 		row := requestRow{Request: rq, KindLabel: requestKindLabel(rq.Kind), Who: cmpOrRole(names, rq.User), Mine: rq.User == me(r)}
-		if pm, ok := permByKey[rq.Perm]; ok {
+		if pm, ok := s.knownPerm(r.Context(), rq.Perm); ok {
 			row.PermLabel = pm.Label
 		}
 		rows = append(rows, row)
@@ -741,7 +758,7 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 		in.Kind = "other"
 	}
 	if in.Kind == "access" {
-		pm, ok := permByKey[in.Perm]
+		pm, ok := s.knownPerm(ctx, in.Perm)
 		if !ok {
 			in.Perm = ""
 		} else if in.Title == "" {
@@ -850,7 +867,7 @@ func (s *Server) requestDecide(w http.ResponseWriter, r *http.Request, status st
 	// Approving access gives it: the permission is added to the person.
 	if status == "approved" && rq.Kind == "access" && rq.Perm != "" && rq.User != s.cfg.AdminUser {
 		if a, _ := s.st.GetAccount(ctx, rq.User); a != nil {
-			if _, ok := permByKey[rq.Perm]; ok && (permsOf(r).admin || permByKey[rq.Perm].Group != groupAdmin) {
+			if pm, ok := s.knownPerm(r.Context(), rq.Perm); ok && (permsOf(r).admin || pm.Group != groupAdmin) {
 				a.Denies = without(a.Denies, rq.Perm)
 				if !s.permsFor(ctx, a.Name).can(rq.Perm) {
 					a.Grants = append(without(a.Grants, rq.Perm), rq.Perm)
@@ -860,7 +877,7 @@ func (s *Server) requestDecide(w http.ResponseWriter, r *http.Request, status st
 					return
 				}
 				s.forgetPerms()
-				msg = "Approved: " + a.Shown() + " can now use " + permByKey[rq.Perm].Label + "."
+				msg = "Approved: " + a.Shown() + " can now use " + pm.Label + "."
 			}
 		}
 	}

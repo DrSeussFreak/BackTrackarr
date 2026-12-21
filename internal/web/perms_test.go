@@ -517,3 +517,73 @@ func TestRequestsSection(t *testing.T) {
 		t.Errorf("/api/sections hidden = %v", got.Hidden)
 	}
 }
+
+// TestPlexLibraryPermissions: a Plex library hidden by a role or for one
+// person leaves the Library page, its lists, search and title pages.
+func TestPlexLibraryPermissions(t *testing.T) {
+	s, h, st := newPermServer(t)
+	ctx := context.Background()
+	for _, q := range []string{
+		`INSERT INTO plex_items (server_id, rating_key, section_id, section_title, type, guid, title, seen_at) VALUES
+			('srv', '1', '1', 'Movies', 'movie', 'plex://movie/a', 'Open Film', 1),
+			('srv', '2', '2', 'Private', 'movie', 'plex://movie/b', 'Hidden Film', 1)`,
+		`INSERT INTO media (id, kind, title, plex_guid, updated_at) VALUES
+			(1, 'movie', 'Open Film', 'plex://movie/a', 1), (2, 'movie', 'Hidden Film', 'plex://movie/b', 1)`,
+		`INSERT INTO plex_lists (server_id, kind, owner, rating_key, section_id, title, seen_at) VALUES
+			('srv', 'collection', '', 'c1', '2', 'Secret Set', 1)`,
+	} {
+		if _, err := st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	owner := signIn(t, h, "10.9.3.1", "admin", "s3cret-owner")
+	// Libraries show on the People page, on for everyone at first.
+	if body := owner.get("/people").Body.String(); !strings.Contains(body, "Plex libraries") || !strings.Contains(body, `value="plexlib:2" checked`) {
+		t.Fatal("People page doesn't offer the Plex libraries, on by default")
+	}
+	kim := signIn(t, h, "10.9.3.2", "kim", "kim-password-1")
+	if w := kim.get("/title/2"); w.Code != http.StatusOK {
+		t.Fatalf("before hiding: %d", w.Code)
+	}
+	// The Member role hides Private.
+	owner.form("/people/roles", url.Values{"id": {roleMember}, "perm": {"library", "requests", "plexlib:1"}})
+	s.forgetPerms()
+	check := func(who string) {
+		t.Helper()
+		if w := kim.get("/title/2"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Private") {
+			t.Errorf("%s: hidden title page: %d", who, w.Code)
+		}
+		if w := kim.get("/title/1"); w.Code != http.StatusOK {
+			t.Errorf("%s: open title page: %d", who, w.Code)
+		}
+		lib := kim.get("/library?q=Film").Body.String()
+		if strings.Contains(lib, "Hidden Film") || !strings.Contains(lib, "Open Film") || strings.Contains(lib, "Secret Set") || strings.Contains(lib, "Private") {
+			t.Errorf("%s: Library page still shows the hidden library", who)
+		}
+		if w := kim.get("/library/lists/1"); w.Code != http.StatusNotFound {
+			t.Errorf("%s: hidden collection: %d", who, w.Code)
+		}
+		if body := kim.do("GET", "/api/search?q=Film", nil, nil).Body.String(); strings.Contains(body, "Hidden Film") {
+			t.Errorf("%s: search finds the hidden title", who)
+		}
+	}
+	check("role")
+	if got := owner.get("/library?q=Film").Body.String(); !strings.Contains(got, "Hidden Film") {
+		t.Error("the owner lost a library")
+	}
+	// Kim's own setting can show it again, or hide it with the role allowing it.
+	owner.form("/people/kim", url.Values{"perms_form": {"1"}, "perm_plexlib:2": {"allow"}})
+	if w := kim.get("/title/2"); w.Code != http.StatusOK {
+		t.Fatalf("allowed for Kim: %d", w.Code)
+	}
+	owner.form("/people/roles", url.Values{"id": {roleMember}, "perm": {"library", "requests", "plexlib:1", "plexlib:2"}})
+	owner.form("/people/kim", url.Values{"perms_form": {"1"}, "perm_plexlib:2": {"deny"}})
+	check("person")
+	// Asking for it and being approved brings it back.
+	kim.form("/requests", url.Values{"kind": {"access"}, "perm": {"plexlib:2"}})
+	owner.form("/requests/1/approve", nil)
+	if w := kim.get("/title/2"); w.Code != http.StatusOK {
+		t.Fatalf("after approval: %d", w.Code)
+	}
+}

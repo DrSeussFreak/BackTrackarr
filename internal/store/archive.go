@@ -307,6 +307,7 @@ func (s *Store) GetItemByKey(ctx context.Context, serverID, ratingKey string) (*
 type ItemQuery struct {
 	ServerID, SectionID, Type, Search string
 	Offset, Limit                     int
+	Hidden                            []string // Plex libraries to leave out
 }
 
 func (s *Store) Items(ctx context.Context, q ItemQuery) ([]*PlexItem, error) {
@@ -320,8 +321,9 @@ func (s *Store) Items(ctx context.Context, q ItemQuery) ([]*PlexItem, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+` FROM plex_items
 		WHERE (?1='' OR server_id=?1) AND (?2='' OR section_id=?2) AND (?3='' OR type=?3)
 		  AND (?4='' OR title LIKE ?4 OR title_sort LIKE ?4 OR grandparent_title LIKE ?4 OR original_title LIKE ?4)
+		  AND (?7='' OR section_id IS NULL OR section_id NOT IN (SELECT value FROM json_each(?7)))
 		ORDER BY COALESCE(title_sort, title) COLLATE NOCASE, id LIMIT ?5 OFFSET ?6`,
-		q.ServerID, q.SectionID, q.Type, like, q.Limit, q.Offset)
+		q.ServerID, q.SectionID, q.Type, like, q.Limit, q.Offset, hiddenJSON(q.Hidden))
 	if err != nil {
 		return nil, err
 	}

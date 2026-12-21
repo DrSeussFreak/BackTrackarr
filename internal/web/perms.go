@@ -406,12 +406,13 @@ func (m *routeMux) Handle(pattern string, h http.Handler) {
 
 // permSet is what one person may do.
 type permSet struct {
-	user     string
-	owner    bool // the owner, or anyone with the Admin role
-	admin    bool
-	has      map[string]bool
-	plexUser string // their own plays
-	shown    string
+	user       string
+	owner      bool // the owner, or anyone with the Admin role
+	admin      bool
+	has        map[string]bool
+	plexUser   string // their own plays
+	shown      string
+	hiddenLibs map[string]bool // Plex libraries hidden from them, by id
 }
 
 func (p permSet) can(perm string) bool {
@@ -422,6 +423,78 @@ func (p permSet) can(perm string) bool {
 		return true
 	}
 	return p.has[perm]
+}
+
+// groupLibraries holds one permission per Plex library. A library is shown
+// unless a role or a person's own setting hides it, so new libraries and
+// roles from before this existed keep showing everything. A role stores
+// what it hides as "nolib:<id>".
+const groupLibraries = "Plex libraries"
+
+const libPrefix, roleHidesLib = "plexlib:", "nolib:"
+
+// everyPerm is allPerms plus one permission per Plex library.
+func (s *Server) everyPerm(ctx context.Context) []Perm {
+	out := slices.Clone(allPerms)
+	libs, _ := s.st.PlexLibraries(ctx)
+	for _, l := range libs {
+		out = append(out, Perm{Key: libPrefix + l.ID, Group: groupLibraries, Label: l.Title,
+			Help: "The " + l.Title + " library in Plex: browsing it, its lists, search and title pages.", Member: true})
+	}
+	return out
+}
+
+// knownPerm finds a permission, Plex libraries included.
+func (s *Server) knownPerm(ctx context.Context, key string) (Perm, bool) {
+	if p, ok := permByKey[key]; ok {
+		return p, true
+	}
+	if strings.HasPrefix(key, libPrefix) {
+		for _, p := range s.everyPerm(ctx) {
+			if p.Key == key {
+				return p, true
+			}
+		}
+	}
+	return Perm{}, false
+}
+
+// libHidden says whether a Plex library is hidden from the person.
+func (p permSet) libHidden(id string) bool { return !p.admin && p.hiddenLibs[id] }
+
+func (p permSet) hiddenLibList() []string {
+	if p.admin {
+		return nil
+	}
+	out := make([]string, 0, len(p.hiddenLibs))
+	for id := range p.hiddenLibs {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// mediaHidden: every Plex library that holds the title is hidden from them.
+// A title the archive doesn't place in any library stays visible.
+func (s *Server) mediaHidden(ctx context.Context, p permSet, mediaID int64) bool {
+	if p.admin || len(p.hiddenLibs) == 0 {
+		return false
+	}
+	libs, err := s.st.MediaLibraries(ctx, mediaID)
+	if err != nil || len(libs) == 0 {
+		return false
+	}
+	for _, id := range libs {
+		if !p.hiddenLibs[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func permsIn(ctx context.Context) permSet {
+	p, _ := ctx.Value(permKey{}).(permSet)
+	return p
 }
 
 // canMap is what templates see as .Can.
@@ -548,6 +621,32 @@ func (s *Server) loadPerms(ctx context.Context, user string) permSet {
 	for _, k := range a.Denies {
 		delete(p.has, k)
 	}
+	roleHides := map[string]bool{}
+	for k := range p.has {
+		if id, ok := strings.CutPrefix(k, roleHidesLib); ok {
+			roleHides[id] = true
+			delete(p.has, k)
+		}
+	}
+	libs, _ := s.st.PlexLibraries(ctx)
+	for _, l := range libs {
+		k, shown := libPrefix+l.ID, !roleHides[l.ID]
+		if slices.Contains(a.Grants, k) {
+			shown = true
+		}
+		if slices.Contains(a.Denies, k) {
+			shown = false
+		}
+		if shown {
+			p.has[k] = true
+		} else {
+			delete(p.has, k)
+			if p.hiddenLibs == nil {
+				p.hiddenLibs = map[string]bool{}
+			}
+			p.hiddenLibs[l.ID] = true
+		}
+	}
 	if p.has["shelf"] { // the first release had one permission for all three
 		delete(p.has, "shelf")
 		for _, k := range []string{"books", "games", "comics"} {
@@ -623,8 +722,11 @@ func (s *Server) forbidden(w http.ResponseWriter, r *http.Request, need string) 
 		w.WriteHeader(http.StatusForbidden)
 		p := s.permsFor(r.Context(), currentAuth(r).User)
 		data := M{"Title": "No access", "Need": need, "Path": r.URL.Path, "CanAsk": p.can("requests")}
-		if perm, ok := permByKey[need]; ok {
+		if perm, ok := s.knownPerm(r.Context(), need); ok {
 			data["NeedLabel"] = perm.Label
+			if perm.Group == groupLibraries {
+				data["NeedLabel"] = "The " + perm.Label + " library"
+			}
 		}
 		s.render(withThemeUser(w, r), "noaccess", data)
 		return

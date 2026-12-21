@@ -194,6 +194,11 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	m, err := s.st.GetMedia(ctx, id)
+	if err == nil && s.mediaHidden(ctx, permsOf(r), id) {
+		lib, _ := s.st.MediaLibraries(ctx, id)
+		s.forbidden(w, r, libPrefix+lib[0])
+		return
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		s.render(w, "title", M{"Title": "Not found", "Nav": "history", "Missing": true})

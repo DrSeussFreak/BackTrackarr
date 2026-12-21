@@ -7,6 +7,7 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,9 +86,15 @@ func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if p := permsOf(r); len(p.hiddenLibList()) > 0 {
+		lists = slices.DeleteFunc(lists, func(l *store.PlexList) bool { return p.libHidden(l.SectionID) })
+		if sum != nil {
+			sum.Sections = slices.DeleteFunc(sum.Sections, func(sec *store.ArchiveSection) bool { return p.libHidden(sec.SectionID) })
+		}
+	}
 	q := r.URL.Query()
 	offset, _ := strconv.Atoi(q.Get("offset"))
-	iq := store.ItemQuery{Search: strings.TrimSpace(q.Get("q")), Type: q.Get("type"), Offset: offset, Limit: 50}
+	iq := store.ItemQuery{Search: strings.TrimSpace(q.Get("q")), Type: q.Get("type"), Offset: offset, Limit: 50, Hidden: permsOf(r).hiddenLibList()}
 	var items []*store.PlexItem
 	if iq.Search != "" || iq.Type != "" {
 		if items, err = s.st.Items(ctx, iq); err != nil {
@@ -172,7 +179,7 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if l == nil {
+	if l == nil || permsOf(r).libHidden(l.SectionID) {
 		http.NotFound(w, r)
 		return
 	}

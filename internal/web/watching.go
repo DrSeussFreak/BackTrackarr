@@ -905,6 +905,9 @@ func (s *Server) search(ctx context.Context, q string, limit int, hide map[strin
 		if len(out) == limit {
 			break
 		}
+		if (h.Kind == model.Movie || h.Kind == model.Episode) && s.mediaHidden(ctx, permsIn(ctx), h.ID) {
+			continue // in a Plex library hidden from them
+		}
 		r := searchResult{SearchHit: h}
 		switch h.Kind {
 		case model.Movie:
