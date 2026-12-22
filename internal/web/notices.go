@@ -249,9 +249,13 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 		return "That kind of notice isn't known any more.", errKindChoice
 	}
 	name := "\u201c" + k.Label + "\u201d from " + k.App
-	is := " is"
-	if k.PartnerLabel != "" { // the pair changes together; see core.KindPartner
-		name, is = "\u201c"+k.Label+"\u201d and \u201c"+k.PartnerLabel+"\u201d from "+k.App, " are"
+	// One kind is "it"; a pair (see core.KindPartner) is "they".
+	is, it, isnt, arrives := " is", "it", "It isn't", "it still arrives"
+	comes := "It comes back on by itself; until then it is"
+	if k.PartnerLabel != "" {
+		name, is, it = "\u201c"+k.Label+"\u201d and \u201c"+k.PartnerLabel+"\u201d from "+k.App, " are", "them"
+		isnt, arrives = "They aren't", "they still arrive"
+		comes = "They come back on by themselves; until then they are"
 	}
 	var err error
 	msg := ""
@@ -272,10 +276,10 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 				err = s.eng.SetSilent(ctx, key, true)
 			}
 		}
-		msg = name + is + " posted silently: it still arrives in Discord, without a ping."
+		msg = name + is + " posted silently: " + arrives + " in Discord, without a ping."
 	case "mute":
 		err = s.eng.SetMuted(ctx, key, true)
-		msg = "Muted " + name + ". It isn't sent anywhere until you turn it back on."
+		msg = "Muted " + name + ". " + isnt + " sent anywhere until you turn " + it + " back on."
 	default:
 		d, ok := pauseFor(strings.TrimPrefix(do, "pause:"))
 		if !ok {
@@ -286,9 +290,9 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 		}
 		k, _ = s.eng.KindInfo(ctx, key)
 		if k.Until > 0 {
-			msg = "Paused " + name + " until " + time.Unix(k.Until, 0).Local().Format("Mon Jan 2, 3:04 pm") + ". It comes back on by itself; until then it is listed here as paused."
+			msg = "Paused " + name + " until " + time.Unix(k.Until, 0).Local().Format("Mon Jan 2, 3:04 pm") + ". " + comes + " listed here as paused."
 		} else {
-			msg = "Paused " + name + " until you turn it back on. It is still listed here as paused."
+			msg = "Paused " + name + " until you turn " + it + " back on. Still listed here as paused."
 		}
 	}
 	return msg, err
