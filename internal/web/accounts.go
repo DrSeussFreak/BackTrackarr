@@ -131,7 +131,7 @@ func (s *Server) inviteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("invite made", "by", me(r), "role", role)
-	s.showLinkOnce(w, r, s.privateURL(r)+"/join/"+code, in.Note, false)
+	s.showLinkOnce(w, r, s.baseURL(r)+"/join/"+code, in.Note, false)
 }
 
 func (s *Server) inviteDrop(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +156,7 @@ func (s *Server) personReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.showLinkOnce(w, r, s.privateURL(r)+"/join/"+code, "New password for "+a.Shown(), true)
+	s.showLinkOnce(w, r, s.baseURL(r)+"/join/"+code, "New password for "+a.Shown(), true)
 }
 
 func (s *Server) joinData(r *http.Request, in *store.Invite, msg string) M {
@@ -265,7 +265,7 @@ func (s *Server) joinSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.log.Info("person joined", "user", name, "role", in.Role)
-		s.eng.Notify(core.Notice{Event: "request", Title: a.Shown() + " joined BackTrackarr", Description: "They used an invite and made their sign-in.", URL: s.privateURL(r) + "/people"})
+		s.eng.Notify(core.Notice{Event: "request", Title: a.Shown() + " joined BackTrackarr", Description: "They used an invite and made their sign-in.", URL: "/people"})
 	}
 	s.forgetPerms()
 	if err := s.startSession(w, r, name, true); err != nil {
@@ -823,7 +823,7 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 		who = me(r)
 	}
 	n := core.Notice{Event: "request", Title: who + " asked for " + strings.ToLower(requestKindLabel(in.Kind)[:1]) + requestKindLabel(in.Kind)[1:],
-		Description: in.Title, URL: s.privateURL(r) + "/requests", Dedupe: fmt.Sprint("request-", id), Person: me(r)}
+		Description: in.Title, URL: "/requests", Dedupe: fmt.Sprint("request-", id), Person: me(r)}
 	if auto {
 		n.Title += " (approved automatically)"
 	}
@@ -909,7 +909,7 @@ func (s *Server) decideRequest(r *http.Request, id int64, status, answer string)
 		}
 	}
 	verb := map[string]string{"approved": "approved", "denied": "turned down"}[status]
-	n := core.Notice{Event: "request", Title: "Request " + verb + ": " + rq.Title, Description: answer, URL: s.privateURL(r) + "/requests", Person: rq.User}
+	n := core.Notice{Event: "request", Title: "Request " + verb + ": " + rq.Title, Description: answer, URL: "/requests", Person: rq.User}
 	s.eng.Notify(n)
 	return msg, nil
 }

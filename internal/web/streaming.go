@@ -94,15 +94,27 @@ func multipartPayload(r *http.Request, raw []byte) ([]byte, error) {
 	return nil, nil
 }
 
+// baseURL is the address people open: for invite links and anything else
+// meant for a person. The public address when one is set; else the one the
+// browser used, as the proxy in front reports it. Never the private (LAN)
+// address, which is only for apps on the network; see privateURL.
 func (s *Server) baseURL(r *http.Request) string {
 	if s.cfg.BaseURL != "" {
-		return s.cfg.BaseURL
+		return strings.TrimRight(s.cfg.BaseURL, "/")
+	}
+	first := func(h string) string { // "a, b" from proxies in a row: the first is the browser's
+		v, _, _ := strings.Cut(r.Header.Get(h), ",")
+		return strings.TrimSpace(v)
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if p := strings.ToLower(first("X-Forwarded-Proto")); r.TLS != nil || p == "https" {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	host := r.Host
+	if h := first("X-Forwarded-Host"); h != "" && !strings.ContainsAny(h, "/\\ @") {
+		host = h
+	}
+	return scheme + "://" + host
 }
 
 func (s *Server) streamingPage(w http.ResponseWriter, r *http.Request) {
