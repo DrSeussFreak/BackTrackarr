@@ -19,7 +19,7 @@
   <a class="brand" href="/"><img src="/static/favicon.svg" alt="" width="28" height="28"><span class="brand-name">{{or .Brand "BackTrackarr"}}</span></a>
   {{if not .Bare}}
   {{$n := .Nav}}
-  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "notices") (eq $n "security") (eq $n "appearance") (eq $n "frontarr") (eq $n "people")}}
+  {{$admin := or (eq $n "sync") (eq $n "setup") (eq $n "import") (eq $n "autodelete") (eq $n "jobs") (eq $n "health") (eq $n "connections") (eq $n "settings") (eq $n "notifications") (eq $n "notices") (eq $n "security") (eq $n "appearance") (eq $n "frontarr") (eq $n "people") (eq $n "downloads")}}
   {{if $admin}}
   <nav class="watchnav adminnav" aria-label="Admin">
     <a href="/" title="Back to Home">&larr; Home</a>
@@ -37,6 +37,7 @@
     <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
     <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
     {{if .Can.people}}<a href="/people" {{if eq $n "people"}}class="on" aria-current="page"{{end}}>People</a>{{end}}
+    <a href="/downloads" {{if eq $n "downloads"}}class="on" aria-current="page"{{end}}>Downloads</a>
   </nav>
   {{else}}
   <nav class="watchnav" aria-label="Watching">
@@ -71,9 +72,10 @@
       <a href="/autodelete" {{if eq $n "autodelete"}}class="on" aria-current="page"{{end}}>Auto-delete</a>
       <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
       <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
-      {{if or .Can.people .Can.requests}}<h3>People</h3>
+      <h3>People</h3>
       {{if .Can.people}}<a href="/people" {{if eq $n "people"}}class="on" aria-current="page"{{end}}>People <small>invites, roles and access</small></a>{{end}}
-      {{if .Can.requests}}<a href="/requests" {{if eq $n "requests"}}class="on" aria-current="page"{{end}}>Requests <small>{{if index .Can "requests.manage"}}approve or deny{{else}}ask for things{{end}}</small></a>{{end}}{{end}}
+      <a href="/downloads" {{if eq $n "downloads"}}class="on" aria-current="page"{{end}}>Downloads <small>{{if index .Can "downloads.everyone"}}who has what, on which device{{else}}yours, on every device{{end}}</small></a>
+      {{if .Can.requests}}<a href="/requests" {{if eq $n "requests"}}class="on" aria-current="page"{{end}}>Requests <small>{{if index .Can "requests.manage"}}approve or deny{{else}}ask for things{{end}}</small></a>{{end}}
       <h3>Preferences</h3>
       <a href="/settings" {{if eq $n "settings"}}class="on" aria-current="page"{{end}}>Settings</a>
       <a href="/appearance" {{if eq $n "appearance"}}class="on" aria-current="page"{{end}}>Appearance</a>

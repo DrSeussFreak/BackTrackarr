@@ -39,6 +39,18 @@ func (s *Server) routesOffline(admin *routeMux) {
 	admin.HandleFunc("POST /api/offline/remove", s.apiOfflineRemove)
 	admin.HandleFunc("POST /api/offline/keep", s.apiOfflineKeep)
 	admin.HandleFunc("POST /api/offline/stop", s.apiOfflineStop)
+	admin.HandleFunc("GET /downloads", s.downloadsPage)
+}
+
+// downloadsPage shows who has downloaded what, from the JSON above: the
+// person's own, or everyone's with "See everyone's downloads".
+func (s *Server) downloadsPage(w http.ResponseWriter, r *http.Request) {
+	v := s.viewerOf(r)
+	title := "My downloads"
+	if v.everyone {
+		title = "Who has downloaded what"
+	}
+	s.render(w, "downloads", M{"Title": title, "Nav": "downloads", "Everyone": v.everyone})
 }
 
 // offlineViewer is who is looking, and so what they see.

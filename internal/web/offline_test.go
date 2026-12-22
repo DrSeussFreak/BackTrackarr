@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
@@ -229,6 +230,35 @@ func TestOfflineAddedToRoles(t *testing.T) {
 	for _, r := range roles {
 		if r.ID == "family" && slices.Contains(r.Perms, "offline") {
 			t.Fatal("offline came back")
+		}
+	}
+}
+
+// The Downloads page: admins see everyone's, a member their own, and the
+// menu links to it for both.
+func TestDownloadsPage(t *testing.T) {
+	_, h, st := newPermServer(t)
+	ctx := context.Background()
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	if err := st.AddAPIToken(ctx, store.HashSecret("bt_owner"), "admin", "Frontarr"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddAPIToken(ctx, store.HashSecret("bt_kim"), "kim", "Kim's"); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, h, "10.9.0.9")
+	page := func(key string) string {
+		t.Helper()
+		w := c.do("GET", "/downloads", nil, map[string]string{"Authorization": "Bearer " + key, "Accept": "text/html"})
+		if w.Code != 200 {
+			t.Fatalf("downloads page with %s: %d", key, w.Code)
+		}
+		return w.Body.String()
+	}
+	for key, want := range map[string]string{"bt_owner": "Who has downloaded what", "bt_kim": "My downloads"} {
+		b := page(key)
+		if !strings.Contains(b, want) || !strings.Contains(b, `href="/downloads"`) || !strings.Contains(b, "downloads.js") {
+			t.Errorf("%s: page doesn't show %q, the menu link or its script", key, want)
 		}
 	}
 }

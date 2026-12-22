@@ -120,6 +120,7 @@ var routePerms = map[string]string{
 	"POST /api/offline/remove": permAnyone,
 	"POST /api/offline/keep":   permAnyone,
 	"POST /api/offline/stop":   "people",
+	"GET /downloads":           permAnyone,
 
 	// Requests.
 	"GET /requests":                "requests",

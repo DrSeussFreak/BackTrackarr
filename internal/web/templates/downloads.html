@@ -1,0 +1,28 @@
+{{define "content"}}
+<div class="head"><h1>{{.Title}}</h1></div>
+<p class="muted">{{if .Everyone}}Films and episodes people downloaded in Frontarr's apps to watch with no connection: who, on which device, and how much room it takes. Remove anything here and the device deletes it the next time Frontarr opens on it. Nothing is ever removed from Plex.{{else}}What you downloaded in Frontarr's apps to watch with no connection, on every device. Remove something here and the device deletes it the next time Frontarr opens on it. Nothing is ever removed from Plex.{{end}}</p>
+<div id="dl" data-everyone="{{if .Everyone}}1{{end}}">
+  <form class="row" id="dl-filters" onsubmit="return false">
+    <input type="search" id="dl-q" placeholder="Search titles, people, devices" aria-label="Search titles, people and devices" style="min-width:240px">
+    <label{{if not .Everyone}} hidden{{end}}>Person <select id="dl-person"><option value="">Everyone</option></select></label>
+    <label>Device <select id="dl-device"><option value="">Every device</option></select></label>
+    <label>Status <select id="dl-status">
+      <option value="">Any status</option><option value="done">Downloaded</option><option value="downloading">Downloading</option>
+      <option value="failed">Failed</option><option value="removing">Waiting for the device</option><option value="removed">Removed</option>
+    </select></label>
+    <label><input type="checkbox" id="dl-removed"> Show removed too</label>
+  </form>
+  <div id="dl-body"><p class="muted">Loading…</p></div>
+  <p class="flash" id="dl-msg" role="status" hidden></p>
+</div>
+<p class="muted small">Titles in libraries hidden from you never show here. A device hears about a removal when Frontarr is next opened on it, and every 15 minutes while it's open.</p>
+<style>
+.dl-list{list-style:none;margin:0;padding:0}
+.dl-list li{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:.55rem 0}
+.dl-list li:last-child{border-bottom:0}
+.dl-list .dl-what{flex:1;min-width:220px;display:flex;flex-direction:column;gap:.1rem}
+.dl-list .dl-state{font-size:.85em;font-weight:600}
+.dl-list li.on{box-shadow:inset 3px 0 0 var(--accent);padding-left:8px}
+</style>
+<script src="{{asset "downloads.js"}}" defer></script>
+{{end}}
