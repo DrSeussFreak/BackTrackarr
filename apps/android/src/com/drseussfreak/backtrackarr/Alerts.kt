@@ -20,12 +20,13 @@ import java.util.concurrent.TimeUnit
 /** The background check: Android runs it about every 15 minutes while alerts or notices are on. */
 class UpNextJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        if (!Alerts.enabled(this) && !Notices.enabled(this)) return false
+        if (!Alerts.enabled(this) && !Notices.enabled(this) && !Requests.enabled(this)) return false
         val context = applicationContext
         Api.pool.execute {
             try {
                 // Each on its own: one failing doesn't stop the other.
                 if (Notices.enabled(context)) runCatching { Notices.check(context) }
+                if (Requests.enabled(context)) runCatching { Requests.check(context) }
                 if (Alerts.enabled(context) && Alerts.due(context)) Alerts.check(context)
             } catch (e: Exception) {
                 // offline, signed out or the server is busy: try again next time
@@ -65,7 +66,7 @@ object Alerts {
 
     fun schedule(c: Context) {
         val jobs = c.getSystemService(JobScheduler::class.java)
-        if ((!enabled(c) && !Notices.enabled(c)) || Api.server(c).isEmpty()) {
+        if ((!enabled(c) && !Notices.enabled(c) && !Requests.enabled(c)) || Api.server(c).isEmpty()) {
             jobs.cancel(JOB_ID)
             return
         }

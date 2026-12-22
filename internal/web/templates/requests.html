@@ -19,7 +19,7 @@
     </div>
     <p data-for="access" hidden><label>What would you like to be able to do?<br>
       <select name="perm">{{range .Askable}}<option value="{{.Key}}" {{if eq .Key $.AskPerm}}selected{{end}}>{{.Label}} — {{.Help}}</option>{{else}}<option value="">You can already use everything you can ask for</option>{{end}}</select></label></p>
-    <p data-not="access"><label><span id="ask-hint">Its name, and the year if you know it.</span><br><input name="title" value="{{.AskTitle}}" maxlength="200" size="48"></label></p>
+    <p data-not="access"><label><span id="ask-hint">Its name and year, or a link from IMDb, TMDB or TVDB.</span><br><input name="title" value="{{.AskTitle}}" maxlength="200" size="48"></label></p>
     <p><label>Anything else? <span class="muted small">(optional)</span><br><textarea name="detail" rows="2" cols="48" maxlength="2000"></textarea></label></p>
     <p><button>Send request</button> <span class="muted small">The admin gets a message and answers here.</span></p>
   </form>

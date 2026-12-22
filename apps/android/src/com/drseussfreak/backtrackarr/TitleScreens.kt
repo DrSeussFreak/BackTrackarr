@@ -249,6 +249,9 @@ class TitleScreen(app: MainActivity, private val id: Long) : DataScreen<JSONObje
                 if (now) heroState(drop, true, "⊘ Dropped · Undrop")
             }, {})
         }
+        if (app.canAsk() && (kind == "movie" || episode)) actions.addView(ui.heroButton("＋ Ask for this") {
+            app.askFor("title", if (episode) "$show $code" else heading, "library")
+        })
         if (actions.childCount > 0) body.addView(actions)
         wantButton = want
         checkButton = check
@@ -400,6 +403,7 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
             }
         }
         actions.addView(drop)
+        if (app.canAsk()) actions.addView(ui.heroButton("＋ Ask for this") { app.askFor("title", show, "library") })
         if (d.optString("user") != dropUser) Api.async({ Api.json(app, "/api/show" + Api.query("t" to show, "user" to dropUser)).optBoolean("dropped") }, { now ->
             if (now && !dropped) {
                 dropped = true

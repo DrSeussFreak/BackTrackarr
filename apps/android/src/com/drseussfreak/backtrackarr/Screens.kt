@@ -893,6 +893,7 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         val secs = ui.vbox()
         for (t in app.tabs) {
             val key = t.key ?: continue
+            if (!app.allowed(key)) continue // not theirs to show: it stays hidden whatever the switch says
             val row = ui.hbox().apply { minimumHeight = ui.dp(52) }
             row.addView(ui.text(t.label, 16f, C.INK, true), LinearLayout.LayoutParams(0, WRAP, 1f))
             val sw = Switch(app).apply {
@@ -956,7 +957,27 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         noticeRow.addView(noticeToggle, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(12) })
         noticeRow.setOnClickListener { noticeToggle.toggle() }
         alerts.addView(noticeRow)
-        if ((on || noticesOn) && !Alerts.allowed(app)) {
+        // Answers to your own requests: off unless switched on.
+        val requestsOn = Requests.enabled(app)
+        if (app.canAsk()) {
+            val reqRow = ui.hbox().apply { minimumHeight = ui.dp(64) }
+            val reqTexts = ui.vbox()
+            reqTexts.addView(ui.text("Answers to my requests", 16f, C.INK, true))
+            reqTexts.addView(ui.text("A notification when something you asked for is approved or turned down. Checks about every 15 minutes.", 14f, C.MUTED))
+            reqRow.addView(reqTexts, LinearLayout.LayoutParams(0, WRAP, 1f))
+            val reqToggle = Switch(app).apply {
+                isChecked = requestsOn
+                setOnCheckedChangeListener { _, checked ->
+                    Requests.setEnabled(app, checked)
+                    if (checked && !Alerts.allowed(app)) app.requestNotifications()
+                    draw()
+                }
+            }
+            reqRow.addView(reqToggle, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(12) })
+            reqRow.setOnClickListener { reqToggle.toggle() }
+            alerts.addView(reqRow)
+        }
+        if ((on || noticesOn || (requestsOn && app.canAsk())) && !Alerts.allowed(app)) {
             alerts.addView(ui.button("Allow notifications", true) { app.requestNotifications() }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = ui.dp(10) })
         }
         page.addView(ui.card().apply {

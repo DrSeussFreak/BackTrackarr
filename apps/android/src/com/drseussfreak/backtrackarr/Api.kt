@@ -134,8 +134,20 @@ object Api {
 
     fun post(c: Context, path: String, form: Map<String, String?>): JSONObject = send(c, path, "POST", form)
 
-    private fun send(c: Context, path: String, method: String, form: Map<String, String?>?): JSONObject {
-        val conn = open(c, path, method, form?.toList(), "application/json")
+    /** Posts a JSON body and reads the JSON answer (requests: ask, approve, turn down, take back). */
+    fun postJson(c: Context, path: String, body: JSONObject): JSONObject {
+        val bytes = body.toString().toByteArray()
+        return read(open(c, path, "POST", null, "application/json", body = { conn ->
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+        }))
+    }
+
+    private fun send(c: Context, path: String, method: String, form: Map<String, String?>?): JSONObject =
+        read(open(c, path, method, form?.toList(), "application/json"))
+
+    private fun read(conn: HttpURLConnection): JSONObject {
         try {
             val text = read(conn.inputStream, 8 * 1024 * 1024).toString(Charsets.UTF_8)
             return if (text.isBlank()) JSONObject() else JSONObject(text)

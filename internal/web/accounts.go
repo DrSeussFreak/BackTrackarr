@@ -675,7 +675,7 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 // ---------- requests ----------
 
 var requestKinds = []struct{ Key, Label, Hint string }{
-	{"title", "A movie or show to add", "Its name, and the year if you know it."},
+	{"title", "A movie or show to add", "Its name and year, or a link from IMDb, TMDB or TVDB."},
 	{"download", "A download", "What, and anything about the version you want."},
 	{"access", "More access", "Pick what you'd like to be able to do."},
 	{"other", "Something else", "Tell the admin what you need."},
@@ -768,6 +768,15 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		in.Perm = ""
 	}
+	// A link to IMDb, TMDB or TVDB (or their short ones) works as the name.
+	if in.Kind != "access" {
+		if name, link := s.eng.TitleFromLink(ctx, in.Title); name != "" {
+			in.Title = cutText(name, 200)
+			if !strings.Contains(in.Detail, link) {
+				in.Detail = cutText(strings.TrimSpace(in.Detail+"\n"+link), 2000)
+			}
+		}
+	}
 	if in.Title == "" {
 		msg := "Say what you'd like."
 		if asJSON {
@@ -795,7 +804,14 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	rq.ID = id
 	auto := false
-	if s.autoApproveOn(ctx, me(r)) && autoApprovable(rq, in.Section, permsOf(r)) {
+	if permsOf(r).admin && rq.Perm == "" {
+		// An admin's own request needs nobody's answer. It grants nothing:
+		// an admin can do everything already.
+		if auto, err = s.st.DecideRequest(ctx, rq.ID, "approved", "", autoBy); err != nil {
+			s.fail(w, err)
+			return
+		}
+	} else if s.autoApproveOn(ctx, me(r)) && autoApprovable(rq, in.Section, permsOf(r)) {
 		auto, err = s.approveAutomatically(ctx, rq, in.Section, permsOf(r))
 		if err != nil {
 			s.fail(w, err)

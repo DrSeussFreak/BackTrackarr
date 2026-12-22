@@ -132,7 +132,8 @@ class MainActivity : Activity() {
         Tab("Library", "/library", "library") { LibraryScreen(it) },
         Tab("Books", "/books", "books") { ShelfScreen(it, false) },
         Tab("Games", "/games", "games") { ShelfScreen(it, true) },
-        Tab("Comics", "/comics", "comics") { ComicsScreen(it) })
+        Tab("Comics", "/comics", "comics") { ComicsScreen(it) },
+        Tab("Requests", "/requests", "requests") { RequestsScreen(it) })
 
     /** Sections hidden on the website's Appearance page (or by long-pressing a tab). */
     var hidden: Set<String> = emptySet()
@@ -688,7 +689,7 @@ class MainActivity : Activity() {
     // ---------- notifications ----------
 
     private fun askForNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || (!Alerts.enabled(this) && !Notices.enabled(this))) return
+        if (Build.VERSION.SDK_INT < 33 || (!Alerts.enabled(this) && !Notices.enabled(this) && !Requests.enabled(this))) return
         val p = Api.prefs(this)
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || p.getBoolean("asked_notify", false)) return
         p.edit().putBoolean("asked_notify", true).apply()
@@ -732,6 +733,10 @@ class MainActivity : Activity() {
             val c = applicationContext
             Api.pool.execute { runCatching { Notices.check(c) } } // no waiting for the next background check
         }
+        if (Requests.enabled(this) && Api.server(this).isNotEmpty()) {
+            val c = applicationContext
+            Api.pool.execute { runCatching { Requests.check(c) } }
+        }
     }
 
     // ---------- intents, files, lifecycle ----------
@@ -757,6 +762,7 @@ class MainActivity : Activity() {
             "watchlist" -> 2
             "calendar" -> 3
             "recs" -> 4
+            "requests" -> tabs.indexOfFirst { it.key == "requests" }
             else -> 0
         }.let { if (tabs[it].key in hidden) 0 else it } // a widget for a hidden section opens Home
         tab = i
@@ -767,7 +773,7 @@ class MainActivity : Activity() {
             "nowplaying" -> push(NowPlayingScreen(this))
             "search" -> push(SearchScreen(this))
             "checkin" -> push(SearchScreen(this, checkIn = true))
-            "watchlist", "calendar" -> s[0].refresh()
+            "watchlist", "calendar", "requests" -> s[0].refresh()
         }
     }
 
