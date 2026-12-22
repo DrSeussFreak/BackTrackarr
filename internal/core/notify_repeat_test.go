@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Sonarr's "Download" and then "ImportComplete" for the same episode is
@@ -20,6 +21,7 @@ func TestImportCompleteIsNotARepeat(t *testing.T) {
 	defer srv.Close()
 	e, _ := deleteEngine(t, srv.URL)
 	ctx := context.Background()
+	t.Cleanup(func() { waitSent(e) }) // nothing still writing when the test's folder goes
 	e.SetNotifySettings(ctx, NotifySettings{
 		Channels: []NotifyChannel{{ID: "tv", Name: "TV", URL: discord.URL + "/tv"}},
 		Arr:      map[string]ArrNotify{"sonarr": {On: true, Channel: "tv"}}})
@@ -56,5 +58,18 @@ func TestImportCompleteIsNotARepeat(t *testing.T) {
 	send(`{"eventType":"ImportComplete",` + series + `,"episodes":[{"seasonNumber":3,"episodeNumber":9}],"episodeFiles":[{"quality":"HDTV-720p","relativePath":"S03E09.mkv"}]}`)
 	if n, l := imports(); n != 3 || !strings.Contains(l.Title, "S03E09") || len(l.Fields) < 2 {
 		t.Fatalf("alone: %d %+v", n, l)
+	}
+}
+
+// waitSent waits, a few seconds at most, until no notice is waiting to go.
+func waitSent(e *Engine) {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		waiting := false
+		for _, n := range e.RecentNotices(context.Background()) {
+			waiting = waiting || n.Status == "waiting"
+		}
+		if !waiting {
+			return
+		}
 	}
 }

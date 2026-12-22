@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
@@ -44,15 +43,7 @@ func TestTautulliEmptyMessage(t *testing.T) {
 		t.Fatalf("empty: %q", got)
 	}
 	l := e.RecentNotices(ctx)[0]
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		waiting := false
-		for _, n := range e.RecentNotices(ctx) {
-			waiting = waiting || n.Status == "waiting"
-		}
-		if !waiting {
-			break // sent: nothing left writing when the test ends
-		}
-	}
+	waitSent(e)
 	if !strings.Contains(l.Title, "nothing in it") || !strings.Contains(l.Why, "Test button") {
 		t.Fatalf("empty logged as: %+v", l)
 	}
@@ -72,5 +63,24 @@ func TestTautulliOtherTriggers(t *testing.T) {
 		if !strings.Contains(h, TautulliActionHeader) {
 			t.Fatal(h)
 		}
+	}
+}
+
+// A message from an app switched off on Notifications isn't sent, but it is
+// written down with the reason, so it doesn't vanish without a trace.
+func TestSwitchedOffAppIsLogged(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := testEngine(t, newFakePlex("srvA"), &config.Config{TautulliURL: "http://localhost:8181", TautulliKey: "k"})
+	set := e.NotifySettings(ctx)
+	set.Arr = map[string]ArrNotify{"app:tautulli": {On: false, Channel: "c1"}}
+	if err := e.SetNotifySettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.AppEvent(ctx, "tautulli", []byte(`{"bt_action":"on_buffer","user":"alice","title":"Heat"}`)); got == "announced" {
+		t.Fatal("an app that's off announced")
+	}
+	l := e.RecentNotices(ctx)[0]
+	if l.Status != "not sent" || l.Why != "Tautulli is switched off on Notifications" || l.Title != "alice keeps buffering on Heat" || l.Mute != "app:tautulli|buffer" {
+		t.Fatalf("logged as %+v", l)
 	}
 }
