@@ -591,3 +591,27 @@ CREATE TABLE IF NOT EXISTS dropped_shows (
   dropped_at  INTEGER NOT NULL,
   PRIMARY KEY (user, title_key)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS offline_devices (
+  id         TEXT PRIMARY KEY,
+  plex       TEXT    NOT NULL,
+  name       TEXT    NOT NULL DEFAULT '',
+  app        TEXT    NOT NULL DEFAULT '',
+  last_seen  INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS offline_files (
+  id          INTEGER PRIMARY KEY,
+  device      TEXT    NOT NULL,
+  plex        TEXT    NOT NULL,
+  item_key    TEXT    NOT NULL,
+  title       TEXT    NOT NULL DEFAULT '',
+  section     TEXT    NOT NULL DEFAULT '',
+  size        INTEGER NOT NULL DEFAULT 0,
+  converted   INTEGER NOT NULL DEFAULT 0,
+  status      TEXT    NOT NULL DEFAULT 'downloading',
+  started     INTEGER NOT NULL DEFAULT 0,
+  updated     INTEGER NOT NULL DEFAULT 0,
+  remove_at   INTEGER NOT NULL DEFAULT 0,
+  remove_by   TEXT    NOT NULL DEFAULT '',
+  UNIQUE(device, item_key)
+);
+CREATE INDEX IF NOT EXISTS offline_files_plex ON offline_files(plex);

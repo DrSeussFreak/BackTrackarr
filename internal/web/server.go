@@ -252,6 +252,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesTheme(root, admin)
 	s.routesAccounts(root, admin)
 	s.routesCenterAPI(admin)
+	s.routesOffline(admin)
 	root.Handle("/", s.guard(s.gate(admin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.learnZone(r)
 		admin.ServeHTTP(asPageJSON(withThemeUser(w, r), r), r)

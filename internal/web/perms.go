@@ -50,6 +50,7 @@ var allPerms = []Perm{
 	{"home", groupSee, "Home", "The Home page with their own totals.", true},
 	{"history", groupSee, "Their own history", "Their plays and totals. Linked to a Plex person on the People page.", true},
 	{"history.everyone", groupSee, "Everyone's history", "Other people's plays, totals and what they are watching now.", false},
+	{"downloads.everyone", groupSee, "See everyone's downloads", "Who has downloaded what, on which device, and removing anyone's downloads.", false},
 
 	{"appearance", groupDo, "Their own look", "Theme, Home layout and which sections they see. Only changes what they see.", true},
 	{"watchlist.edit", groupDo, "Change the watchlist", "Add to and remove from the watchlist.", false},
@@ -57,6 +58,7 @@ var allPerms = []Perm{
 	{"rate", groupDo, "Rate titles", "Give titles a rating.", false},
 	{"lists", groupDo, "Make lists", "Make, rename and delete lists.", false},
 	{"download", groupDo, "Add to Sonarr and Radarr", "Send titles straight to Sonarr, Radarr or Seerr without asking.", false},
+	{"offline", groupDo, "Download to watch offline", "Download films and episodes in Frontarr's apps, to watch with no connection.", true},
 
 	{"requests.manage", groupAdmin, "Answer requests", "Approve or deny what people ask for.", false},
 	{"people", groupAdmin, "People and roles", "Invite people and change anyone's role. Someone with this can make anyone an admin.", false},
@@ -109,6 +111,15 @@ var routePerms = map[string]string{
 	"GET /api/me":                           permAnyone,
 	"GET /art/{source}/{name}":              permAnyone,
 	"GET /no-access":                        permAnyone,
+
+	// Downloads to watch offline. Frontarr reports with the owner's key;
+	// who sees and removes what is decided in offline.go.
+	"POST /api/offline/sync":   "frontarr",
+	"GET /api/offline/allowed": "frontarr",
+	"GET /api/offline":         permAnyone,
+	"POST /api/offline/remove": permAnyone,
+	"POST /api/offline/keep":   permAnyone,
+	"POST /api/offline/stop":   "people",
 
 	// Requests.
 	"GET /requests":                "requests",
@@ -557,6 +568,20 @@ func (s *Server) roles(ctx context.Context) ([]store.Role, error) {
 			if err := s.st.SaveRole(ctx, saved[i]); err != nil {
 				return nil, err
 			}
+		}
+	}
+	// Everyone could download before it was a permission: every role keeps it.
+	if v, _ := s.st.GetKV(ctx, offlineRolesKey); v == "" {
+		for i := range saved {
+			if !slices.Contains(saved[i].Perms, "offline") {
+				saved[i].Perms = append(saved[i].Perms, "offline")
+				if err := s.st.SaveRole(ctx, saved[i]); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if err := s.st.SetKV(ctx, offlineRolesKey, "1"); err != nil {
+			return nil, err
 		}
 	}
 	all := make([]string, 0, len(allPerms))
