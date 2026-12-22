@@ -110,6 +110,9 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 func TestArrWebhookUpdatesOneTitleAtOnce(t *testing.T) {
 	eng, f := hookEngine(t, "sonarr")
+	// Five events must land inside one wait to be one read. 20ms (the
+	// other hook tests) is too tight on a slow, busy CI runner with -race.
+	arrHookWait = 300 * time.Millisecond
 	ctx := context.Background()
 	have := func() []string {
 		in, err := eng.st.InArr(ctx, 0, 555, "")
@@ -140,7 +143,7 @@ func TestArrWebhookUpdatesOneTitleAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(80 * time.Millisecond)
+	time.Sleep(arrHookWait + 100*time.Millisecond) // a read, if any, would be done by now
 	f.mu.Lock()
 	if f.reads["7"] != 1 || f.reads["1"] != 0 {
 		t.Fatalf("test and grab events must not read: %v", f.reads)
