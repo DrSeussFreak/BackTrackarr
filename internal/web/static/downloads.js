@@ -69,7 +69,7 @@
         el("span", { className: "muted small" }, line(plural(g.files, "download"), size(g.bytes), plural(g.devices, "device"),
           g.removing && g.removing + " waiting to be removed", g.allowed === false && "downloads turned off"))),
       btn(f.person === g.id ? "Show everyone" : "Show only theirs", () => { f.person = f.person === g.id ? "" : g.id; f.device = ""; load(); }),
-      btn("Remove all of theirs", act("remove", { person: g.id }, "Remove everything " + g.name + " has downloaded, on all their devices? " + gone(g.files, g.bytes) + ". Each device deletes its files the next time it opens Frontarr. Nothing is removed from Plex.")),
+      btn("Remove all of theirs", act("remove", { person: g.id }, "Remove everything " + g.name + " has downloaded, on all their devices? " + gone(g.files, g.bytes) + ". Each device deletes its files the next time it checks in. Nothing is removed from Plex.")),
       d.can_stop && !g.owner && (g.allowed === false
         ? btn("Let them download again", act("stop", { person: g.id, stop: false }))
         : btn("Stop them downloading", act("stop", { person: g.id, stop: true }, "Stop " + g.name + " downloading? They can still watch. What they have already stays until you remove it."))));
@@ -78,7 +78,7 @@
       el("div", { className: "dl-what" }, el("b", {}, g.name),
         el("span", { className: "muted small" }, line(ev && g.person, appName[g.app] || g.app, plural(g.files, "download"), size(g.bytes), "last checked in " + ago(g.last_seen)))),
       btn(f.device === g.id ? "Show every device" : "Show only this device", () => { f.device = f.device === g.id ? "" : g.id; f.person = ""; load(); }),
-      btn("Remove everything on it", act("remove", { device: g.id }, "Remove everything on " + g.name + "? " + gone(g.files, g.bytes) + ". It deletes its files the next time it opens Frontarr. Nothing is removed from Plex.")));
+      btn("Remove everything on it", act("remove", { device: g.id }, "Remove everything on " + g.name + "? " + gone(g.files, g.bytes) + ". It deletes its files the next time it checks in. Nothing is removed from Plex.")));
 
     const item = (x) => {
       const [label, cls] = state(x);
@@ -88,11 +88,11 @@
             x.status === "removed" ? "removed " + ago(x.updated) : "started " + ago(x.started))),
           x.removing && el("span", { className: "muted small" }, (x.app === "web"
             ? "A browser saved this file on their computer. They'll be asked to delete it when they next open Frontarr there. "
-            : "It's deleted the next time " + x.device_name + " opens Frontarr. ") + "Last checked in " + ago(x.last_seen) + (x.remove_by ? " · asked by " + x.remove_by : "") + ".")),
+            : "It's deleted the next time " + x.device_name + " checks in. ") + "Last checked in " + ago(x.last_seen) + (x.remove_by ? " · asked by " + x.remove_by : "") + ".")),
         el("span", { className: "dl-state " + cls }, label),
         x.status === "removed" ? null : x.removing
           ? btn("Keep it after all", act("keep", { id: x.id }))
-          : btn("Remove", act("remove", { id: x.id }, "Remove \u201c" + x.title + "\u201d from " + x.device_name + (ev ? " (" + x.name + ")" : "") + "? The file is deleted there the next time it opens Frontarr. It stays in Plex.")));
+          : btn("Remove", act("remove", { id: x.id }, "Remove \u201c" + x.title + "\u201d from " + x.device_name + (ev ? " (" + x.name + ")" : "") + "? The file is deleted there the next time it checks in. It stays in Plex.")));
     };
 
     const narrowed = f.q || f.person || f.device || f.status;
@@ -102,7 +102,7 @@
     body.replaceChildren(...[
       cards || el("p", { className: "panel muted" }, ev ? "Nobody has downloaded anything yet." : "You haven't downloaded anything in Frontarr's apps yet."),
       t.files > 0 && el("p", { className: "row" }, btn(ev ? "Remove everything, everywhere" : "Remove all my downloads",
-        act("remove", { all: true }, "Remove ALL of " + whose + " downloads, on every device? " + gone(t.files, t.bytes) + ". Each device deletes its files the next time it opens Frontarr. Nothing is removed from Plex."), "danger")),
+        act("remove", { all: true }, "Remove ALL of " + whose + " downloads, on every device? " + gone(t.files, t.bytes) + ". Each device deletes its files the next time it checks in. Nothing is removed from Plex."), "danger")),
       ev && d.people.length > 0 && el("section", { className: "panel" }, el("h2", {}, "People"), el("ul", { className: "dl-list" }, d.people.map(person))),
       d.devices.length > 0 && el("section", { className: "panel" }, el("h2", {}, "Devices"), el("ul", { className: "dl-list" }, d.devices.map(device))),
       el("section", { className: "panel" }, el("h2", {}, "Downloads" + (narrowed ? " (" + d.items.length + " shown)" : "")),
