@@ -65,6 +65,7 @@ func (e *Engine) ArrEvent(ctx context.Context, instance string, body []byte) (st
 	_ = e.st.SetKV(ctx, arrHookSeenKV+instance, strconv.FormatInt(time.Now().Unix(), 10))
 	e.notifyArr(ctx, instance, body)
 	go e.upgradeAfterImport(context.WithoutCancel(ctx), instance, body)
+	go e.dvrDupesAfterImport(context.WithoutCancel(ctx), instance, body)
 	it := arrHookItem{instance: instance}
 	switch {
 	case ev.Series != nil:

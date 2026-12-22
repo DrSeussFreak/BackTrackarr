@@ -24,6 +24,8 @@ type Engine struct {
 	ctx            context.Context // app lifetime, for background jobs
 	aiRefreshing   atomic.Bool     // one AI model-list refresh at a time
 	dvrShowsBusy   atomic.Bool     // Auto-delete's recorded-shows list is being worked out
+	dvrDupesBusy   atomic.Bool     // the recordings Sonarr now has are being checked
+	dvrDupesMu     sync.Mutex      // the list of imports waiting for Plex
 	deleteFailedAt sync.Map        // auto-delete key -> time its delete last failed
 	sonarrFiles    sync.Map        // "instance|series id" -> rememberedFiles
 	cfg            *config.Config
@@ -313,6 +315,7 @@ const maxAttempts = 12
 // paced at about one request per second per sink (Trakt's write limit).
 // When idle it wakes every 10s, so CPU use is close to zero.
 func (e *Engine) RunWorker(ctx context.Context) {
+	go e.runDVRDupes(ctx)
 	t := time.NewTimer(2 * time.Second)
 	defer t.Stop()
 	lastMaint := time.Now()

@@ -27,6 +27,8 @@ func (s *Server) routesAutoDelete(admin *routeMux) {
 	admin.HandleFunc("POST /autodelete/now", s.autoDeleteNow)
 	admin.HandleFunc("POST /autodelete/keep", s.autoDeleteKeep)
 	admin.HandleFunc("POST /autodelete/dvr", s.autoDeleteDVR)
+	admin.HandleFunc("POST /autodelete/dvr-dupes", s.autoDeleteDVRDupes)
+	admin.HandleFunc("POST /autodelete/dvr-dupes/clean", s.autoDeleteDVRDupesClean)
 	admin.HandleFunc("GET /api/now-playing", s.apiNowPlaying)
 	admin.HandleFunc("POST /api/now-playing/end", s.apiEndSession)
 	admin.HandleFunc("POST /import/source/{name}", s.importSource)
@@ -195,6 +197,14 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		dvrShows = append(dvrShows, dvrShow{sh.RatingKey, sh.Title, sh.Section, on})
 	}
 	tm.mark("dvr")
+	// Recordings Sonarr has copies of: worked out only when asked, since it
+	// asks Sonarr and Plex about every recorded show.
+	var dupes []core.DVRDupe
+	var dupeProblems []string
+	if q.Get("dupes") == "1" {
+		dupes, dupeProblems = s.eng.DVRDupesPreview(ctx)
+		tm.mark("dvr dupes")
+	}
 	scope := s.eng.AutoDeleteScope(ctx)
 	servers := make([]string, 0, len(s.cfg.Arr))
 	for _, a := range s.eng.ArrInstances() {
@@ -229,6 +239,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "History": history,
 		"Skipped": prev.Skipped, "NoLibrary": prev.NoLibrary, "Waiting": prev.Waiting, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "DVRLoading": !dvrReady, "HasPlex": s.eng.HasPlex(),
+		"DupesOn": s.eng.DVRDupesOn(ctx), "DupesShown": q.Get("dupes") == "1", "Dupes": dupes, "DupesReady": readyDupes(dupes), "DupeProblems": dupeProblems,
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
 		"HasMore": f.Offset+len(rows) < total, "NextURL": page(f.Offset + 100), "HasPrev": f.Offset > 0, "PrevURL": page(max(f.Offset-100, 0)),
 		"NewWait": opts.NewWaitMinutes(), "State": state, "FilterPeople": picks(filterPeople, []string{f.Person}), "Filtered": f.Search != "" || f.Kind != "" || f.Instance != "" || state != "" || f.Person != "",
@@ -681,6 +692,51 @@ func (s *Server) autoDeleteDVR(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.flash(w, r, "/autodelete#dvr", "Saved. Watched recordings are deleted from Plex after the wait, while the master switch is on.")
 	}
+}
+
+// autoDeleteDVRDupes turns on or off removing a DVR recording once Sonarr's
+// copy of the episode is in Plex.
+func (s *Server) autoDeleteDVRDupes(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/autodelete#dvr-dupes", "Could not read the form.")
+		return
+	}
+	on := r.FormValue("on") == "1"
+	if err := s.eng.SetDVRDupes(r.Context(), on); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.log.Info("removing DVR recordings Sonarr has copies of", "on", on)
+	if !on {
+		s.flash(w, r, "/autodelete#dvr-dupes", "Off. Recordings stay when Sonarr downloads the same episode.")
+		return
+	}
+	if len(s.eng.DVRRules(r.Context()).Libraries) == 0 {
+		s.flash(w, r, "/autodelete#dvr", "On, but no library is marked as holding DVR recordings yet, so nothing will be removed. Tick them below.")
+		return
+	}
+	s.flash(w, r, "/autodelete#dvr-dupes", "On. From now on, when Sonarr downloads an episode the DVR recorded, the recording is removed from Plex once Sonarr's copy is in Plex. Recordings already there stay until you clean them up.")
+}
+
+// autoDeleteDVRDupesClean removes the recordings Sonarr already has copies
+// of in Plex, as a job.
+func (s *Server) autoDeleteDVRDupesClean(w http.ResponseWriter, r *http.Request) {
+	s.log.Info("clean up of DVR recordings Sonarr has copies of requested")
+	if !s.eng.Jobs.Start(s.eng.Context(), "remove DVR copies", s.eng.CleanDVRDupes) {
+		s.flash(w, r, "/autodelete#dvr-dupes", "That is already running. Wait for it to finish.")
+		return
+	}
+	s.flash(w, r, "/autodelete#dvr-dupes", "Removing the DVR recordings Sonarr has copies of. Progress is under Jobs, and each one is listed in Auto-Delete History.")
+}
+
+func readyDupes(ds []core.DVRDupe) int {
+	n := 0
+	for _, d := range ds {
+		if d.State == core.DupeReady {
+			n++
+		}
+	}
+	return n
 }
 
 func dvrShowsIf(ctx context.Context, s *Server, ready bool) []store.PlexEntry {

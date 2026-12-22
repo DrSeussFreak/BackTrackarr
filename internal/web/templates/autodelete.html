@@ -226,4 +226,31 @@
   <button onclick="return confirm('Save? Watched recordings of the chosen shows will be permanently deleted from Plex after the wait, while the master switch is on.')">Save</button>
   {{end}}
 </form>
+{{if .HasPlex}}
+<section class="panel step" id="dvr-dupes">
+  <h2>Recordings Sonarr has also downloaded</h2>
+  <p class="small">When the DVR records an episode and Sonarr downloads the same one, Plex has two copies. With this on, the <b>DVR recording</b> is removed from Plex once Sonarr's file for that episode is in Plex. It doesn't wait for anyone to watch, and it doesn't need the master switch.</p>
+  <p class="muted small">Same show, and the same season and episode or the same air date. Only .ts files in the libraries ticked under Plex DVR recordings above. Never while that episode is playing. If Sonarr's file isn't in Plex yet, it tries again every few minutes for two days. Each one removed is listed in Auto-Delete History and sent as an "Auto-delete removed a recording" notice.</p>
+  <form method="post" action="/autodelete/dvr-dupes">
+    {{if .DupesOn}}<p><b>On.</b> <input type="hidden" name="on" value="0"><button>Turn off</button></p>
+    {{else}}<p><b>Off.</b> <input type="hidden" name="on" value="1"><button onclick="return confirm('Turn on? From now on, when Sonarr downloads an episode the DVR recorded, the recording is permanently deleted from Plex once Sonarr\'s copy is in Plex.')">Turn on</button></p>{{end}}
+  </form>
+  {{if not .DupesShown}}<p><a href="/autodelete?dupes=1#dvr-dupes">Show which recordings it would remove right now</a> <span class="muted small">(asks Sonarr and Plex, so it can take a few seconds)</span></p>
+  {{else}}
+  {{range .DupeProblems}}<p class="muted small">{{.}}</p>{{end}}
+  {{if .Dupes}}
+  <table class="list small">
+    <tr><th>Show</th><th>Episode</th><th>Recording</th><th>Sonarr's copy in Plex</th><th>Now</th></tr>
+    {{range .Dupes}}<tr><td>{{.Show}}</td><td>{{.Item}}{{if .ByDate}} <span class="muted">(by air date)</span>{{end}}</td><td class="muted">{{.File}}</td><td class="muted">{{if .Copy}}{{.Copy}}{{else}}not yet{{end}}</td>
+      <td>{{if eq .State "ready"}}<b>Would be removed.</b>{{else if eq .State "waiting"}}Waits.{{else if eq .State "playing"}}Held.{{else}}Left alone.{{end}} <span class="muted">{{.Note}}</span></td></tr>{{end}}
+  </table>
+  {{else}}<p class="muted small">None. No recording in the DVR libraries has a copy from Sonarr.</p>{{end}}
+  {{if .DupesReady}}
+  <form method="post" action="/autodelete/dvr-dupes/clean">
+    <button onclick="return confirm('Permanently delete {{.DupesReady}} DVR recording(s) from Plex? Sonarr\'s copies stay. Each is checked again just before it goes.')">Clean up the ones already there ({{.DupesReady}})</button>
+  </form>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
 {{end}}

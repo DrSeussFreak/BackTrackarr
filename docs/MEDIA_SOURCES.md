@@ -144,6 +144,16 @@ the last one also confirms it is the same show, episode, library and file.
 Plex must allow it: Settings, Library, **Allow media deletion**. It doesn't
 need `PLEX_ALLOW_WRITES`.
 
+**Recordings Sonarr has also downloaded.** When the DVR records an episode and
+Sonarr downloads the same one, a switch on the Auto-delete page (off to start)
+removes the recording once Sonarr's file is in Plex. A match is the same show,
+and the same season and episode or the same air date. It runs on Sonarr's
+import webhook. If Sonarr's file isn't in Plex yet, it tries again every few
+minutes for two days. It never removes a recording while that episode is
+playing. It doesn't wait for anyone to watch. **Show which recordings it would
+remove right now** lists them first, and **Clean up the ones already there**
+removes the ones already in Plex, after you confirm.
+
 ## How counting works
 
 - Every read, listen or play is its own row, and raw source data is kept.

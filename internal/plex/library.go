@@ -251,41 +251,42 @@ func (c *Client) MetadataRaw(ctx context.Context, keys []string) ([]json.RawMess
 
 // LibItem holds the fields BackTrackarr pulls out of full Plex metadata.
 type LibItem struct {
-	RatingKey            string      `json:"ratingKey"`
-	Key                  string      `json:"key"`
-	GUID                 string      `json:"guid"`
-	Type                 string      `json:"type"`
-	Title                string      `json:"title"`
-	TitleSort            string      `json:"titleSort"`
-	OriginalTitle        string      `json:"originalTitle"`
-	EditionTitle         string      `json:"editionTitle"`
-	Year                 int         `json:"year"`
-	ParentRatingKey      string      `json:"parentRatingKey"`
-	ParentTitle          string      `json:"parentTitle"`
-	GrandparentRatingKey string      `json:"grandparentRatingKey"`
-	GrandparentTitle     string      `json:"grandparentTitle"`
-	Index                int         `json:"index"`
-	ParentIndex          int         `json:"parentIndex"`
-	UserRating           Num         `json:"userRating"`
-	ViewCount            int         `json:"viewCount"`
-	ViewOffset           int64       `json:"viewOffset"`
-	LastViewedAt         int64       `json:"lastViewedAt"`
-	LastRatedAt          int64       `json:"lastRatedAt"`
-	AddedAt              int64       `json:"addedAt"`
-	UpdatedAt            int64       `json:"updatedAt"`
-	Duration             int64       `json:"duration"`
-	LibrarySectionID     json.Number `json:"librarySectionID"`
-	LibrarySectionTitle  string      `json:"librarySectionTitle"`
-	Smart                any         `json:"smart"`
-	Content              string      `json:"content"`
-	Summary              string      `json:"summary"`
-	PlaylistType         string      `json:"playlistType"`
-	Subtype              string      `json:"subtype"`
-	LeafCount            int         `json:"leafCount"`
-	ChildCount           int         `json:"childCount"`
-	Label                []Tag       `json:"Label"`
-	Collection           []Tag       `json:"Collection"`
-	Field                []struct {
+	RatingKey             string      `json:"ratingKey"`
+	Key                   string      `json:"key"`
+	GUID                  string      `json:"guid"`
+	Type                  string      `json:"type"`
+	Title                 string      `json:"title"`
+	TitleSort             string      `json:"titleSort"`
+	OriginalTitle         string      `json:"originalTitle"`
+	EditionTitle          string      `json:"editionTitle"`
+	Year                  int         `json:"year"`
+	ParentRatingKey       string      `json:"parentRatingKey"`
+	ParentTitle           string      `json:"parentTitle"`
+	GrandparentRatingKey  string      `json:"grandparentRatingKey"`
+	GrandparentTitle      string      `json:"grandparentTitle"`
+	Index                 int         `json:"index"`
+	ParentIndex           int         `json:"parentIndex"`
+	UserRating            Num         `json:"userRating"`
+	ViewCount             int         `json:"viewCount"`
+	ViewOffset            int64       `json:"viewOffset"`
+	LastViewedAt          int64       `json:"lastViewedAt"`
+	LastRatedAt           int64       `json:"lastRatedAt"`
+	AddedAt               int64       `json:"addedAt"`
+	UpdatedAt             int64       `json:"updatedAt"`
+	Duration              int64       `json:"duration"`
+	OriginallyAvailableAt string      `json:"originallyAvailableAt"` // air date, 2006-01-02
+	LibrarySectionID      json.Number `json:"librarySectionID"`
+	LibrarySectionTitle   string      `json:"librarySectionTitle"`
+	Smart                 any         `json:"smart"`
+	Content               string      `json:"content"`
+	Summary               string      `json:"summary"`
+	PlaylistType          string      `json:"playlistType"`
+	Subtype               string      `json:"subtype"`
+	LeafCount             int         `json:"leafCount"`
+	ChildCount            int         `json:"childCount"`
+	Label                 []Tag       `json:"Label"`
+	Collection            []Tag       `json:"Collection"`
+	Field                 []struct {
 		Name   string `json:"name"`
 		Locked bool   `json:"locked"`
 	} `json:"Field"`
@@ -330,6 +331,20 @@ func (it *LibItem) File() string {
 		}
 	}
 	return ""
+}
+
+// Files lists every file of the item. Plex can join two files of one
+// episode into one item; deleting the item deletes them all.
+func (it *LibItem) Files() []string {
+	var out []string
+	for _, m := range it.Media {
+		for _, p := range m.Part {
+			if p.File != "" {
+				out = append(out, p.File)
+			}
+		}
+	}
+	return out
 }
 
 func tags(ts []Tag) []string {
