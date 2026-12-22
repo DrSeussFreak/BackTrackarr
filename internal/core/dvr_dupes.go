@@ -349,7 +349,7 @@ func (e *Engine) findDVRDupes(ctx context.Context, only map[string]bool) ([]DVRD
 			File: it.File(), Instance: s.Instance, SeriesID: s.ArrID, Season: ep.Season, Episode: ep.Episode, ByDate: byDate}
 		switch {
 		case len(it.Files()) != 1:
-			d.State, d.Note = DupeShared, "Plex keeps this recording together with another file, so deleting it would delete both. Left alone."
+			d.State, d.Note = DupeShared, sharedEntry+". Left alone."
 		case dvrFileProblem(it.File(), folders) != "":
 			continue
 		default:

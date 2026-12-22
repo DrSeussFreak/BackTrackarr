@@ -220,3 +220,37 @@ func TestSonarrFilesRemembered(t *testing.T) {
 		t.Fatalf("asked Sonarr again within the window: %d -> %d", n, asks())
 	}
 }
+
+// A watched recording that Plex keeps in one entry with another file (here
+// Sonarr's) is never deleted: deleting the entry would delete both files.
+func TestSharedEntryRecordingNeverDeleted(t *testing.T) {
+	arr := &fakeArr{tags: "[]", files: `[{"id":10,"path":"/tv/Andor/Season 1/Andor - S01E01.mkv"}]`}
+	srv := httptest.NewServer(arr)
+	defer srv.Close()
+	e, st := deleteEngine(t, srv.URL)
+	shared := `{"ratingKey":"s1","type":"episode","grandparentTitle":"Andor (2022)","parentIndex":1,"index":1,"viewCount":1,"librarySectionTitle":"DVR",
+		"Media":[{"Part":[{"file":"/dvr/Andor (2022)/Season 1/Andor (2022) - S01E01.ts"}]},{"Part":[{"file":"/tv/Andor/Season 1/Andor - S01E01.mkv"}]}]}`
+	var deletes int
+	px := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			deletes++
+			return
+		}
+		fakePlexItems(map[string]string{"s1": shared}).ServeHTTP(w, r)
+	}))
+	defer px.Close()
+	e.plex = plex.NewClient(px.URL, "x")
+	ctx := context.Background()
+	st.DB.Exec(`UPDATE arr_items SET path='/tv/Andor' WHERE instance='sonarr' AND arr_id=5`)
+	st.DB.Exec(`INSERT INTO plex_items(server_id,rating_key,section_id,section_title,type,title,grandparent_title,parent_idx,idx,file,seen_at)
+		VALUES('srv','s1','9','DVR','episode','x','Andor (2022)',1,1,'/dvr/Andor (2022)/Season 1/Andor (2022) - S01E01.ts',1)`)
+	e.SetDVRRules(ctx, DVRRules{Libraries: []string{"DVR"}})
+	if got, _ := e.replacedRecordings(ctx); len(got) != 0 {
+		t.Fatalf("a shared entry was listed to go: %+v", got)
+	}
+	err := e.deleteRecording(ctx, DeleteCandidate{FromPlex: true, PlexKey: "s1", Title: "Andor (2022)", Item: "S01E01",
+		Path: "/dvr/Andor (2022)/Season 1/Andor (2022) - S01E01.ts"})
+	if err == nil || !strings.Contains(err.Error(), "delete both") || deletes != 0 {
+		t.Fatalf("err %v, deletes %d", err, deletes)
+	}
+}

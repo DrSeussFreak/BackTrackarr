@@ -252,6 +252,7 @@ func (e *Engine) replacedRecordings(ctx context.Context) ([]DeleteCandidate, []s
 		case !there:
 			_ = e.st.MarkPlexItemGone(ctx, c.PlexKey) // already gone from Plex
 		case recordingPlaying(playing, c.Title, it.ParentIndex, it.Index, it.GUID): // on screen: a later check takes it
+		case len(it.Files()) > 1: // shares its Plex entry with another file: deleting would take both
 		case it.ViewCount > 0 || other[owner][it.GUID]: // this copy or Sonarr's was watched
 			kept = append(kept, c)
 		}
@@ -501,6 +502,10 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 			if !strings.HasSuffix(strings.ToLower(l.File()), ".ts") {
 				continue // not a recording at all: nothing to say about it
 			}
+			if len(l.Files()) > 1 {
+				*skipped = append(*skipped, DeleteSkip{sh.Title, item, "Not deleted: " + sharedEntry})
+				continue
+			}
 			if why := dvrFileProblem(l.File(), sonarr); why != "" {
 				*skipped = append(*skipped, DeleteSkip{sh.Title, item, "Not deleted: " + why})
 				continue
@@ -648,6 +653,10 @@ func (e *Engine) sonarrStillHasCopy(ctx context.Context, s store.ArrItem, it *pl
 	return ok && !sameFileName(theirs, it.File())
 }
 
+// sharedEntry: Plex keeps the recording in one entry with another file, and
+// deleting the entry deletes every file in it, so it is left alone.
+const sharedEntry = "Plex keeps this recording together with another file, so deleting it would delete both"
+
 // errAlreadyGone: Plex no longer has the recording, so there is nothing to
 // delete. It is not a failure and is not reported.
 var errAlreadyGone = errors.New("already gone from Plex")
@@ -683,6 +692,8 @@ func (e *Engine) deleteRecording(ctx context.Context, c DeleteCandidate) error {
 		return errors.New("it is no longer in a DVR library")
 	case it.File() != c.Path:
 		return errors.New("its file changed")
+	case len(it.Files()) != 1: // deleting the entry would delete the other file too
+		return errors.New(sharedEntry)
 	case it.ViewCount == 0 && !e.watchedOtherCopy(ctx, e.plex, it.GUID, it.RatingKey): // never an unwatched recording, even one Sonarr has
 		return errors.New("Plex no longer shows it as watched")
 	case c.Replaced && c.series != nil && !e.sonarrStillHasCopy(ctx, *c.series, it):
