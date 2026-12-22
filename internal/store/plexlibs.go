@@ -116,6 +116,31 @@ func (s *Store) TitlesOnlyIn(ctx context.Context, hidden []string) (shows, movie
 func (s *Store) TitleLibrary(ctx context.Context, typ, title string) string {
 	var id string
 	_ = s.DB.QueryRowContext(ctx, `SELECT COALESCE(section_id, '') FROM plex_items
-		WHERE type = ? AND LOWER(title) = LOWER(?) AND deleted_at IS NULL LIMIT 1`, typ, title).Scan(&id)
+		WHERE title = ? AND type = ? AND deleted_at IS NULL LIMIT 1`, typ, title).Scan(&id)
 	return id
+}
+
+// NamedLibraries lists the Plex libraries holding a show, movie (any year
+// when year is 0) or artist, by its exact name (so the title index is
+// used: the archive can be millions of items). Items gone from Plex count
+// too.
+func (s *Store) NamedLibraries(ctx context.Context, typ, title string, year int) []string {
+	if strings.TrimSpace(title) == "" {
+		return nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT section_id FROM plex_items
+		WHERE title = ? AND type = ? AND (? = 0 OR COALESCE(year, 0) = ?)
+		AND section_id IS NOT NULL AND section_id <> '' ORDER BY section_id`, strings.TrimSpace(title), typ, year, year)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }

@@ -114,7 +114,7 @@ func (s *Server) streamingPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	tm.mark("users")
 	tm.header(w)
 	traktPull, _ := s.st.GetKV(ctx, "pull|trakt")

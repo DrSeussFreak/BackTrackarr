@@ -41,9 +41,9 @@ func countsAsNew(l core.NoticeLog) bool {
 }
 
 // unreadNotices is the bell's number.
-func (s *Server) unreadNotices(ctx context.Context, user string) int {
-	seen, n := s.noticeSeen(ctx, user), 0
-	for _, l := range s.eng.RecentNotices(ctx) {
+func (s *Server) unreadNotices(ctx context.Context, p permSet) int {
+	seen, n := s.noticeSeen(ctx, p.user), 0
+	for _, l := range s.noticesFor(ctx, p) {
 		if l.ID <= seen {
 			break // newest first
 		}
@@ -77,7 +77,7 @@ func (s *Server) noticesPage(w http.ResponseWriter, r *http.Request) {
 	apps := map[string]int{}
 	var newest int64
 	dismissed := 0
-	for _, l := range s.eng.RecentNotices(ctx) {
+	for _, l := range s.noticesFor(ctx, permsOf(r)) {
 		newest = max(newest, l.ID)
 		from := l.From
 		if l.Mute != "" {
@@ -113,7 +113,7 @@ func (s *Server) noticesPage(w http.ResponseWriter, r *http.Request) {
 	data := M{"Title": "Notification center", "Nav": "notices", "Rows": rows, "App": app, "Show": show, "Apps": appList,
 		"Dismissed": dismissed, "Newest": newest, "Flash": takeFlash(w, r)}
 	if id, _ := strconv.ParseInt(q.Get("undo"), 10, 64); id > 0 {
-		if l, ok := s.eng.NoticeByID(ctx, id); ok && l.Dismissed {
+		if l, ok := s.noticeFor(ctx, permsOf(r), id); ok && l.Dismissed {
 			data["Undo"] = l
 		}
 	}
@@ -150,8 +150,8 @@ func pauseFor(v string) (time.Duration, bool) {
 func (s *Server) noticePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	l, ok := s.eng.NoticeByID(ctx, id)
-	if !ok {
+	l, ok := s.noticeFor(ctx, permsOf(r), id)
+	if !ok { // too old, or about something hidden from them: the same answer
 		s.flash(w, r, "/notices", "That notice is too old: only the latest "+strconv.Itoa(400)+" are kept.")
 		return
 	}
@@ -173,7 +173,7 @@ func optionsAnchor(key string) string {
 func (s *Server) noticeDismiss(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if _, ok := s.eng.NoticeByID(ctx, id); !ok {
+	if _, ok := s.noticeFor(ctx, permsOf(r), id); !ok {
 		s.flash(w, r, "/notices", "That notice is gone already.")
 		return
 	}

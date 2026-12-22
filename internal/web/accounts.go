@@ -444,7 +444,7 @@ func (s *Server) renderPeople(w http.ResponseWriter, r *http.Request, extra M) {
 	for _, in := range invites {
 		inviteRows = append(inviteRows, inviteRow{Invite: in, RoleName: cmpOrRole(roleName, in.Role)})
 	}
-	plexUsers, _ := s.eng.VisibleUsers(ctx)
+	plexUsers, _ := s.visibleUsers(ctx)
 	var newRolePerms []permRow
 	for _, p := range every {
 		newRolePerms = append(newRolePerms, permRow{Perm: p, Final: p.Member})

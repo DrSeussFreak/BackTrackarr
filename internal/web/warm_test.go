@@ -87,7 +87,7 @@ func TestActivityAndContinueWatchingPendingOnHome(t *testing.T) {
 	})
 	s := &Server{st: st}
 	start := time.Now()
-	a := s.activity(context.Background(), "Melissa")
+	a := s.activity(context.Background(), "Melissa", nil)
 	if a == nil || !a.Pending {
 		t.Fatalf("activity: %+v", a)
 	}

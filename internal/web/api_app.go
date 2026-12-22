@@ -127,7 +127,7 @@ func toAPIInfo(t core.TitleInfo) apiInfo {
 }
 
 func (s *Server) people(ctx context.Context) ([]apiPerson, string) {
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	setDisplayNames(s.eng.DisplayNames(ctx))
 	out := []apiPerson{}
 	for _, u := range users {
@@ -167,7 +167,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiRecs(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	user := s.recsUser(r, users)
 	list, err := s.eng.RecList(ctx, user)
 	if err != nil {
@@ -373,5 +373,5 @@ func (s *Server) unreadFor(ctx context.Context, p permSet) int {
 	if p.user == "" || !p.can("notifications") {
 		return 0
 	}
-	return s.unreadNotices(ctx, p.user)
+	return s.unreadNotices(ctx, p)
 }

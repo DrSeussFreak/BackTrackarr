@@ -99,7 +99,7 @@ func pick(v string, allowed ...string) string {
 func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tm := newSteps()
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	user := s.recsUser(r, users)
 	tm.mark("users")
 	q := r.URL.Query()

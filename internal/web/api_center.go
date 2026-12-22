@@ -116,11 +116,11 @@ func (s *Server) apiNoticeCenter(w http.ResponseWriter, r *http.Request) {
 		Newest    int64          `json:"newest"`
 		Dismissed int            `json:"dismissed"`
 		Pauses    []M            `json:"pauses"`
-	}{Items: []centerNotice{}, Unread: s.unreadNotices(ctx, user)}
+	}{Items: []centerNotice{}, Unread: s.unreadNotices(ctx, permsOf(r))}
 	for _, p := range pauseChoices {
 		out.Pauses = append(out.Pauses, M{"value": "pause:" + p.Value, "label": p.Label})
 	}
-	for _, l := range s.eng.RecentNotices(ctx) {
+	for _, l := range s.noticesFor(ctx, permsOf(r)) {
 		out.Newest = max(out.Newest, l.ID)
 		if l.Dismissed {
 			out.Dismissed++
@@ -141,7 +141,7 @@ func (s *Server) apiNoticeCenter(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiNoticeOne(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	l, ok := s.eng.NoticeByID(ctx, id)
+	l, ok := s.noticeFor(ctx, permsOf(r), id)
 	if !ok {
 		jsonError(w, http.StatusNotFound, "That notice is too old: only the latest 400 are kept.")
 		return
@@ -162,7 +162,7 @@ func (s *Server) apiNoticeDo(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "Say what to do with it.")
 		return
 	}
-	l, ok := s.eng.NoticeByID(ctx, id)
+	l, ok := s.noticeFor(ctx, permsOf(r), id)
 	if !ok {
 		jsonError(w, http.StatusNotFound, "That notice is gone already.")
 		return
@@ -189,7 +189,7 @@ func (s *Server) apiNoticeDo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	l, _ = s.eng.NoticeByID(ctx, id)
+	l, _ = s.noticeFor(ctx, permsOf(r), id)
 	writeJSON(w, M{"ok": true, "message": msg, "notice": s.centerNoticeFor(ctx, s.noticeRowFor(ctx, l, s.noticeSeen(ctx, permsOf(r).user)))})
 }
 

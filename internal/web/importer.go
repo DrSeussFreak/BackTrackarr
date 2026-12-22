@@ -19,7 +19,7 @@ func (s *Server) routesImport(root *http.ServeMux, admin *routeMux) {
 func (s *Server) importPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tm := newSteps()
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	tm.mark("users")
 	extras, _ := s.st.ImportExtraCounts(ctx)
 	tm.mark("extras")

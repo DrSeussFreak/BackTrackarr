@@ -282,6 +282,7 @@ func (s *Server) homeCards(ctx context.Context, layout []HomeSection, user, next
 		return nil, nil
 	}
 	var tasks []*cardTask
+	hidden, hk := permsIn(ctx).hiddenLibList(), hiddenKey(permsIn(ctx)) // Plex libraries hidden from them
 	for _, h := range layout {
 		if h.Hidden {
 			continue
@@ -297,10 +298,10 @@ func (s *Server) homeCards(ctx context.Context, layout []HomeSection, user, next
 		case "ratings":
 			t = s.cardStart(h.ID, user, func(ctx context.Context) (any, error) { return s.ratingsCard(ctx, user) })
 		case "month":
-			t = s.cardStart(h.ID, user, func(ctx context.Context) (any, error) { return s.monthCard(ctx, user, time.Now()) })
+			t = s.cardStart(h.ID, user+hk, func(ctx context.Context) (any, error) { return s.monthCard(ctx, user, time.Now(), hidden) })
 		case "onthisday":
 			day := time.Now().Format("01-02")
-			t = s.cardStart(h.ID, user+"|"+day, func(ctx context.Context) (any, error) { return s.onThisDayCard(ctx, user, time.Now()) })
+			t = s.cardStart(h.ID, user+"|"+day+hk, func(ctx context.Context) (any, error) { return s.onThisDayCard(ctx, user, time.Now(), hidden) })
 		case "dropped":
 			t = s.cardStart(h.ID, nextFor, func(ctx context.Context) (any, error) { return s.droppedCard(ctx, nextFor) })
 		case "added":
@@ -467,7 +468,11 @@ func (s *Server) ratingsCard(ctx context.Context, user string) (any, error) {
 	return c, rows.Err()
 }
 
-func (s *Server) monthCard(ctx context.Context, user string, now time.Time) (any, error) {
+func (s *Server) monthCard(ctx context.Context, user string, now time.Time, hidden []string) (any, error) {
+	ids, err := s.st.HiddenMedia(ctx, hidden)
+	if err != nil {
+		return nil, err
+	}
 	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
 	last := first.AddDate(0, -1, 0)
 	// The same point last month, cut at last month's end (31 March → 28 Feb).
@@ -480,11 +485,11 @@ func (s *Server) monthCard(ctx context.Context, user string, now time.Time) (any
 		var n int
 		var sec int64
 		err := s.st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(m.duration_s),0) FROM plays p JOIN media m ON m.id=p.media_id
-			WHERE p.watched_at >= ?1 AND p.watched_at < ?2 AND m.kind IN ('movie','episode') AND (?3='' OR p.user=?3)`,
-			from.Unix(), to.Unix(), user).Scan(&n, &sec)
+			WHERE p.watched_at >= ?1 AND p.watched_at < ?2 AND m.kind IN ('movie','episode') AND (?3='' OR p.user=?3)
+			AND p.media_id NOT IN (SELECT value FROM json_each(?4))`,
+			from.Unix(), to.Unix(), user, ids).Scan(&n, &sec)
 		return n, sec, err
 	}
-	var err error
 	if m.Plays, m.Seconds, err = count(first, now); err != nil {
 		return nil, err
 	}
@@ -504,8 +509,12 @@ const (
 	onThisDayShown = 5
 )
 
-func (s *Server) onThisDayCard(ctx context.Context, user string, now time.Time) (any, error) {
+func (s *Server) onThisDayCard(ctx context.Context, user string, now time.Time, hidden []string) (any, error) {
 	c := &OnThisDayCard{Date: now.Format("2 January")}
+	ids, err := s.st.HiddenMedia(ctx, hidden)
+	if err != nil {
+		return nil, err
+	}
 	var oldest int64
 	if err := s.st.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(watched_at),0) FROM plays WHERE (?1='' OR user=?1)`, user).Scan(&oldest); err != nil {
 		return nil, err
@@ -527,7 +536,8 @@ func (s *Server) onThisDayCard(ctx context.Context, user string, now time.Time) 
 			COALESCE(m.season,0), COALESCE(m.episode,0), p.user, p.watched_at
 			FROM plays p JOIN media m ON m.id=p.media_id
 			WHERE p.watched_at >= ?1 AND p.watched_at < ?2 AND m.kind IN ('movie','episode') AND p.private=0 AND (?3='' OR p.user=?3)
-			ORDER BY p.watched_at`, from.Unix(), from.AddDate(0, 0, 1).Unix(), user)
+			AND p.media_id NOT IN (SELECT value FROM json_each(?4))
+			ORDER BY p.watched_at`, from.Unix(), from.AddDate(0, 0, 1).Unix(), user, ids)
 		if err != nil {
 			return nil, err
 		}

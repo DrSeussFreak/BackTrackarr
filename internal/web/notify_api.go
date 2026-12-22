@@ -29,7 +29,7 @@ func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
 		Notices []apiNotice `json:"notices"`
 		Last    int64       `json:"last"`
 	}{Notices: []apiNotice{}}
-	for _, l := range s.eng.RecentNotices(ctx) { // newest first
+	for _, l := range s.noticesFor(ctx, permsOf(r)) { // newest first, as this person may see them
 		out.Last = max(out.Last, l.ID)
 		if l.ID <= after || len(out.Notices) >= 20 {
 			continue

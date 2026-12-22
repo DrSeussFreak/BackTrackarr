@@ -209,6 +209,21 @@ func arrSubject(p arrPayload) (subject, link string) {
 	return subject, link
 }
 
+// arrAbout is the title an app's message is about.
+func arrAbout(p arrPayload) *NoticeAbout {
+	switch {
+	case p.Series != nil && p.Series.Title != "":
+		return &NoticeAbout{Kind: "show", Title: p.Series.Title}
+	case p.Movie != nil && p.Movie.Title != "":
+		return &NoticeAbout{Kind: "movie", Title: p.Movie.Title, Year: p.Movie.Year}
+	case p.Artist != nil && p.Artist.Name != "":
+		return &NoticeAbout{Kind: "artist", Title: p.Artist.Name}
+	case p.Author != nil && p.Author.Name != "":
+		return &NoticeAbout{Kind: "book", Title: p.Author.Name}
+	}
+	return nil
+}
+
 // deleteReasons puts the apps' words for why a file went into plain ones.
 var deleteReasons = map[string]string{
 	"manual":           "Deleted by hand or by auto-delete",
@@ -230,7 +245,7 @@ func arrNotice(instance string, body []byte) (n Notice, trigger string, ok bool)
 		return n, "", false
 	}
 	subject, link := arrSubject(p)
-	n = Notice{Event: "arr", URL: link}
+	n = Notice{Event: "arr", URL: link, About: arrAbout(p)}
 	for _, t := range ArrTriggers {
 		if t.ID == trigger {
 			n.Color = t.Color

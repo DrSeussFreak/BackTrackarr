@@ -78,7 +78,8 @@ type Store struct {
 	// change to those records (watching.go).
 	// Who has plays and how many, and how many plays came from each source:
 	// asked on many pages, and each reads every play (gencache.go).
-	usersC genCache[[]NameCount]
+	usersC  genCache[[]NameCount]
+	hiddenC hiddenCache // totals less what is hidden from someone
 
 	// followedC is FollowedTitles per person, for the calendar.
 	followedMu sync.Mutex

@@ -222,8 +222,11 @@ type activityHit struct {
 // person is waited for at most homeWait; after that the page gets a Pending
 // heatmap and the count carries on behind it. Reading a year of plays on a
 // long history kept the home page waiting.
-func (s *Server) activity(ctx context.Context, user string) *Activity {
+func (s *Server) activity(ctx context.Context, user string, hidden []string) *Activity {
 	key := fmt.Sprintf("%p|%s", s.st, user)
+	if len(hidden) > 0 { // what is hidden from them is counted apart
+		key += "|hide:" + strings.Join(hidden, ",")
+	}
 	activityCache.Lock()
 	hit, ok := activityCache.m[key]
 	var done chan struct{}
@@ -235,7 +238,7 @@ func (s *Server) activity(ctx context.Context, user string) *Activity {
 			go func() {
 				bctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
-				s.fillActivity(bctx, key, user)
+				s.fillActivity(bctx, key, user, hidden)
 				activityCache.Lock()
 				delete(activityCache.busy, key)
 				activityCache.Unlock()
@@ -264,13 +267,19 @@ func (s *Server) activity(ctx context.Context, user string) *Activity {
 	return &Activity{Pending: true}
 }
 
-func (s *Server) fillActivity(ctx context.Context, key, user string) *Activity {
+func (s *Server) fillActivity(ctx context.Context, key, user string, hidden []string) *Activity {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	start := today.AddDate(0, 0, -7*52-int(today.Weekday())) // a Sunday, 53 columns back
 	counts := map[string]int{}
+	ids, err := s.st.HiddenMedia(ctx, hidden)
+	if err != nil {
+		s.log.Warn("activity", "err", err)
+		return nil
+	}
 	rows, err := s.st.DB.QueryContext(ctx, `SELECT p.watched_at FROM plays p JOIN media m ON m.id=p.media_id
-		WHERE p.watched_at >= ?1 AND m.kind IN ('movie','episode') AND (?2='' OR p.user=?2)`, start.Unix(), user)
+		WHERE p.watched_at >= ?1 AND m.kind IN ('movie','episode') AND (?2='' OR p.user=?2)
+		AND p.media_id NOT IN (SELECT value FROM json_each(?3))`, start.Unix(), user, ids)
 	if err != nil {
 		s.log.Warn("activity", "err", err)
 		return nil

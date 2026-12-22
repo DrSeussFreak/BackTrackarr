@@ -283,7 +283,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data M) {
 		data["Alerts"] = s.eng.Alerts(context.Background())
 	}
 	if _, bare := data["Bare"]; !bare && page != "login" && page != "mfa" && p.can("notifications") {
-		data["Bell"] = s.unreadNotices(context.Background(), p.user)
+		data["Bell"] = s.unreadNotices(context.Background(), p)
 	}
 	setDisplayNames(s.eng.DisplayNames(context.Background())) // one small settings read: names change rarely, pages must agree
 	s.themeLayout(w, data)
@@ -347,7 +347,7 @@ func (s *Server) plexWebhook(w http.ResponseWriter, r *http.Request) {
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	user := r.URL.Query().Get("user")
 	tm := newSteps()
-	stats, updating := s.st.StatsNow(r.Context(), user)
+	stats, updating := s.st.StatsSeenBy(r.Context(), user, permsOf(r).hiddenLibList())
 	stats = s.libFilterOf(r).stats(stats)
 	tm.mark("stats")
 	recent, err := s.st.History(r.Context(), store.HistoryQuery{User: user, Limit: 15, Hidden: permsOf(r).hiddenLibList()})
@@ -356,7 +356,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tm.mark("recent")
-	users, _ := s.eng.VisibleUsers(r.Context())
+	users, _ := s.visibleUsers(r.Context())
 	tm.mark("users")
 	// What to watch next is one person's: with "All users" it is the main person's.
 	nextFor := user
@@ -376,7 +376,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": home, "HomeOwn": s.homeOwner(r) != "",
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
 	tm.mark("layout")
-	data["Activity"] = s.activity(r.Context(), user)
+	data["Activity"] = s.activity(r.Context(), user, permsOf(r).hiddenLibList())
 	tm.mark("activity")
 	data["Checkins"], _ = s.st.OpenCheckins(r.Context(), "")
 	// Books and games cover one account each, so they aren't split by Plex user.
@@ -483,7 +483,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 		}
 		return "?" + v.Encode()
 	}
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	data := M{"Title": "History", "Nav": "history", "Rows": rows, "Q": hq, "Users": users,
 		"Next": nextCursor(rows, hq.Limit), "Page": int64(page), "Pages": int64(pages), "Total": int64(total), "First": link("")}
 	// Previous and Last are worked out only when followed (?page=N): finding
@@ -585,7 +585,7 @@ func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Strings(missing)
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	base := s.privateURL(r)
 	jobs := s.eng.Jobs.List()
 	tm.mark("services")
@@ -738,7 +738,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (s *Server) apiUpNext(w http.ResponseWriter, r *http.Request) {
 	user := r.URL.Query().Get("user")
 	if user == "" {
-		users, _ := s.eng.VisibleUsers(r.Context())
+		users, _ := s.visibleUsers(r.Context())
 		user = s.defaultUser(users)
 	}
 	next, err := s.eng.UpNext(r.Context(), user)
@@ -756,7 +756,7 @@ func (s *Server) apiUpNext(w http.ResponseWriter, r *http.Request) {
 // out on a big history can take a minute, far too long for an app to wait.
 // X-Stats-Updating says newer totals are on the way.
 func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
-	st, updating := s.st.StatsNow(r.Context(), r.URL.Query().Get("user"))
+	st, updating := s.st.StatsSeenBy(r.Context(), r.URL.Query().Get("user"), permsOf(r).hiddenLibList())
 	st = s.libFilterOf(r).stats(st)
 	if updating {
 		w.Header().Set("X-Stats-Updating", "1")

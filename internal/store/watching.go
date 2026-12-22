@@ -589,12 +589,18 @@ type YearPlay struct {
 
 // PlaysBetween lists movie and episode plays from from up to (not
 // including) to, oldest first, for one person ("" for everyone). Private
-// plays count: this is only shown here.
-func (s *Store) PlaysBetween(ctx context.Context, from, to time.Time, user string) ([]YearPlay, error) {
+// plays count: this is only shown here. Plays of titles only in the
+// hidden Plex libraries are left out.
+func (s *Store) PlaysBetween(ctx context.Context, from, to time.Time, user string, hidden ...string) ([]YearPlay, error) {
+	ids, err := s.HiddenMedia(ctx, hidden)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.watched_at, m.id, m.kind, m.title, COALESCE(m.show_title,''), COALESCE(m.year,0), COALESCE(m.duration_s,0)
 		FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE p.watched_at >= ?1 AND p.watched_at < ?2 AND m.kind IN ('movie','episode') AND (?3='' OR p.user=?3)
-		ORDER BY p.watched_at`, from.Unix(), to.Unix(), s.canonical(ctx, user))
+		AND p.media_id NOT IN (SELECT value FROM json_each(?4))
+		ORDER BY p.watched_at`, from.Unix(), to.Unix(), s.canonical(ctx, user), ids)
 	if err != nil {
 		return nil, err
 	}

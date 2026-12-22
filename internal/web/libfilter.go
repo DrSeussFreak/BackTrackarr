@@ -312,3 +312,21 @@ func (f *libFilter) play(m model.Media) bool {
 	}
 	return m.Kind == "movie" && f.movie(m.Title, m.Year)
 }
+
+// visibleUsers is everyone shown, with each person's play count less the
+// plays hidden from whoever is asking.
+func (s *Server) visibleUsers(ctx context.Context) ([]store.NameCount, error) {
+	users, err := s.eng.VisibleUsers(ctx)
+	if err != nil {
+		return users, err
+	}
+	return s.st.UsersSeenBy(ctx, users, permsIn(ctx).hiddenLibList()), nil
+}
+
+// hiddenKey tells cached per-person cards apart by what is hidden.
+func hiddenKey(p permSet) string {
+	if l := p.hiddenLibList(); len(l) > 0 {
+		return "|hide:" + strings.Join(l, ",")
+	}
+	return ""
+}

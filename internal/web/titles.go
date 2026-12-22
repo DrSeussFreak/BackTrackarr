@@ -111,7 +111,7 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		s.forbidTitle(w, r, "show", show)
 		return
 	}
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	user := s.pickUser(r, s.defaultUser(users))
 	eps, err := s.eng.ShowEpisodes(ctx, show, user)
 	if err != nil {
@@ -208,7 +208,7 @@ func (s *Server) titlePage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "title", M{"Title": "Not found", "Nav": "history", "Missing": true})
 		return
 	}
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	user := s.pickUser(r, s.defaultUser(users))
 	plays, _ := s.st.MediaPlays(ctx, id, user)
 	ratings, _ := s.st.MediaRatings(ctx, id)

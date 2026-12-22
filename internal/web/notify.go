@@ -234,7 +234,7 @@ type recentNoticeRow struct {
 
 func (s *Server) recentNoticeRows(ctx context.Context) []recentNoticeRow {
 	var out []recentNoticeRow
-	for _, l := range s.eng.RecentNotices(ctx) {
+	for _, l := range s.noticesFor(ctx, permsIn(ctx)) {
 		row := recentNoticeRow{NoticeLog: l}
 		row.Kind, row.Muted, row.Ok = s.eng.MuteInfo(ctx, l.Mute)
 		out = append(out, row)

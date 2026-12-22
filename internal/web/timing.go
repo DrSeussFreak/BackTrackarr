@@ -61,7 +61,7 @@ func (s *Server) Warm(ctx context.Context) {
 	case <-time.After(warmDelay):
 	}
 	start := time.Now()
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	_, _ = s.st.SourceCounts(ctx)
 	main := s.defaultUser(users)
 	if main != "" && ctx.Err() == nil {
@@ -118,7 +118,7 @@ func (s *Server) warmHome(ctx context.Context, user, main string) {
 	if nextFor != "" {
 		_, _ = s.eng.UpNext(ctx, nextFor)
 	}
-	s.fillActivity(ctx, fmt.Sprintf("%p|%s", s.st, user), user)
+	s.fillActivity(ctx, fmt.Sprintf("%p|%s", s.st, user), user, nil)
 	if ctx.Err() != nil {
 		return
 	}

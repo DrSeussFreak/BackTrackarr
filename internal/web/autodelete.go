@@ -221,7 +221,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	} else if f.OnlyOff {
 		state = "off"
 	}
-	users2, _ := s.eng.VisibleUsers(ctx)
+	users2, _ := s.visibleUsers(ctx)
 	tm.mark("users")
 	tm.header(w)
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
@@ -385,7 +385,7 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 	}
 	fallback := splitPeople(r.FormValue("default_people"))
 	if len(fallback) == 0 {
-		users, _ := s.eng.VisibleUsers(r.Context())
+		users, _ := s.visibleUsers(r.Context())
 		if u := s.defaultUser(users); u != "" {
 			fallback = []string{u}
 		}

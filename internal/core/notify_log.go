@@ -26,6 +26,11 @@ type NoticeLog struct {
 	Link        string      `json:"link,omitempty"` // a full address outside BackTrackarr
 	Silent      bool        `json:"silent,omitempty"`
 	Dismissed   bool        `json:"dismissed,omitempty"` // hidden from the center
+
+	// Where its title lives, for leaving it out for people it is hidden
+	// from; Lines is the same for each line of Description.
+	Place NoticePlace   `json:"place,omitempty"`
+	Lines []NoticePlace `json:"lines,omitempty"`
 }
 
 // Took is how long it waited before it went, in seconds.
@@ -72,6 +77,7 @@ func (e *Engine) logNotice(ctx context.Context, n Notice, channel, status, why s
 		from = "BackTrackarr"
 	}
 	now := time.Now().Unix()
+	place, lines := e.noticePlaces(ctx, n) // before the lock: it reads the archive
 	e.notes.logMu.Lock()
 	defer e.notes.logMu.Unlock()
 	e.loadNoticeLog(ctx)
@@ -87,7 +93,7 @@ func (e *Engine) logNotice(ctx context.Context, n Notice, channel, status, why s
 	}
 	e.notes.logSeq++
 	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: n.mute,
-		Description: cut(n.Description, 1500), URL: n.URL, Link: n.Link, Silent: n.silent}
+		Description: cut(n.Description, 1500), URL: n.URL, Link: n.Link, Silent: n.silent, Place: place, Lines: lines}
 	for _, f := range n.Fields {
 		if f[1] != "" && len(l.Fields) < 12 {
 			l.Fields = append(l.Fields, [2]string{cut(f[0], 80), cut(f[1], 300)})

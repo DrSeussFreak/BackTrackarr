@@ -532,6 +532,7 @@ func (s *Server) forgetPerms() {
 	s.perms.mu.Lock()
 	s.perms.set = nil
 	s.perms.mu.Unlock()
+	s.st.ForgetHidden() // totals worked out for what someone couldn't see
 }
 
 // defaultRoles are made the first time roles are read.

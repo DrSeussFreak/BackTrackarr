@@ -72,7 +72,7 @@ func (s *Server) whoFor(ctx context.Context, picked string) string {
 	if p := strings.TrimSpace(picked); p != "" && p != "all" {
 		return p
 	}
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	return s.defaultUser(users)
 }
 
@@ -186,7 +186,7 @@ func (s *Server) watchListPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderWatchList(w http.ResponseWriter, r *http.Request, listID int64) {
 	ctx := r.Context()
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	user := s.whoFor(ctx, r.URL.Query().Get("user"))
 	lists, err := s.st.WatchLists(ctx)
 	if err != nil {
@@ -707,9 +707,9 @@ func (s *Server) yearPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := r.URL.Query().Get("user")
-	users, _ := s.eng.VisibleUsers(ctx)
+	users, _ := s.visibleUsers(ctx)
 	from := time.Date(year, 1, 1, 0, 0, 0, 0, time.Local)
-	plays, err := s.st.PlaysBetween(ctx, from, from.AddDate(1, 0, 0), user)
+	plays, err := s.st.PlaysBetween(ctx, from, from.AddDate(1, 0, 0), user, permsOf(r).hiddenLibList()...)
 	if err != nil {
 		s.fail(w, err)
 		return

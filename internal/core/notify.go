@@ -156,6 +156,12 @@ type Notice struct {
 	// Link is a full address to open, for a notice about something outside
 	// BackTrackarr; From names who it is from in place of BackTrackarr.
 	Link, From string
+	// About is the title it is about, when its URL doesn't say; Lines is
+	// the title of each line of Description, for a notice listing several.
+	// Both let people with Plex libraries or sections hidden from them
+	// not see it.
+	About *NoticeAbout
+	Lines []NoticeAbout
 
 	logID  int64  // its line in the recent-notices log
 	mute   string // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
@@ -513,6 +519,7 @@ func (e *Engine) notifyWatched(ev model.Event) {
 	n := Notice{Event: "watched", Title: ev.Media.Display(), Person: ev.User, Dedupe: ev.User + "|" + ev.Media.Display(), At: ev.At,
 		Fields: [][2]string{{"Who", e.PersonName(context.Background(), ev.User)}, {"On", ev.Player}, {"From", ev.Source}}}
 	n.URL = titleLink(ev.Media)
+	n.About = aboutMedia(ev.Media)
 	e.Notify(n)
 }
 
@@ -521,7 +528,17 @@ func (e *Engine) notifyPlaying(ev model.Event) {
 		return
 	}
 	e.Notify(Notice{Event: "playing", Title: ev.Media.Display(), Person: ev.User, Dedupe: ev.User + "|" + ev.Media.Display(),
-		URL: titleLink(ev.Media), Fields: [][2]string{{"Who", e.PersonName(context.Background(), ev.User)}, {"On", ev.Player}}})
+		URL: titleLink(ev.Media), About: aboutMedia(ev.Media), Fields: [][2]string{{"Who", e.PersonName(context.Background(), ev.User)}, {"On", ev.Player}}})
+}
+
+func aboutMedia(m model.Media) *NoticeAbout {
+	switch m.Kind {
+	case model.Episode:
+		return &NoticeAbout{Kind: "show", Title: m.ShowTitle}
+	case model.Movie:
+		return &NoticeAbout{Kind: "movie", Title: m.Title, Year: m.Year}
+	}
+	return nil
 }
 
 func titleLink(m model.Media) string {
@@ -574,6 +591,7 @@ func (e *Engine) sendDigest(ctx context.Context) {
 	}
 	until := time.Now().Add(48 * time.Hour).Unix()
 	var lines []string
+	var about []NoticeAbout
 	soon := append([]ComingSoon(nil), next.Soon...)
 	sort.SliceStable(soon, func(a, b int) bool { return soon[a].At < soon[b].At })
 	for _, s := range soon {
@@ -589,9 +607,10 @@ func (e *Engine) sendDigest(ctx context.Context) {
 			line += " " + s.Detail
 		}
 		lines = append(lines, when+" · "+line+" ("+s.What+")")
+		about = append(about, NoticeAbout{Kind: s.Kind, Title: s.Title})
 	}
 	if len(lines) == 0 {
 		return
 	}
-	e.Notify(Notice{Event: "digest", Title: "Coming soon", Description: strings.Join(lines, "\n"), URL: "/"})
+	e.Notify(Notice{Event: "digest", Title: "Coming soon", Description: strings.Join(lines, "\n"), URL: "/", Lines: about})
 }
