@@ -2,8 +2,11 @@ package core
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
@@ -12,9 +15,14 @@ import (
 // from the header Connect it adds, or, with none, in words that say why.
 func TestTautulliEmptyMessage(t *testing.T) {
 	ctx := context.Background()
+	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer discord.Close()
+	old := webhookAllowed
+	webhookAllowed = func(string) bool { return true }
+	t.Cleanup(func() { webhookAllowed = old })
 	e, _, _ := testEngine(t, newFakePlex("srvA"), &config.Config{TautulliURL: "http://localhost:8181", TautulliKey: "k"})
 	set := e.NotifySettings(ctx)
-	set.Channels = []NotifyChannel{{ID: "c1", Name: "one", URL: "https://discord.com/api/webhooks/1/x"}}
+	set.Channels = []NotifyChannel{{ID: "c1", Name: "one", URL: discord.URL + "/x"}}
 	set.Arr = map[string]ArrNotify{"app:tautulli": {On: true, Channel: "c1"}}
 	if err := e.SetNotifySettings(ctx, set); err != nil {
 		t.Fatal(err)
@@ -36,6 +44,15 @@ func TestTautulliEmptyMessage(t *testing.T) {
 		t.Fatalf("empty: %q", got)
 	}
 	l := e.RecentNotices(ctx)[0]
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		waiting := false
+		for _, n := range e.RecentNotices(ctx) {
+			waiting = waiting || n.Status == "waiting"
+		}
+		if !waiting {
+			break // sent: nothing left writing when the test ends
+		}
+	}
 	if !strings.Contains(l.Title, "nothing in it") || !strings.Contains(l.Why, "Test button") {
 		t.Fatalf("empty logged as: %+v", l)
 	}
