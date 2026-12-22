@@ -157,9 +157,13 @@ func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bo
 	}
 	n.mute = key + "|" + trigger
 	rule, ok := e.NotifySettings(ctx).Arr[key]
-	if !ok || !rule.On {
-		// Still written down, so "did it arrive?" has an answer. Repeats
-		// for the same reason keep one line; see logNotice.
+	if !ok {
+		return false // its notices were never set up: nothing to say
+	}
+	if !rule.On {
+		// Set up, then switched off: still written down, so "did it
+		// arrive?" has an answer. Repeats for the same reason keep one
+		// line; see logNotice.
 		e.logNotice(ctx, n, "", "not sent", e.KindApp(ctx, key)+" is switched off on Notifications")
 		return false
 	}
