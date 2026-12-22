@@ -72,11 +72,13 @@ func (s *Server) noticesPage(w http.ResponseWriter, r *http.Request) {
 	ctx, q := r.Context(), r.URL.Query()
 	user := permsOf(r).user
 	seen := s.noticeSeen(ctx, user)
-	app, show := q.Get("app"), q.Get("show") // show: "" (to do), "dismissed", "all"
+	// Dismissed notices are kept, and still count in the API and on
+	// Notifications, but the center never lists them again: a dismissed
+	// notice is one you're done with. Undo is offered right after.
+	app := q.Get("app")
 	var rows []noticeRow
 	apps := map[string]int{}
 	var newest int64
-	dismissed := 0
 	for _, l := range s.noticesFor(ctx, permsOf(r)) {
 		newest = max(newest, l.ID)
 		from := l.From
@@ -84,9 +86,6 @@ func (s *Server) noticesPage(w http.ResponseWriter, r *http.Request) {
 			from = s.eng.KindApp(ctx, l.Mute)
 		}
 		if l.Dismissed {
-			dismissed++
-		}
-		if (show == "" && l.Dismissed) || (show == "dismissed" && !l.Dismissed) {
 			continue
 		}
 		apps[from]++
@@ -110,8 +109,8 @@ func (s *Server) noticesPage(w http.ResponseWriter, r *http.Request) {
 	for name, n := range apps { // senders that aren't set up any more
 		appList = append(appList, M{"Name": name, "Count": n})
 	}
-	data := M{"Title": "Notification center", "Nav": "notices", "Rows": rows, "App": app, "Show": show, "Apps": appList,
-		"Dismissed": dismissed, "Newest": newest, "Flash": takeFlash(w, r)}
+	data := M{"Title": "Notification center", "Nav": "notices", "Rows": rows, "App": app, "Apps": appList,
+		"Newest": newest, "Flash": takeFlash(w, r)}
 	if id, _ := strconv.ParseInt(q.Get("undo"), 10, 64); id > 0 {
 		if l, ok := s.noticeFor(ctx, permsOf(r), id); ok && l.Dismissed {
 			data["Undo"] = l
@@ -250,6 +249,10 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 		return "That kind of notice isn't known any more.", errKindChoice
 	}
 	name := "\u201c" + k.Label + "\u201d from " + k.App
+	is := " is"
+	if k.PartnerLabel != "" { // the pair changes together; see core.KindPartner
+		name, is = "\u201c"+k.Label+"\u201d and \u201c"+k.PartnerLabel+"\u201d from "+k.App, " are"
+	}
 	var err error
 	msg := ""
 	switch do {
@@ -259,7 +262,7 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 				err = s.eng.SetSilent(ctx, key, false)
 			}
 		}
-		msg = name + " is on."
+		msg = name + is + " on."
 		if k.AppOff {
 			msg += " " + k.App + " itself is switched off on Notifications, so switch it on there too."
 		}
@@ -269,7 +272,7 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 				err = s.eng.SetSilent(ctx, key, true)
 			}
 		}
-		msg = name + " is posted silently: it still arrives in Discord, without a ping."
+		msg = name + is + " posted silently: it still arrives in Discord, without a ping."
 	case "mute":
 		err = s.eng.SetMuted(ctx, key, true)
 		msg = "Muted " + name + ". It isn't sent anywhere until you turn it back on."

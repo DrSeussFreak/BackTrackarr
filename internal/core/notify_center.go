@@ -58,20 +58,24 @@ func (e *Engine) kindQuiet(ctx context.Context, key string) (KindQuiet, bool) {
 	return q, ok
 }
 
+// setQuiet changes one kind, and its partner with it.
 func (e *Engine) setQuiet(ctx context.Context, key string, change func(*KindQuiet)) error {
+	keys := e.withPartner(ctx, key) // before the lock: it reads the settings
 	e.notes.quietMu.Lock()
 	defer e.notes.quietMu.Unlock()
 	m := e.quietKinds(ctx)
-	q := m[key]
-	change(&q)
 	now := time.Now()
-	if !q.pausedAt(now) {
-		q.Until = 0
-	}
-	if q == (KindQuiet{}) {
-		delete(m, key)
-	} else {
-		m[key] = q
+	for _, key := range keys {
+		q := m[key]
+		change(&q)
+		if !q.pausedAt(now) {
+			q.Until = 0
+		}
+		if q == (KindQuiet{}) {
+			delete(m, key)
+		} else {
+			m[key] = q
+		}
 	}
 	for k, old := range m { // pauses that ran out, and nothing else, are forgotten
 		if !old.Silent && !old.pausedAt(now) {
@@ -119,6 +123,7 @@ type KindState struct {
 	Paused                bool
 	Until                 int64 // when a pause ends; 0 with Paused: until turned back on
 	Silent                bool
+	Partner, PartnerLabel string // the kind that is muted, paused and turned on with this one
 }
 
 // State is "on", "silent", "paused" or "muted", the strongest that applies.
@@ -141,6 +146,10 @@ func (e *Engine) KindInfo(ctx context.Context, key string) (KindState, bool) {
 		return KindState{}, false
 	}
 	k := KindState{Key: key, Label: label, Muted: muted, App: e.KindApp(ctx, key)}
+	if p, ok := e.KindPartner(ctx, key); ok {
+		k.Partner = p
+		k.PartnerLabel, _, _ = e.MuteInfo(ctx, p)
+	}
 	from, id, _ := strings.Cut(key, "|")
 	k.AppKey = from
 	if from == "event" {

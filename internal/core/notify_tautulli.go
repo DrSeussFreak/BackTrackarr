@@ -57,6 +57,29 @@ var tautulliActions = map[string]string{
 	"on_plexpydbcorrupt": "health", "on_tokenexpired": "health",
 }
 
+// tautulliExtras are Tautulli's triggers that Connect it gives words to but
+// doesn't switch on: someone may have ticked them in Tautulli by hand, and a
+// ticked trigger with nothing under Data sends an empty message.
+var tautulliExtras = map[string]string{"on_intro": "other", "on_credits": "other", "on_commercial": "other"}
+
+// TautulliActionHeader carries the trigger's name on every message Tautulli
+// sends here, so even one that arrives with no body says what happened.
+const TautulliActionHeader = "X-BackTrackarr-Action"
+
+func tautulliTrigger(action string) (string, bool) {
+	if t, ok := tautulliActions[action]; ok {
+		return t, true
+	}
+	t, ok := tautulliExtras[action]
+	return t, ok
+}
+
+// tautulliHeaders is the JSON headers Tautulli is told to send for one trigger.
+func tautulliHeaders(action string) string {
+	b, _ := json.Marshal(map[string]string{TautulliActionHeader: action})
+	return string(b)
+}
+
 const (
 	tautulliWebhookAgent = "25" // Tautulli's id for its Webhook agent
 	tautulliNotifierName = "BackTrackarr"
@@ -165,7 +188,11 @@ func (e *Engine) ConnectTautulli(ctx context.Context, hook string) error {
 		"friendly_name": {tautulliNotifierName}, "webhook_hook": {hook}, "webhook_method": {"POST"}}
 	for action := range tautulliActions {
 		form.Set(action, "1")
-		form.Set(action+"_subject", "")
+		form.Set(action+"_subject", tautulliHeaders(action)) // a webhook's "subject" is its JSON headers
+		form.Set(action+"_body", tautulliBody(action))
+	}
+	for action := range tautulliExtras { // words only: left as ticked or unticked in Tautulli
+		form.Set(action+"_subject", tautulliHeaders(action))
 		form.Set(action+"_body", tautulliBody(action))
 	}
 	if err := tautulliCall(ctx, base, form, nil); err != nil {
@@ -175,6 +202,25 @@ func (e *Engine) ConnectTautulli(ctx context.Context, hook string) error {
 	return nil
 }
 
+// tautulliWords puts a trigger's name in words: "on_pmsupdate" is "pmsupdate".
+func tautulliWords(action string) string {
+	w := strings.ReplaceAll(strings.TrimPrefix(action, "on_"), "_", " ")
+	if w == "" {
+		return "a message"
+	}
+	return w
+}
+
+// tautulliEmpty is a message that came with no body: what the header says
+// it was, or, with no header either, a notice that says so in words.
+func tautulliEmpty(action string) (Notice, string, bool) {
+	if action == "" {
+		return Notice{}, "", false
+	}
+	b, _ := json.Marshal(map[string]string{"bt_action": action})
+	return tautulliNotice(b)
+}
+
 // tautulliNotice reads a message in the shape ConnectTautulli asked for.
 func tautulliNotice(body []byte) (Notice, string, bool) {
 	var p map[string]string
@@ -182,9 +228,9 @@ func tautulliNotice(body []byte) (Notice, string, bool) {
 		return Notice{}, "", false
 	}
 	action := p["bt_action"]
-	trigger, known := tautulliActions[action]
+	trigger, known := tautulliTrigger(action)
 	if !known {
-		return Notice{}, "", false
+		trigger = "other" // a trigger Tautulli added since: still say which
 	}
 	what := p["title"]
 	switch {
@@ -200,6 +246,9 @@ func tautulliNotice(body []byte) (Notice, string, bool) {
 		what = p["artist"] + ", " + p["track"]
 	case p["media_type"] == "movie" && p["year"] != "":
 		what += " (" + p["year"] + ")"
+	}
+	if strings.TrimSpace(what) == "" {
+		what = "something"
 	}
 	who := p["user"]
 	if who == "" {
@@ -258,6 +307,17 @@ func tautulliNotice(body []byte) (Notice, string, bool) {
 		n.Title, n.Description, playing = "Tautulli's database is damaged", "Open Tautulli and check its logs.", false
 	case "on_tokenexpired":
 		n.Title, n.Description, playing = "Tautulli's Plex sign-in has run out", "Open Tautulli and sign in to Plex again.", false
+	case "on_intro":
+		n.Title = who + " reached the intro of " + what
+	case "on_credits":
+		n.Title = who + " reached the credits of " + what
+	case "on_commercial":
+		n.Title = who + " reached an ad break in " + what
+	default:
+		n.Title, playing = "Tautulli: "+tautulliWords(action), false
+	}
+	if what == "something" && playing {
+		n.Description = "Tautulli didn't say what was playing."
 	}
 	if playing && p["player"] != "" {
 		n.Fields = append(n.Fields, [2]string{"Player", strings.TrimSpace(p["player"] + " " + p["product"])})

@@ -59,12 +59,20 @@ func TestConnectTautulli(t *testing.T) {
 	if set.Get("webhook_hook") != "http://localhost:8787/webhook/app/tautulli/tok" || set.Get("webhook_method") != "POST" || set.Get("on_play") != "1" || set.Get("on_intdown") != "1" {
 		t.Fatalf("set: %v", set)
 	}
-	// Every body is JSON that names its own trigger.
+	// Every body is JSON that names its own trigger, and so is every header.
 	for action := range tautulliActions {
+		var h map[string]string
+		if err := json.Unmarshal([]byte(set.Get(action+"_subject")), &h); err != nil || h[TautulliActionHeader] != action {
+			t.Fatalf("%s headers: %q %v", action, set.Get(action+"_subject"), err)
+		}
 		var b map[string]string
 		if err := json.Unmarshal([]byte(set.Get(action+"_body")), &b); err != nil || b["bt_action"] != action || b["user"] != "{user}" {
 			t.Fatalf("%s body: %q %v", action, set.Get(action+"_body"), err)
 		}
+	}
+	// Intros, credits and ad breaks get words, but are left as they were.
+	if set.Get("on_intro") != "" || !strings.Contains(set.Get("on_intro_body"), "on_intro") {
+		t.Fatalf("intro: %q %q", set.Get("on_intro"), set.Get("on_intro_body"))
 	}
 	// A second press updates the same agent instead of adding another.
 	if err := e.ConnectTautulli(ctx, "http://localhost:8787/webhook/app/tautulli/tok2"); err != nil {
@@ -92,7 +100,7 @@ func TestTautulliNotice(t *testing.T) {
 	if trig != "down" || n.Title != "The Plex server isn't answering" || len(n.Fields) != 2 {
 		t.Fatalf("down: %q %q %v", trig, n.Title, n.Fields)
 	}
-	for _, body := range []string{``, `{}`, `null`, `{"title":"x"}`, `{"bt_action":"on_nonsense"}`, `not json`} {
+	for _, body := range []string{``, `{}`, `null`, `{"title":"x"}`, `not json`} {
 		if _, _, ok := tautulliNotice([]byte(body)); ok {
 			t.Errorf("%q should not read as one of ours", body)
 		}

@@ -9,7 +9,7 @@
   <div class="scroll"><table class="kinds">
     <thead><tr><th>Kind</th><th>Now</th><th>Change to</th></tr></thead>
     <tbody>{{range .Kinds}}<tr>
-      <td><b>{{.Label}}</b>{{with .Help}}<div class="muted small">{{.}}</div>{{end}}</td>
+      <td><b>{{.Label}}</b>{{with .Help}}<div class="muted small">{{.}}</div>{{end}}{{with .PartnerLabel}}<div class="small">Also mutes &ldquo;{{.}}&rdquo;: changing one changes both.</div>{{end}}</td>
       <td class="nowrap small">{{template "kindstate" .}}{{if .AppOff}}<div class="muted">{{$g.App}} is off</div>{{end}}</td>
       <td class="nowrap"><form method="post" action="/notices/kind" class="inline">
         <input type="hidden" name="kind" value="{{.Key}}"><input type="hidden" name="back" value="/notices/kinds#k-{{$g.Key}}">

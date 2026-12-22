@@ -35,13 +35,21 @@ func (e *Engine) MuteInfo(ctx context.Context, mute string) (label string, muted
 	return "", false, false
 }
 
-// SetMuted turns one kind of notice off, or back on.
+// SetMuted turns one kind of notice off, or back on, together with its
+// partner (see KindPartner): muting "Health problem" mutes "Health restored".
 func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
 	if _, _, ok := e.MuteInfo(ctx, mute); !ok {
 		return errors.New("that kind of notice is unknown")
 	}
-	kind, id, _ := strings.Cut(mute, "|")
 	set := e.NotifySettings(ctx)
+	for _, key := range e.withPartner(ctx, mute) {
+		setMutedIn(&set, key, muted)
+	}
+	return e.SetNotifySettings(ctx, set)
+}
+
+func setMutedIn(set *NotifySettings, mute string, muted bool) {
+	kind, id, _ := strings.Cut(mute, "|")
 	if kind == "event" {
 		if set.Rules == nil {
 			set.Rules = map[string]NotifyRule{}
@@ -49,7 +57,7 @@ func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
 		r := set.Rules[id]
 		r.On = !muted
 		set.Rules[id] = r
-		return e.SetNotifySettings(ctx, set)
+		return
 	}
 	if set.Arr == nil {
 		set.Arr = map[string]ArrNotify{}
@@ -62,5 +70,4 @@ func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
 	tr.Off = muted
 	a.Triggers[id] = tr // saved even when on, so a kind that is quiet by default stays on
 	set.Arr[kind] = a
-	return e.SetNotifySettings(ctx, set)
 }

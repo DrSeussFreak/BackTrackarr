@@ -86,6 +86,7 @@ type centerKind struct {
 	State  string `json:"state"` // on, silent, paused or muted
 	Until  int64  `json:"until,omitempty"`
 	AppOff bool   `json:"app_off,omitempty"`
+	Also   string `json:"also,omitempty"` // the paired kind changed with this one: "Health restored"
 }
 
 func (s *Server) centerNoticeFor(ctx context.Context, row noticeRow) centerNotice {
@@ -95,7 +96,7 @@ func (s *Server) centerNoticeFor(ctx context.Context, row noticeRow) centerNotic
 	if row.Has {
 		k := row.Kind
 		n.From = k.App
-		n.Kind = &centerKind{Key: k.Key, Label: k.Label, App: k.App, State: k.State(), AppOff: k.AppOff}
+		n.Kind = &centerKind{Key: k.Key, Label: k.Label, App: k.App, State: k.State(), AppOff: k.AppOff, Also: k.PartnerLabel}
 		if k.Paused {
 			n.Kind.Until = k.Until
 		}

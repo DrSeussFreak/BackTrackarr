@@ -118,7 +118,8 @@ func TestNotificationCenter(t *testing.T) {
 
 	// Every app's kinds in one place.
 	kinds := c.get("/notices/kinds").Body.String()
-	for _, want := range []string{"BackTrackarr", "Tautulli", "Buffering", "Someone finished something", "Pause: 1 week", `id="k-app:tautulli"`} {
+	for _, want := range []string{"BackTrackarr", "Tautulli", "Buffering", "Someone finished something", "Pause: 1 week", `id="k-app:tautulli"`,
+		"Also mutes &ldquo;Stopped, paused or resumed&rdquo;"} {
 		if !strings.Contains(kinds, want) {
 			t.Fatalf("kinds page lacks %q", want)
 		}
@@ -149,5 +150,20 @@ func TestNotificationCenter(t *testing.T) {
 	}
 	if l, _ := eng.NoticeByID(ctx, heat); !l.Dismissed {
 		t.Fatal("cleared notices are dismissed")
+	}
+	// Dismissed notices are kept but never listed again: no Dismissed tab,
+	// and "All" (an old link) leaves them out too.
+	for _, addr := range []string{"/notices", "/notices?show=all", "/notices?show=dismissed"} {
+		body := c.get(addr).Body.String()
+		if strings.Contains(body, `href="`+page+`"`) || strings.Contains(body, "show=dismissed") {
+			t.Fatalf("%s lists dismissed notices", addr)
+		}
+	}
+	var api struct {
+		Items     []struct{ ID int64 }
+		Dismissed int
+	}
+	if json.Unmarshal(c.get("/api/notices/center?show=all").Body.Bytes(), &api); api.Dismissed == 0 || len(api.Items) == 0 {
+		t.Fatalf("the API still counts and lists dismissed notices: %+v", api)
 	}
 }

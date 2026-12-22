@@ -163,9 +163,10 @@ type Notice struct {
 	About *NoticeAbout
 	Lines []NoticeAbout
 
-	logID  int64  // its line in the recent-notices log
-	mute   string // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
-	silent bool   // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
+	logID  int64    // its line in the recent-notices log
+	mute   string   // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
+	repeat []string // what it announces, one key each: when all were announced lately, it is a repeat
+	silent bool     // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
 }
 
 type notifier struct {
@@ -181,6 +182,14 @@ type notifier struct {
 	logGot bool
 
 	quietMu sync.Mutex // the paused and silent kinds
+}
+
+func (nt *notifier) init() {
+	nt.once.Do(func() {
+		nt.queues = map[string]chan Notice{}
+		nt.recent = map[string]time.Time{}
+		nt.client = &http.Client{Timeout: 15 * time.Second}
+	})
 }
 
 // errTryLater: Discord asked to wait or couldn't be reached. The notice is
@@ -199,11 +208,7 @@ var notifyBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.
 // Notify sends a notice if its kind is switched on. It never waits: notices
 // queue up and go out in order, a few at a time per Discord's limits.
 func (e *Engine) Notify(n Notice) {
-	e.notes.once.Do(func() {
-		e.notes.queues = map[string]chan Notice{}
-		e.notes.recent = map[string]time.Time{}
-		e.notes.client = &http.Client{Timeout: 15 * time.Second}
-	})
+	e.notes.init()
 	if n.At.IsZero() {
 		n.At = time.Now()
 	}
@@ -267,6 +272,10 @@ func (e *Engine) sendNotices(q chan Notice) {
 			return
 		case n := <-q:
 			queued := time.Now()
+			if why := e.offSinceQueued(n); why != "" {
+				e.updateNotice(e.ctx, n.logID, "not sent", why)
+				continue
+			}
 			for try := 0; ; try++ {
 				ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
 				err := e.deliver(ctx, n, "")
@@ -288,6 +297,29 @@ func (e *Engine) sendNotices(q chan Notice) {
 			}
 		}
 	}
+}
+
+// offSinceQueued says why a notice that was waiting its turn shouldn't go
+// after all: its kind was muted or paused meanwhile. "" sends it.
+func (e *Engine) offSinceQueued(n Notice) string {
+	key := noticeKind(n)
+	if key == "" {
+		return ""
+	}
+	muted := false
+	if ev, ok := strings.CutPrefix(key, "event|"); ok {
+		rule, set := e.NotifySettings(e.ctx).Rules[ev]
+		muted = !rule.On && (set || !notifyOnByDefault[ev])
+	} else {
+		_, muted, _ = e.MuteInfo(e.ctx, key)
+	}
+	if muted {
+		return "You muted this kind while it waited its turn"
+	}
+	if e.KindPaused(e.ctx, key) {
+		return "You paused this kind while it waited its turn"
+	}
+	return ""
 }
 
 // noticeRoute works out where a notice goes: its channel and who to

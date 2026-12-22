@@ -135,7 +135,7 @@ func (s *Server) appWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the request", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, M{"ok": true, "result": s.eng.AppEvent(r.Context(), r.PathValue("name"), raw)})
+	writeJSON(w, M{"ok": true, "result": s.eng.AppEventAs(r.Context(), r.PathValue("name"), raw, r.Header.Get(core.TautulliActionHeader))})
 }
 
 func (s *Server) setupArrHooks(w http.ResponseWriter, r *http.Request) {

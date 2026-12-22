@@ -105,6 +105,12 @@ func AppHookURL(base, id, token string) string { return base + "/webhook/app/" +
 // AppEvent takes one message from an app and announces it if that app's
 // notices are on. An app with no row of its own comes under "Any other app".
 func (e *Engine) AppEvent(ctx context.Context, name string, body []byte) string {
+	return e.AppEventAs(ctx, name, body, "")
+}
+
+// AppEventAs is AppEvent with the trigger an app named outside the body:
+// Tautulli's TautulliActionHeader.
+func (e *Engine) AppEventAs(ctx context.Context, name string, body []byte, action string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
 	sender := AppSender{ID: "other", Name: name}
 	for _, a := range e.AppSenders(ctx) {
@@ -113,8 +119,15 @@ func (e *Engine) AppEvent(ctx context.Context, name string, body []byte) string 
 		}
 	}
 	_ = e.st.SetKV(ctx, appSeenKV+sender.ID, strconv.FormatInt(time.Now().Unix(), 10))
-	if len(strings.TrimSpace(string(body))) < 3 && sender.ID == "tautulli" { // nothing, "{}" or "null"
-		e.noteSkipped(ctx, sender.Name, "An empty message", "Tautulli sent nothing to announce. Press Connect it beside Tautulli so it says what happened")
+	if b := strings.TrimSpace(string(body)); sender.ID == "tautulli" && (len(b) < 3 || b == "null") { // nothing, "{}" or "null"
+		if n, trigger, ok := tautulliEmpty(strings.TrimSpace(action)); ok {
+			if !e.sendFrom(ctx, sender.Key(), trigger, n) {
+				return "received; that kind of notice is off"
+			}
+			return "announced"
+		}
+		e.noteSkipped(ctx, sender.Name, "Tautulli sent a message with nothing in it",
+			"It didn't say which trigger it was. Tautulli does that for its Test button, and for a trigger whose Data box is empty. Press Connect it again beside Tautulli on Notifications so every trigger says what happened")
 		return "received, but empty: press Connect it beside Tautulli on Notifications so it says what happened"
 	}
 	if n, trigger, ok := tautulliNotice(body); ok && sender.ID == "tautulli" {
@@ -139,6 +152,9 @@ func (e *Engine) AppEvent(ctx context.Context, name string, body []byte) string 
 
 // sendFrom queues a notice under one sender's rule. false: it is off.
 func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bool {
+	if e.repeated(n.repeat) {
+		return true // announced a moment ago; see arrRepeatKeys
+	}
 	n.mute = key + "|" + trigger
 	rule, ok := e.NotifySettings(ctx).Arr[key]
 	if !ok || !rule.On {

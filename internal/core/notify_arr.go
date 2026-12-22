@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Sonarr, Radarr and Whisparr tell BackTrackarr what they do through the
@@ -94,17 +95,18 @@ type arrPayload struct {
 		Indexer string `json:"indexer"`
 		Size    int64  `json:"size"`
 	} `json:"release"`
-	EpisodeFile     *arrFile `json:"episodeFile"`
-	MovieFile       *arrFile `json:"movieFile"`
-	IsUpgrade       bool     `json:"isUpgrade"`
-	DownloadClient  string   `json:"downloadClient"`
-	DeleteReason    string   `json:"deleteReason"`
-	DeletedFiles    *bool    `json:"deletedFiles"`
-	Level           string   `json:"level"`
-	Message         string   `json:"message"`
-	WikiURL         string   `json:"wikiUrl"`
-	PreviousVersion string   `json:"previousVersion"`
-	NewVersion      string   `json:"newVersion"`
+	EpisodeFile     *arrFile  `json:"episodeFile"`
+	EpisodeFiles    []arrFile `json:"episodeFiles"` // ImportComplete: every file of the download
+	MovieFile       *arrFile  `json:"movieFile"`
+	IsUpgrade       bool      `json:"isUpgrade"`
+	DownloadClient  string    `json:"downloadClient"`
+	DeleteReason    string    `json:"deleteReason"`
+	DeletedFiles    *bool     `json:"deletedFiles"`
+	Level           string    `json:"level"`
+	Message         string    `json:"message"`
+	WikiURL         string    `json:"wikiUrl"`
+	PreviousVersion string    `json:"previousVersion"`
+	NewVersion      string    `json:"newVersion"`
 }
 
 type arrFile struct {
@@ -261,6 +263,9 @@ func arrNotice(instance string, body []byte) (n Notice, trigger string, ok bool)
 	if file == nil {
 		file = p.MovieFile
 	}
+	if file == nil && len(p.EpisodeFiles) == 1 {
+		file = &p.EpisodeFiles[0]
+	}
 	title := func(verb string) string {
 		if subject == "" {
 			return verb + " in " + instance
@@ -281,6 +286,7 @@ func arrNotice(instance string, body []byte) (n Notice, trigger string, ok bool)
 		add("Download client", p.DownloadClient)
 	case "import", "upgrade":
 		n.Title = title(map[string]string{"import": "Imported", "upgrade": "Upgraded"}[trigger])
+		n.repeat = arrRepeatKeys(instance, p)
 		if file != nil {
 			add("Quality", file.Quality)
 			add("File", file.Path)
@@ -335,6 +341,48 @@ func arrNotice(instance string, body []byte) (n Notice, trigger string, ok bool)
 		n.Description = p.Message
 	}
 	return n, trigger, true
+}
+
+// arrRepeatKeys names each episode or movie an import is about. Sonarr
+// sends "Download" for each file as it lands and then, when "On Import
+// Complete" is ticked, "ImportComplete" for the whole download: the same
+// import twice, seconds apart. The second is dropped when everything in it
+// was announced in the last few minutes; one with anything new still goes.
+func arrRepeatKeys(instance string, p arrPayload) []string {
+	var keys []string
+	switch {
+	case p.Series != nil && p.Series.Title != "":
+		for _, ep := range p.Episodes {
+			keys = append(keys, fmt.Sprintf("import|%s|%s|%d|S%02dE%02d", instance, p.Series.Title, p.Series.Year, ep.Season, ep.Episode))
+		}
+	case p.Movie != nil && p.Movie.Title != "":
+		keys = append(keys, fmt.Sprintf("import|%s|movie|%s|%d", instance, p.Movie.Title, p.Movie.Year))
+	}
+	return keys
+}
+
+// arrRepeatWindow is how long an import counts as just announced.
+const arrRepeatWindow = 5 * time.Minute
+
+// repeated says whether every key was seen within arrRepeatWindow, and
+// remembers them all as seen now.
+func (e *Engine) repeated(keys []string) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	e.notes.init()
+	e.notes.mu.Lock()
+	defer e.notes.mu.Unlock()
+	now, all := time.Now(), true
+	for _, k := range keys {
+		if t, ok := e.notes.recent[k]; !ok || now.Sub(t) > arrRepeatWindow {
+			all = false
+		}
+	}
+	for _, k := range keys {
+		e.notes.recent[k] = now
+	}
+	return all
 }
 
 // notifyArr announces one webhook event, if its instance and trigger are on.

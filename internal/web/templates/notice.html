@@ -6,7 +6,7 @@
 <section class="panel">
   {{with $n.Description}}<p class="notice-desc">{{.}}</p>{{end}}
   {{if $n.Fields}}<dl class="facts">{{range $n.Fields}}<dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}</dl>{{end}}
-  <p class="small">{{if eq $n.Status "sent"}}<span class="ok">Sent{{with $n.Channel}} to {{.}}{{end}}{{if $n.Silent}}, silently{{end}}{{if gt $n.Took 5}}, after {{$n.Took}} seconds{{end}}.</span>{{else if eq $n.Status "waiting"}}<span class="warn">Waiting to go{{with $n.Why}}: {{.}}{{end}}.</span>{{else if eq $n.Status "paused"}}<span class="warn">Not sent: {{$n.Why}}.</span>{{else}}<span class="bad">Not sent</span>{{with $n.Why}}: {{.}}{{end}}.{{end}}</p>
+  <p class="small">{{if eq $n.Status "sent"}}<span class="ok">Sent{{with $n.Channel}} to {{.}}{{end}}{{if $n.Silent}}, silently{{end}}{{if gt $n.Took 5}}, after {{$n.Took}} seconds{{end}}.</span>{{if $n.Has}}{{if eq $n.Kind.State "muted"}} <span class="muted">That was before you muted this kind.</span>{{else if eq $n.Kind.State "paused"}} <span class="muted">That was before you paused this kind.</span>{{end}}{{end}}{{else if eq $n.Status "waiting"}}<span class="warn">Waiting to go{{with $n.Why}}: {{.}}{{end}}.</span>{{else if eq $n.Status "paused"}}<span class="warn">Not sent: {{$n.Why}}.</span>{{else}}<span class="bad">Not sent</span>{{with $n.Why}}: {{.}}{{end}}.{{end}}</p>
   <div class="notice-actions">{{with $n.URL}}<a class="btn" href="{{.}}">Open what it's about</a>{{end}}
      {{with $n.Link}}<a class="btn ghost" href="{{.}}" target="_blank" rel="noopener">Open in {{if $n.Has}}{{$n.Kind.App}}{{else}}{{$n.From}}{{end}}</a>{{end}}
      {{if $n.Dismissed}}<form method="post" action="/notices/{{$n.ID}}/dismiss" class="inline"><input type="hidden" name="undo" value="1"><button class="ghost">Bring it back</button></form>
@@ -18,17 +18,18 @@
   <h2>This kind of notice</h2>
   <p><b>&ldquo;{{$k.Label}}&rdquo;</b> from {{$k.App}}{{with $k.Help}} <span class="muted">— {{.}}</span>{{end}}</p>
   <p class="small">Now: {{template "kindstate" $k}}</p>
+  {{with $k.PartnerLabel}}<p class="muted small">It goes with &ldquo;{{.}}&rdquo;: muting, pausing or turning one back on does the same to both.</p>{{end}}
   {{if $k.AppOff}}<p class="warn small">{{$k.App}} itself is switched off on <a href="{{$.OptionsAt}}">Notifications</a>, so none of its notices go to Discord.</p>{{end}}
   <div class="kind-actions">
     <form method="post" action="/notices/kind" class="inline">
       <input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}">
       <label>Mute for now <select name="do" aria-label="Pause this kind for">{{range $.Pauses}}<option value="pause:{{.Value}}">{{.Label}}</option>{{end}}</select></label>
-      <button>Pause</button>
+      <button>Pause{{with $k.PartnerLabel}} both{{end}}</button>
     </form>
     <p class="muted small">Paused notices still show up here, marked paused, but don't go to Discord or your phone. A pause ends by itself.</p>
     <form method="post" action="/notices/kind" class="inline"><input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}">
-      {{if eq $k.State "muted"}}<input type="hidden" name="do" value="on"><button class="ghost">Turn this kind back on</button>
-      {{else}}<input type="hidden" name="do" value="mute"><button class="ghost danger" title="Stop sending &ldquo;{{$k.Label}}&rdquo; from {{$k.App}} until you turn it back on">Mute this kind</button>{{end}}
+      {{if eq $k.State "muted"}}<input type="hidden" name="do" value="on"><button class="ghost">Turn this kind back on{{with $k.PartnerLabel}} (and &ldquo;{{.}}&rdquo;){{end}}</button>
+      {{else}}<input type="hidden" name="do" value="mute"><button class="ghost danger" title="Stop sending &ldquo;{{$k.Label}}&rdquo; from {{$k.App}} until you turn it back on{{with $k.PartnerLabel}}; also mutes &ldquo;{{.}}&rdquo;{{end}}">Mute this kind{{with $k.PartnerLabel}}, also mutes &ldquo;{{.}}&rdquo;{{end}}</button>{{end}}
     </form>
     {{if ne $k.State "muted"}}<form method="post" action="/notices/kind" class="inline"><input type="hidden" name="kind" value="{{$k.Key}}"><input type="hidden" name="back" value="/notices/{{$n.ID}}">
       {{if $k.Silent}}<input type="hidden" name="do" value="on"><button class="ghost">Ping me again</button>
