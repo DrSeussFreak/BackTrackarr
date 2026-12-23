@@ -125,7 +125,7 @@ func arrAllowed(kind, method, path string, q url.Values, body []byte) bool {
 	return true
 }
 
-var arrProxyHTTP = &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var arrProxyHTTP = &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func arrFail(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")

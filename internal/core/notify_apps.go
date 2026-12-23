@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
 
 // Notices from every other app. Sonarr, Radarr and Whisparr report through
@@ -62,10 +64,27 @@ func (e *Engine) AppSenders(ctx context.Context) []AppSender {
 		return "In " + name + ": Settings, Connect, +, Webhook. Paste this as the URL, tick everything you want to hear about, and save."
 	}
 	add(e.cfg.PlexURL != "", AppSender{ID: "plex", Name: "Plex", Triggers: plexTriggers})
-	add(m.LidarrURL != "", AppSender{ID: "lidarr", Name: "Lidarr", Steps: arrSteps("Lidarr"), Triggers: TriggersFor("lidarr")})
-	add(m.ReadarrURL != "", AppSender{ID: "readarr", Name: "Readarr", Steps: arrSteps("Readarr"), Triggers: TriggersFor("readarr")})
-	add(m.ProwlarrURL != "", AppSender{ID: "prowlarr", Name: "Prowlarr", Steps: arrSteps("Prowlarr"), Triggers: TriggersFor("prowlarr")})
-	add(m.BazarrURL != "", AppSender{ID: "bazarr", Name: "Bazarr", Scheme: "json", Triggers: otherTrigger,
+	// Each copy has an address and a row of its own, under its own name, so a
+	// notice says which one it came from.
+	copies := func(first bool, id, name string, a AppSender) {
+		slot := strings.ToUpper(id)
+		for n := 1; n <= 9; n++ {
+			c, on := a, first
+			c.ID, c.Name = id, name
+			if n > 1 {
+				slot = strings.ToUpper(id) + "_" + strconv.Itoa(n)
+				c.ID, c.Name, on = id+"-"+strconv.Itoa(n), name+" "+strconv.Itoa(n), config.Value(slot+"_URL") != ""
+			}
+			if given := strings.TrimSpace(config.Value(slot + "_NAME")); given != "" {
+				c.Name = given
+			}
+			add(on, c)
+		}
+	}
+	copies(m.LidarrURL != "", "lidarr", "Lidarr", AppSender{Steps: arrSteps("Lidarr"), Triggers: TriggersFor("lidarr")})
+	copies(m.ReadarrURL != "", "readarr", "Readarr", AppSender{Steps: arrSteps("Readarr"), Triggers: TriggersFor("readarr")})
+	copies(m.ProwlarrURL != "", "prowlarr", "Prowlarr", AppSender{Steps: arrSteps("Prowlarr"), Triggers: TriggersFor("prowlarr")})
+	copies(m.BazarrURL != "", "bazarr", "Bazarr", AppSender{Scheme: "json", Triggers: otherTrigger,
 		Steps: "In Bazarr: Settings, Notifications, pick JSON, paste this, and save."})
 	add(e.cfg.SeerrURL != "", AppSender{ID: "seerr", Name: "Jellyseerr or Overseerr", Triggers: otherTrigger,
 		Steps: "In Jellyseerr or Overseerr: Settings, Notifications, Webhook. Paste this as the Webhook URL, leave the rest as it is, and tick the kinds you want."})

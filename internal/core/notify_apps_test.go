@@ -82,3 +82,25 @@ func TestOtherAppsReport(t *testing.T) {
 		t.Errorf("senders: %q", names)
 	}
 }
+
+// A second Lidarr has its own row and address, and its name on its notices.
+func TestCopiesReportByName(t *testing.T) {
+	t.Setenv("LIDARR_2_URL", "http://hifi.example.com")
+	t.Setenv("LIDARR_2_NAME", "hifi")
+	t.Setenv("PROWLARR_3_URL", "http://p3.example.com")
+	e, _ := deleteEngine(t, "http://127.0.0.1:1")
+	e.cfg.More.LidarrURL = "http://lidarr.example.com"
+	names := map[string]string{}
+	for _, a := range e.AppSenders(context.Background()) {
+		names[a.ID] = a.Name
+	}
+	for id, want := range map[string]string{"lidarr": "Lidarr", "lidarr-2": "hifi", "prowlarr-3": "Prowlarr 3", "prowlarr": "", "lidarr-3": ""} {
+		if names[id] != want {
+			t.Errorf("%s is called %q, want %q", id, names[id], want)
+		}
+	}
+	n, _, ok := arrNotice(names["lidarr-2"], []byte(`{"eventType":"Grab","artist":{"name":"Low"},"albums":[{"title":"Hey What"}]}`))
+	if !ok || len(n.Fields) == 0 || n.Fields[0] != [2]string{"From", "hifi"} {
+		t.Errorf("the notice doesn't say where it came from: %v", n.Fields)
+	}
+}
