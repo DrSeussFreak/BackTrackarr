@@ -370,6 +370,16 @@ var routePerms = map[string]string{
 	"PATCH /api/frontarr/arr/{slot}/{path...}":  "frontarr",
 	"GET /api/frontarr/autodelete/waiting":      "frontarr",
 	"POST /api/frontarr/autodelete/keep":        "frontarr",
+	"POST /api/frontarr/watched":                "frontarr",
+
+	// Explore and where watches go, for Frontarr and the apps.
+	"GET /api/explore/sources":    "library",
+	"GET /api/explore":            "library",
+	"GET /api/explore/scores":     "library",
+	"POST /api/explore/request":   "download",
+	"POST /api/explore/watchlist": "watchlist.edit",
+	"GET /api/sync/status":        "history",
+	"POST /api/sync/{name}/retry": "sync",
 
 	// Settings, setup, connections, encryption.
 	"GET /settings":                       "settings",
