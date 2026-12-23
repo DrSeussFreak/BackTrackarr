@@ -55,6 +55,10 @@ func (s *Server) routesWatching(root *http.ServeMux, admin *routeMux) {
 		root.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			r2 := r.Clone(r.Context())
 			r2.URL.Path = "/static/" + file
+			if strings.HasSuffix(file, ".ico") {
+				// The same on every system: Linux and macOS name .ico differently.
+				w.Header().Set("Content-Type", "image/x-icon")
+			}
 			staticFiles().ServeHTTP(w, r2)
 		})
 	}
