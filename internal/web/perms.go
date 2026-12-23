@@ -360,6 +360,12 @@ var routePerms = map[string]string{
 	"POST /api/frontarr/notify":           "frontarr",
 	"GET /api/arr/shared":                 "frontarr",
 	"POST /api/arr/shared":                "frontarr",
+	// The *arr apps through here, for Frontarr's screens (frontarr_arr.go).
+	"GET /api/frontarr/arr/{slot}/{path...}":    "frontarr",
+	"POST /api/frontarr/arr/{slot}/{path...}":   "frontarr",
+	"PUT /api/frontarr/arr/{slot}/{path...}":    "frontarr",
+	"DELETE /api/frontarr/arr/{slot}/{path...}": "frontarr",
+	"PATCH /api/frontarr/arr/{slot}/{path...}":  "frontarr",
 
 	// Settings, setup, connections, encryption.
 	"GET /settings":                       "settings",

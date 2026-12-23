@@ -95,7 +95,7 @@ func TestSharedArrs(t *testing.T) {
 	if strings.Join(slots, ",") != "RADARR=radarr,RADARR_2=radarr-2,LIDARR=lidarr,MYLAR=mylar" || got[0].URL != "http://10.0.0.6:7878" {
 		t.Fatalf("%v %+v", slots, got)
 	}
-	for _, bad := range []string{`"slot":"SONARR_2"`, `"slot":"RADARR_10"`, `"slot":"RADARR_1"`, `"slot":"LIDARR_2"`} {
+	for _, bad := range []string{`"slot":"SONARR_2"`, `"slot":"RADARR_10"`, `"slot":"RADARR_1"`, `"slot":"LIDARR_10"`} {
 		k := "radarr"
 		if strings.Contains(bad, "LIDARR") {
 			k = "lidarr"

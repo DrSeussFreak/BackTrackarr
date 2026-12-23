@@ -368,7 +368,11 @@ func (s *Server) frontarrNow(ctx context.Context) string {
 var sharedArrKinds = map[string]string{"sonarr": "SONARR", "radarr": "RADARR", "whisparr": "WHISPARR", "lidarr": "LIDARR", "readarr": "READARR", "mylar": "MYLAR", "prowlarr": "PROWLARR", "bazarr": "BAZARR"}
 
 // multiArr: the apps that can have up to nine copies (SONARR_2_URL and on).
-func multiArr(kind string) bool { return kind == "sonarr" || kind == "radarr" || kind == "whisparr" }
+// Every app can; Sonarr, Radarr and Whisparr are also read here at start.
+func multiArr(kind string) bool { _, ok := sharedArrKinds[kind]; return ok }
+
+// readAtStart: the apps the archive and auto-delete read when this app starts.
+func readAtStart(kind string) bool { return kind == "sonarr" || kind == "radarr" || kind == "whisparr" }
 
 type sharedArr struct {
 	Kind  string `json:"kind"`
@@ -415,22 +419,35 @@ func sharedArrs() []sharedArr {
 	return out
 }
 
+// sharedArrList lists the apps. With keys=0 the keys are left out: Frontarr
+// then uses each app through /api/frontarr/arr ("proxy" says it can).
 func (s *Server) sharedArrList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"apps": sharedArrs()})
+	l := sharedArrs()
+	if r.URL.Query().Get("keys") == "0" {
+		for i := range l {
+			l[i].Key = ""
+		}
+	}
+	writeJSON(w, map[string]any{"apps": l, "proxy": true})
 }
 
 // sharedArrSave keeps one app's address and key. Without "replace" it only
 // fills in an app that isn't set up here yet, so nothing set here is lost.
 func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Kind, URL, Key, Slot string
-		Replace              bool
+		Kind, URL, Key, Slot, Name string
+		Replace, Remove            bool
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	p, ok := sharedArrKinds[in.Kind]
+	if ok && in.Slot != "" && (in.Remove || in.Name != "" || in.Key == "") {
+		if s.sharedArrEdit(w, r, in.Kind, p, in.Slot, in.URL, in.Key, in.Name, in.Remove) {
+			return
+		}
+	}
 	u, err := url.Parse(strings.TrimSpace(in.URL))
 	if !ok || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.TrimSpace(in.Key) == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -490,7 +507,7 @@ func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if multiArr(in.Kind) {
+	if readAtStart(in.Kind) {
 		s.requestRestart() // the archive and auto-delete read them at start
 	}
 	writeJSON(w, map[string]any{"ok": true, "changed": true})

@@ -339,6 +339,17 @@ func buildSettings() {
 			where = "From Mylar3's Settings, Web Interface, API (turn the API on)."
 		}
 		add(g, k[0]+"_API_KEY", k[1]+" API key", "secret", "", where)
+		settingsList[len(settingsList)-2].Instance, settingsList[len(settingsList)-2].Number = k[0], 1
+		settingsList[len(settingsList)-1].Instance, settingsList[len(settingsList)-1].Number = k[0], 1
+		settingsList = append(settingsList, Setting{Key: k[0] + "_NAME", Label: k[1] + " name", Group: g, Type: "text",
+			Help: "Optional label, e.g. lidarr-hifi.", Instance: k[0], Number: 1})
+		// More copies (LIDARR_2_URL and on): Frontarr uses each one through here.
+		for n := 2; n <= 9; n++ {
+			p, title := k[0]+"_"+strconv.Itoa(n), k[1]+" "+strconv.Itoa(n)
+			for _, f := range [][4]string{{"URL", "address", "url", ""}, {"API_KEY", "API key", "secret", where}, {"NAME", "name", "text", "Optional label, e.g. lidarr-hifi."}} {
+				settingsList = append(settingsList, Setting{Key: p + "_" + f[0], Label: title + " " + f[1], Group: g, Type: f[2], Help: f[3], Instance: k[0], Number: n})
+			}
+		}
 	}
 	add(g, "SABNZBD_URL", "SABnzbd address", "url", "", "Its download notices can go to Discord: Notifications shows the address to paste into SABnzbd.")
 	add(g, "SABNZBD_API_KEY", "SABnzbd API key", "secret", "", "From SABnzbd's Config, General, API Key. Only used to test the connection.")
