@@ -535,6 +535,17 @@ func (s *Server) saveTitleDelete(r *http.Request) (string, error) {
 	if err != nil || grace < 0 || grace > 365*24*60 {
 		grace = s.eng.AutoDeleteOptions(ctx).NewWaitMinutes()
 	}
+	keepLast := rule.KeepLast
+	if v := r.FormValue("keep_last"); v != "" && rule.Kind == "series" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > store.MaxKeepLast {
+			return "", errors.New("Keep the newest: a number from 0 to " + strconv.Itoa(store.MaxKeepLast) + ".")
+		}
+		if err := s.st.SetDeleteKeepLast(ctx, instance, id, n); err != nil {
+			return "", errors.New("Not saved: " + err.Error() + ".")
+		}
+		keepLast = n
+	}
 	if err := s.st.SaveDeleteRuleWhole(ctx, instance, id, users, enabled, whole, grace); err != nil {
 		return "", errors.New("Not saved: " + err.Error() + ".")
 	}
@@ -551,6 +562,9 @@ func (s *Server) saveTitleDelete(r *http.Request) (string, error) {
 		msg = "Saved. It's deleted after " + who + " " + plural(len(users), "watches", "watch") + " it."
 	default:
 		return "Saved. " + rule.Title + " won't be deleted.", nil
+	}
+	if enabled && keepLast > 0 {
+		msg += " The newest " + strconv.Itoa(keepLast) + " " + plural(keepLast, "episode always stays", "episodes always stay") + "."
 	}
 	if !s.eng.AutoDeleteOn(ctx) {
 		msg += " Auto-delete is switched off, so nothing happens until it's on."
@@ -595,7 +609,7 @@ func (s *Server) autoDeleteSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	opts := core.DeleteOptions{Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"],
+	opts := core.DeleteOptions{Tag: strings.TrimSpace(r.FormValue("tag")), TagUsers: r.PostForm["tag_users"], KeepInPlaylists: r.FormValue("keep_in_playlists") == "1",
 		WaitMinutes: s.eng.AutoDeleteOptions(r.Context()).WaitMinutes, WaitHours: s.eng.AutoDeleteOptions(r.Context()).WaitHours, WaitDays: s.eng.AutoDeleteOptions(r.Context()).WaitDays}
 	if err := s.eng.SetAutoDeleteOptions(r.Context(), opts); err != nil {
 		s.fail(w, err)

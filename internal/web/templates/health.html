@@ -58,7 +58,7 @@
   <table class="kv">
     {{with .Home}}<tr><td>Home address</td><td><span class="mono small">{{.}}</span></td></tr>{{end}}
     {{with .Away}}<tr><td>Away address</td><td><span class="mono small">{{.}}</span></td></tr>{{end}}
-    {{if .Reaches}}<tr><td>Playing now</td><td>{{if .Playing}}{{.Playing}} stream{{if gt .Playing 1}}s{{end}}{{else}}Nothing{{end}}</td></tr>{{end}}
+    {{if .Reaches}}<tr><td>Playing now</td><td>{{if .NoPlex}}<span class="warn">Not known.</span> {{.NoPlex}}{{else if .Playing}}{{.Playing}} stream{{if gt .Playing 1}}s{{end}}{{else}}Nothing{{end}}</td></tr>{{end}}
     <tr><td>Frontarr last called here</td><td>{{if .Heard}}{{ts .Heard}}{{else}}Not since it was paired{{end}}</td></tr>
   </table>
   {{with .Moved}}<p class="muted small">{{.}}</p>{{end}}

@@ -61,6 +61,8 @@ type DeleteOptions struct {
 	// WaitHours and WaitDays are how that was saved before waits were in minutes.
 	WaitHours *int `json:"wait_hours,omitempty"`
 	WaitDays  *int `json:"wait_days,omitempty"`
+	// KeepInPlaylists holds back anything in a video playlist someone made.
+	KeepInPlaylists bool `json:"keep_in_playlists,omitempty"`
 }
 
 // NewWaitMinutes is the wait, in minutes, for titles that don't have their own yet.
@@ -452,6 +454,11 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 			c.Key = fmt.Sprintf("arr|%s|%s|%d", r.Instance, r.Kind, c.FileID)
 			ok = append(ok, c)
 		}
+		if opts.KeepInPlaylists && len(ok) > 0 {
+			var listed []DeleteSkip
+			ok, listed = e.holdListed(ctx, r, ok)
+			skipped = append(skipped, listed...)
+		}
 		for _, c := range ok {
 			if c.LastWatch > cutoff {
 				c.DueAt = c.LastWatch + int64(r.GraceMinutes)*60
@@ -494,6 +501,12 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		}
 	}
 	skipped, problems := dvrSkipped, dvrProblems
+	if opts.KeepInPlaylists && len(dvr)+len(replaced) > 0 {
+		var a, b []DeleteSkip
+		dvr, a = e.holdListed(ctx, store.DeleteRule{}, dvr)
+		replaced, b = e.holdListed(ctx, store.DeleteRule{}, replaced)
+		skipped = append(skipped, append(a, b...)...)
+	}
 	out = append(out, dvr...)
 	seenKey := map[string]bool{}
 	for _, c := range out {
@@ -698,6 +711,7 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 		ok     bool
 	}
 	files := map[int64]*group{}
+	newest := map[int64][2]int{} // each regular file's newest episode, for KeepLast
 	for _, ep := range eps {
 		if !ep.HasFile || ep.EpisodeFileID == 0 {
 			continue
@@ -707,6 +721,11 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 			g = &group{ok: true}
 			files[ep.EpisodeFileID] = g
 		}
+		if ep.SeasonNumber > 0 {
+			if n, at := newest[ep.EpisodeFileID], [2]int{ep.SeasonNumber, ep.EpisodeNumber}; laterEpisode(at, n) {
+				newest[ep.EpisodeFileID] = at
+			}
+		}
 		// A double episode is one file, so everyone must have seen both.
 		last, ok := allWatched(r.Users, watches[[2]int{ep.SeasonNumber, ep.EpisodeNumber}], cutoff)
 		g.ok = g.ok && ok
@@ -715,7 +734,11 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 		g.eps = append(g.eps, [2]int{ep.SeasonNumber, ep.EpisodeNumber})
 		g.labels = append(g.labels, fmt.Sprintf("S%02dE%02d", ep.SeasonNumber, ep.EpisodeNumber))
 	}
+	stays := newestFiles(newest, r.KeepLast)
 	for id, g := range files {
+		if stays[id] {
+			continue // one of the newest episodes this show always keeps
+		}
 		c := DeleteCandidate{Instance: r.Instance, Kind: "series", ArrID: r.ArrID, Title: r.Title,
 			Item: strings.Join(g.labels, "+"), FileID: id, EpisodeIDs: g.ids, Users: r.Users, LastWatch: g.last, Path: paths[id], eps: g.eps}
 		if g.ok {

@@ -62,6 +62,8 @@ func (s *Server) routesSetup(admin *routeMux) {
 	admin.HandleFunc("GET /api/frontarr/addresses", s.frontarrOwnAddresses)
 	admin.HandleFunc("GET /api/frontarr/autodelete", s.frontarrAutoDelete)
 	admin.HandleFunc("POST /api/frontarr/autodelete", s.frontarrAutoDeleteSave)
+	admin.HandleFunc("GET /api/frontarr/autodelete/waiting", s.frontarrWaitingList)
+	admin.HandleFunc("POST /api/frontarr/autodelete/keep", s.frontarrKeep)
 	admin.HandleFunc("GET /api/frontarr/lists", s.frontarrLists)
 	admin.HandleFunc("POST /api/frontarr/lists", s.frontarrListNew)
 	admin.HandleFunc("POST /api/frontarr/lists/{id}/items", s.frontarrListEvent)

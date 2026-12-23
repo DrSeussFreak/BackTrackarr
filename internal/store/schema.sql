@@ -393,6 +393,7 @@ CREATE TABLE IF NOT EXISTS autodelete_rules (
   grace_hours INTEGER NOT NULL DEFAULT 24, -- before version 15; no longer read
   grace_minutes INTEGER NOT NULL DEFAULT 60, -- this title's own wait after the last watch
   whole_series INTEGER NOT NULL DEFAULT 0, -- remove the whole show once every episode is watched
+  keep_last INTEGER NOT NULL DEFAULT 0, -- the show's newest episodes that always stay
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (instance, arr_id)
 ) WITHOUT ROWID;

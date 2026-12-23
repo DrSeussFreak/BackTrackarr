@@ -368,6 +368,8 @@ var routePerms = map[string]string{
 	"PUT /api/frontarr/arr/{slot}/{path...}":    "frontarr",
 	"DELETE /api/frontarr/arr/{slot}/{path...}": "frontarr",
 	"PATCH /api/frontarr/arr/{slot}/{path...}":  "frontarr",
+	"GET /api/frontarr/autodelete/waiting":      "frontarr",
+	"POST /api/frontarr/autodelete/keep":        "frontarr",
 
 	// Settings, setup, connections, encryption.
 	"GET /settings":                       "settings",

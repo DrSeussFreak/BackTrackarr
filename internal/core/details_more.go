@@ -61,6 +61,7 @@ type TitleDeleteRule struct {
 	WholeSeries bool     `json:"whole_series"` // shows only
 	Users       []string `json:"users"`
 	WaitMinutes int      `json:"wait_minutes"`
+	KeepLast    int      `json:"keep_last"` // shows only: the newest episodes always kept
 }
 
 // Has reports whether this person is one of the rule's people.
@@ -107,7 +108,7 @@ func (e *Engine) TitleDelete(ctx context.Context, info TitleInfo) *TitleDelete {
 			r.GraceMinutes = out.DefaultWait // no rule yet: it would start with the usual wait
 		}
 		out.Rules = append(out.Rules, TitleDeleteRule{Instance: r.Instance, ArrID: r.ArrID, Kind: r.Kind, Enabled: r.Enabled,
-			WholeSeries: r.WholeSeries, Users: r.Users, WaitMinutes: r.GraceMinutes})
+			WholeSeries: r.WholeSeries, Users: r.Users, WaitMinutes: r.GraceMinutes, KeepLast: r.KeepLast})
 	}
 	return out
 }

@@ -26,6 +26,7 @@ type frontarrLink struct {
 	Problem string `json:"problem,omitempty"` // why it didn't answer, in plain words
 	Server  string `json:"server,omitempty"`  // the Plex server Frontarr is on
 	Playing int    `json:"playing"`           // streams Frontarr is playing now
+	NoPlex  string `json:"no_plex,omitempty"` // Frontarr answers, but Plex doesn't answer it
 	Heard   int64  `json:"heard"`             // when Frontarr last called here (0: not since paired)
 	Checked int64  `json:"checked"`           // when this was worked out
 	Since   int64  `json:"since,omitempty"`   // not answering since
@@ -115,9 +116,10 @@ func (s *Server) frontarrLinkNow(ctx context.Context, fresh bool) frontarrLink {
 			pairing.Unlock()
 			var act struct {
 				Streams []struct{} `json:"streams"`
+				Problem string     `json:"problem"`
 			}
 			if s.frontarrGet(c, "/api/activity", &act) == nil {
-				out.Playing = len(act.Streams)
+				out.Playing, out.NoPlex = len(act.Streams), act.Problem
 			}
 		}
 		cancel()

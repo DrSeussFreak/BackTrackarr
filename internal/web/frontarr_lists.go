@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
@@ -73,6 +74,10 @@ func (s *Server) frontarrListEvent(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, store.ErrNoWatchList):
 		writeJSON(w, map[string]bool{"ok": true, "gone": true})
+	case errors.Is(err, store.ErrNewerHere):
+		s.log.Info("a title was changed here and in Frontarr; the newer change, made here, stays",
+			"title", in.Title, "list", id, "frontarr", in.Op, "at", time.Unix(in.At, 0).Format(time.RFC3339))
+		writeJSON(w, map[string]bool{"ok": true, "changed": false, "newer": true})
 	case err != nil:
 		jsonFail(w, http.StatusBadRequest, "Not changed: "+err.Error()+".")
 	default:

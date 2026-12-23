@@ -26,7 +26,8 @@ import (
 //	14: plays.product and sessions.product: the player app (e.g. Plezy) from Plex sessions
 //	15: autodelete_rules.grace_minutes: waits are in minutes; once, every ticked title's wait became 5 minutes
 //	16: autodelete_rules.whole_series: remove the whole show once every episode is watched
-const schemaVersion = 16
+//	17: autodelete_rules.keep_last: a show's newest episodes that always stay
+const schemaVersion = 17
 
 func hasTable(db *sql.DB, name string) (bool, error) {
 	var n int
@@ -139,6 +140,11 @@ func migrate(db *sql.DB) error {
 	if ver < 16 {
 		if err := addColumn(db, "autodelete_rules", "whole_series", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 			return fmt.Errorf("to version 16: %w", err)
+		}
+	}
+	if ver < 17 {
+		if err := addColumn(db, "autodelete_rules", "keep_last", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("to version 17: %w", err)
 		}
 	}
 	return nil

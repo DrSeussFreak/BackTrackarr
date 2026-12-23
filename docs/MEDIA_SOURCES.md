@@ -125,6 +125,14 @@ Sonarr or Radarr has the title: delete after watching, the whole show when
 finished, who has to watch, and the wait. A switch saves as soon as it is
 flipped in the apps; the website has a Save button.
 
+**Always keep.** Two ways to hold files back, both off to start. On a show,
+*keep the newest episodes* leaves that many of its newest episodes with a file
+in place, watched or not. On the Auto-delete page, *anything in a playlist*
+keeps every file that is in someone's Plex playlist; smart playlists don't
+count, and if Plex can't list the playlists nothing is deleted until it can.
+Frontarr shows the same on a title's page, with the files that are waiting to
+go and a **Keep** button for each.
+
 **Checks before every delete**
 
 1. Everyone on the rule has a play recorded here, matched by id.

@@ -14,9 +14,13 @@ import (
 // ErrNoWatchList is returned for a list that no longer exists.
 var ErrNoWatchList = errors.New("that list no longer exists")
 
+// ErrNewerHere is returned when the title was changed here after the change
+// that was sent, so what is here stays.
+var ErrNewerHere = errors.New("it was changed here later")
+
 // ApplyWatchEvent adds (op "add") or removes (op "remove") a title on the
 // watchlist (listID 0) or a list, unless something newer happened to that
-// title here already. changed is false when nothing needed doing.
+// title here already (ErrNewerHere). changed is false when nothing needed doing.
 func (s *Store) ApplyWatchEvent(ctx context.Context, listID int64, op string, it WatchItem, at int64) (changed bool, err error) {
 	if now := time.Now().Unix(); at <= 0 || at > now {
 		at = now
@@ -39,8 +43,11 @@ func (s *Store) ApplyWatchEvent(ctx context.Context, listID int64, op string, it
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
-		if err == nil && (!removed.Valid || removed.Int64 > at) {
-			return false, nil // already there, or taken off here after it was added there
+		if err == nil && !removed.Valid {
+			return false, nil // already there
+		}
+		if err == nil && removed.Int64 > at {
+			return false, ErrNewerHere // taken off here after it was added there
 		}
 		it.ListID, it.Source, it.AddedAt = listID, "frontarr", at
 		_, changed, err = s.AddWatchItem(ctx, it)
@@ -55,7 +62,7 @@ func (s *Store) ApplyWatchEvent(ctx context.Context, listID int64, op string, it
 			return false, err
 		}
 		if added > at {
-			return false, nil // put back here after it was taken off there
+			return false, ErrNewerHere // put back here after it was taken off there
 		}
 		res, err := s.DB.ExecContext(ctx, `UPDATE watch_items SET removed_at=? WHERE id=? AND removed_at IS NULL`, at, id)
 		if err != nil {

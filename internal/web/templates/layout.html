@@ -260,6 +260,7 @@
       <input type="hidden" name="instance" value="{{$r.Instance}}"><input type="hidden" name="arr_id" value="{{$r.ArrID}}">
       {{if gt (len $ad.Rules) 1}}<p class="small"><b>{{$r.Instance}}</b></p>{{end}}
       <label class="check switch"><input type="checkbox" name="enabled" value="1" {{if $r.Enabled}}checked{{end}}> <span>{{if eq $r.Kind "series"}}Delete each episode after it's watched{{else}}Delete after it's watched{{end}}</span></label>
+      {{if eq $r.Kind "series"}}<label class="small">Always keep the newest <input type="number" name="keep_last" min="0" max="500" value="{{$r.KeepLast}}" style="width:4.5em" aria-label="Newest episodes that always stay"> episodes <span class="muted small">0 keeps none; the whole show going takes them too</span></label>{{end}}
       {{if eq $r.Kind "series"}}<label class="check switch"><input type="checkbox" name="whole" value="1" {{if $r.WholeSeries}}checked{{end}}> <span>Delete the whole show when finished <span class="muted small">once every episode is watched and the show has ended</span></span></label>{{end}}
       <div class="row">
         <span class="small muted">Watched by</span>

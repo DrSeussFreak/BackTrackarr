@@ -85,10 +85,13 @@ type DeleteRule struct {
 	// WholeSeries removes the whole show, not just watched episodes, once
 	// every episode has been watched. It works with Enabled on or off.
 	WholeSeries bool
+	// KeepLast is how many of a show's newest episodes always stay, watched
+	// or not. 0 keeps none. The whole show going (WholeSeries) takes them too.
+	KeepLast int
 }
 
 const deleteRuleCols = `a.instance, a.arr_id, a.kind, COALESCE(a.title,''), COALESCE(a.year,0), COALESCE(a.tvdb,0), COALESCE(a.tmdb,0),
-	COALESCE(a.imdb,''), COALESCE(r.users,'[]'), COALESCE(r.enabled,0), COALESCE(r.grace_minutes,60), COALESCE(r.whole_series,0)`
+	COALESCE(a.imdb,''), COALESCE(r.users,'[]'), COALESCE(r.enabled,0), COALESCE(r.grace_minutes,60), COALESCE(r.whole_series,0), COALESCE(r.keep_last,0)`
 
 func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	defer rows.Close()
@@ -96,7 +99,7 @@ func scanDeleteRules(rows *sql.Rows) ([]DeleteRule, error) {
 	for rows.Next() {
 		var r DeleteRule
 		var users string
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &r.WholeSeries); err != nil {
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &r.WholeSeries, &r.KeepLast); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(users), &r.Users)
@@ -281,6 +284,44 @@ func (s *Store) saveDeleteRule(ctx context.Context, instance string, arrID int64
 		grace_minutes=excluded.grace_minutes, whole_series=COALESCE(?6,whole_series), updated_at=excluded.updated_at`,
 		instance, arrID, string(b), enabled, max(graceMinutes, 0), wholeArg, time.Now().Unix())
 	return err
+}
+
+// MaxKeepLast is the most newest episodes a show can be set to keep.
+const MaxKeepLast = 500
+
+// SetDeleteKeepLast sets how many of a show's newest episodes always stay.
+// It is saved before the rule itself, so a rule is never on without it; on
+// its own it switches nothing on.
+func (s *Store) SetDeleteKeepLast(ctx context.Context, instance string, arrID int64, n int) error {
+	if n < 0 || n > MaxKeepLast {
+		return errors.New("the number of episodes to keep is out of range")
+	}
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO autodelete_rules(instance,arr_id,keep_last,updated_at)
+		SELECT instance, arr_id, ?3, ?4 FROM arr_items WHERE instance=?1 AND arr_id=?2 AND kind='series' AND deleted_at IS NULL
+		ON CONFLICT(instance,arr_id) DO UPDATE SET keep_last=excluded.keep_last, updated_at=excluded.updated_at`, instance, arrID, n, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+	if c, _ := res.RowsAffected(); c == 0 && n > 0 {
+		return errors.New("only a show in Sonarr can keep its newest episodes")
+	}
+	return nil
+}
+
+// PendingFor lists what is waiting to be deleted, or kept, of one title.
+func (s *Store) PendingFor(ctx context.Context, instance, title string) ([]PendingDelete, error) {
+	all, err := s.PendingDeletes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []PendingDelete{}
+	for _, p := range all {
+		if p.Source == instance && p.Title == title {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Item < out[j].Item })
+	return out, nil
 }
 
 // Only a matching id can unlock a delete. A play with no ids, or with an id
@@ -805,7 +846,7 @@ func (s *Store) ArrTagged(ctx context.Context, instance string, tagIDs map[int]b
 		var r DeleteRule
 		var users string
 		var data []byte
-		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &r.WholeSeries, &data); err != nil {
+		if err := rows.Scan(&r.Instance, &r.ArrID, &r.Kind, &r.Title, &r.Year, &r.TVDB, &r.TMDB, &r.IMDB, &users, &r.Enabled, &r.GraceMinutes, &r.WholeSeries, &r.KeepLast, &data); err != nil {
 			return nil, err
 		}
 		raw, err := unpack(data)

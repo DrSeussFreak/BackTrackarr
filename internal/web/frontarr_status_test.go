@@ -31,7 +31,7 @@ func TestFrontarrLinkOnHealth(t *testing.T) {
 	resetFrontarrLink()
 	t.Cleanup(resetPairing)
 	t.Cleanup(resetFrontarrLink)
-	var down atomic.Bool
+	var down, noPlex atomic.Bool
 	fr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
 			http.Error(w, "gone", 502)
@@ -45,6 +45,10 @@ func TestFrontarrLinkOnHealth(t *testing.T) {
 		case "/api/me":
 			io.WriteString(w, `{"signedIn":true,"name":"Owner","server":"Attic"}`)
 		case "/api/activity":
+			if noPlex.Load() {
+				io.WriteString(w, `{"streams":[],"problem":"Plex didn't say what's playing."}`)
+				return
+			}
 			io.WriteString(w, `{"streams":[{"Title":"Heat"},{"Title":"Ronin"}]}`)
 		}
 	}))
@@ -101,6 +105,14 @@ func TestFrontarrLinkOnHealth(t *testing.T) {
 	if link = srv.frontarrLinkNow(ctx, false); link.Heard != 1 {
 		t.Error("a browser counted as Frontarr calling")
 	}
+
+	// Frontarr answers but Plex doesn't: that is said, not "Nothing".
+	noPlex.Store(true)
+	srv.frontarrLinkNow(ctx, true)
+	if b := c.get("/health").Body.String(); !strings.Contains(b, "Not known.") || !strings.Contains(b, "say what&#39;s playing") {
+		t.Error("Health doesn't say Plex didn't answer Frontarr")
+	}
+	noPlex.Store(false)
 
 	// Gone: no alert at once, one after three checks, and it clears by itself.
 	down.Store(true)

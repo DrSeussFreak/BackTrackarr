@@ -37,7 +37,7 @@ func TestApplyWatchEvent(t *testing.T) {
 		t.Fatalf("remove: %v %v", ch, err)
 	}
 	// An add older than that removal doesn't bring it back; a newer one does.
-	if ch, _ := st.ApplyWatchEvent(ctx, 0, "add", heat, now-60); ch || on() != 1 {
+	if ch, err := st.ApplyWatchEvent(ctx, 0, "add", heat, now-60); ch || !errors.Is(err, ErrNewerHere) || on() != 1 {
 		t.Fatal("an older add undid a newer removal")
 	}
 	if ch, _ := st.ApplyWatchEvent(ctx, 0, "add", heat, now-5); !ch || on() != 2 {
