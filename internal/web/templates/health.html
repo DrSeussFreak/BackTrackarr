@@ -46,6 +46,26 @@
 </section>
 {{end}}
 
+{{with .Frontarr}}
+<section class="panel" id="frontarr">
+  <h2>Frontarr</h2>
+  {{if .Reaches}}
+  <p><span class="ok">● Connected.</span> Frontarr answers at its {{if eq .Using "away"}}away{{else}}home{{end}} address{{with .Server}}, on Plex server <b>{{.}}</b>{{end}}.</p>
+  {{else}}
+  <p><span class="warn">▲ Not answering.</span> {{.Problem}}{{if .Since}} Since {{ts .Since}}.{{end}}</p>
+  <p class="muted small">Plex and tracking carry on without it. Play in Frontarr, and what Frontarr shows from here, wait until it is back.</p>
+  {{end}}
+  <table class="kv">
+    {{with .Home}}<tr><td>Home address</td><td><span class="mono small">{{.}}</span></td></tr>{{end}}
+    {{with .Away}}<tr><td>Away address</td><td><span class="mono small">{{.}}</span></td></tr>{{end}}
+    {{if .Reaches}}<tr><td>Playing now</td><td>{{if .Playing}}{{.Playing}} stream{{if gt .Playing 1}}s{{end}}{{else}}Nothing{{end}}</td></tr>{{end}}
+    <tr><td>Frontarr last called here</td><td>{{if .Heard}}{{ts .Heard}}{{else}}Not since it was paired{{end}}</td></tr>
+  </table>
+  {{with .Moved}}<p class="muted small">{{.}}</p>{{end}}
+  <p class="muted small">Checked every 15 minutes, and found again by itself if it moves. <a href="/frontarr/pair">Pair and addresses</a></p>
+</section>
+{{end}}
+
 <section class="panel">
   <h2>Backups</h2>
   {{if .Backups}}

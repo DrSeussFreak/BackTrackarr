@@ -5,6 +5,7 @@
   const list = box.querySelector("[data-list]");
   let busy = false;
   let holdUntil = 0;
+  let frontarr = false; // paired with Frontarr: each row links to its title there
 
   function row(p) {
     const el = document.createElement("div");
@@ -36,6 +37,14 @@
     const meta = document.createElement("div");
     meta.className = "muted small";
     meta.textContent = [p.user, p.player || p.source, playerApp(p)].filter(Boolean).join(" · ");
+    if (frontarr && p.media && /^[0-9]+$/.test(p.media.plex_key || "")) {
+      const a = document.createElement("a");
+      a.href = "/frontarr/play?key=" + p.media.plex_key;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "Open in Frontarr";
+      meta.append(" · ", a);
+    }
     const bar = document.createElement("span");
     bar.className = "track";
     const fill = document.createElement("span");
@@ -164,7 +173,9 @@
     try {
       const res = await fetch("/api/now-playing", { cache: "no-store", credentials: "same-origin" });
       if (!res.ok) return;
-      const { items } = await res.json();
+      const data = await res.json();
+      const items = data.items;
+      frontarr = !!data.frontarr;
       if (items.length) {
         list.replaceChildren(...items.map(row));
       } else {

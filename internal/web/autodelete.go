@@ -48,7 +48,7 @@ func (s *Server) apiNowPlaying(w http.ResponseWriter, r *http.Request) {
 		rows[i].CanStop = s.eng.CanStopPlayback(rows[i].Source)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"items": rows})
+	writeJSON(w, M{"items": rows, "frontarr": s.frontarrAddr() != "" && permsOf(r).can("frontarr")})
 }
 
 // apiEndSession stops a Plex stream and removes it from Now Playing. Sources

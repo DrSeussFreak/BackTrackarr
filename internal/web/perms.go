@@ -359,6 +359,7 @@ var routePerms = map[string]string{
 	"GET /api/frontarr/notify/channels":   "frontarr",
 	"POST /api/frontarr/notify/channels":  "frontarr",
 	"POST /api/frontarr/notify":           "frontarr",
+	"GET /api/frontarr/status":            "frontarr",
 	"GET /api/arr/shared":                 "frontarr",
 	"POST /api/arr/shared":                "frontarr",
 	// The *arr apps through here, for Frontarr's screens (frontarr_arr.go).
@@ -730,6 +731,9 @@ func (s *Server) gate(admin *routeMux, next http.Handler) http.Handler {
 		}
 		if !p.admin && !p.can("history.everyone") {
 			r = ownPlaysOnly(r, p)
+		}
+		if frontarrCalls(pattern) && r.Header.Get("Authorization") != "" {
+			s.frontarrHeard(ctx)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), permKey{}, p)))
 	})

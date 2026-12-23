@@ -36,4 +36,7 @@ func (s *Server) setPlezy(ctx context.Context, data M, ref core.PlexRef) {
 	if u := s.plezyURL(ctx, ref); u != "" {
 		data["Plezy"] = u
 	}
+	if plexKey.MatchString(ref.Key) && s.frontarrAddr() != "" {
+		data["Frontarr"] = "/frontarr/play?key=" + ref.Key
+	}
 }

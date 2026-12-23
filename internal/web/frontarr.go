@@ -29,6 +29,14 @@ func (s *Server) frontarrPlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	to := s.frontarrAddrFor(r)
+	if key := q.Get("key"); key != "" { // a title page knows Plex's key already
+		if !plexKey.MatchString(key) {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, to+"/#/title/"+key, http.StatusFound)
+		return
+	}
 	year, _ := strconv.Atoi(q.Get("year"))
 	hits, err := s.st.PlexMovies(r.Context(), q.Get("title"), year)
 	if q.Get("kind") == "show" {

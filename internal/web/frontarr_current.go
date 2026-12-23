@@ -37,6 +37,7 @@ func (s *Server) KeepFrontarrCurrent(ctx context.Context) {
 		}
 		c, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		s.frontarrRefind(c, false)
+		s.frontarrWatch(c)
 		cancel()
 		t.Reset(15 * time.Minute)
 	}
