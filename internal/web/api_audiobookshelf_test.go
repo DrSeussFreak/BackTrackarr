@@ -86,7 +86,7 @@ func TestAudiobookshelfPassThrough(t *testing.T) {
 		t.Fatalf("audio for a member: %d %q %v", w.Code, w.Body, w.Header())
 	}
 
-	for _, bad := range []string{"/api/audiobookshelf/me", "/api/audiobookshelf/users", "/api/audiobookshelf/items/li_1/../../users", "/api/audiobookshelf/libraries/lib1/scan"} {
+	for _, bad := range []string{"/api/audiobookshelf/me/listening-sessions", "/api/audiobookshelf/users", "/api/audiobookshelf/items/li_1/../../users", "/api/audiobookshelf/libraries/lib1/scan"} {
 		if w := call("owner", "GET", bad, "", nil); w.Code == 200 {
 			t.Errorf("%s passed: %d", bad, w.Code)
 		}

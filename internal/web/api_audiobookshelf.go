@@ -37,6 +37,7 @@ var absReads = []*regexp.Regexp{
 	regexp.MustCompile(`^items/` + absID + `/file/` + absID + `$`),
 	regexp.MustCompile(`^series/` + absID + `$`),
 	regexp.MustCompile(`^authors/` + absID + `(/image)?$`),
+	regexp.MustCompile(`^me$`), // the place in every book, and bookmarks; the token is taken out
 	regexp.MustCompile(`^me/items-in-progress$`),
 	regexp.MustCompile(`^me/progress/` + absID + `(/` + absID + `)?$`),
 }
