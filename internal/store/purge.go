@@ -41,7 +41,8 @@ type purgeStep struct {
 }
 
 var purgeSteps = map[string][]purgeStep{
-	"history":  {{"plays", "user IN (SELECT value FROM json_each(?1))", "?1 IS NOT NULL"}},
+	"history": {{"plays", "user IN (SELECT value FROM json_each(?1))", "?1 IS NOT NULL"},
+		{"plex_streams", "user IN (SELECT value FROM json_each(?1))", "?1 IS NOT NULL"}}, // how those plays were sent
 	"ratings":  {{"ratings", "user IN (SELECT value FROM json_each(?1))", "?1 IS NOT NULL"}},
 	"checkins": {{"checkins", "user IN (SELECT value FROM json_each(?1))", "?1 IS NOT NULL"}},
 	"dropped":  {{"dropped_shows", "user IN (SELECT value FROM json_each(?1))", "?1 IS NOT NULL"}},

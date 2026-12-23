@@ -147,6 +147,7 @@ var routePerms = map[string]string{
 	// Home.
 	"GET /{$}":                "home",
 	"GET /api/stats":          "history",
+	"GET /api/reports":        "history",
 	"GET /api/upnext":         "history",
 	"GET /home/customize":     "appearance",
 	"POST /home/layout":       "appearance",

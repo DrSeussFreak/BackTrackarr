@@ -73,6 +73,7 @@ func (e *Engine) SyncNowPlaying(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.noteStreams(ctx, live)
 	now := time.Now()
 	for _, r := range rows {
 		var found *plex.Metadata

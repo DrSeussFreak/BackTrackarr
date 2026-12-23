@@ -33,6 +33,7 @@ func (e *Engine) RunPoller(ctx context.Context, every time.Duration) {
 			e.log.Warn("plex sessions", "err", err)
 			continue
 		}
+		e.noteStreams(ctx, list)
 		seen := map[string]bool{}
 		for i := range list {
 			md := &list[i]

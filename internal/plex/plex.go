@@ -73,6 +73,14 @@ type Metadata struct {
 	User                 *SessionUser   `json:"User,omitempty"`
 	Player               *SessionPlayer `json:"Player,omitempty"`
 	Session              *SessionInfo   `json:"Session,omitempty"`
+	TranscodeSession     *TranscodeInfo `json:"TranscodeSession,omitempty"`
+}
+
+// TranscodeInfo is present on a live session Plex is repackaging or
+// converting; a file sent as it is has none.
+type TranscodeInfo struct {
+	VideoDecision string `json:"videoDecision"`
+	AudioDecision string `json:"audioDecision"`
 }
 
 // WebhookPayload is the JSON in the "payload" field of a Plex webhook.

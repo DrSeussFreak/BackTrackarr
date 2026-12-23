@@ -64,7 +64,7 @@ func TestHiddenNeverAppears(t *testing.T) {
 		"/api/search?q=Zanz", "/api/search?q=Narw", "/history?user=bob", "/api/history?user=bob",
 		"/history?q=Quok", "/library?q=Quok", "/requests", "/library?type=movie", "/show?t=Quokka+Show", "/api/show?t=Quokka+Show",
 		"/title/2", "/title/3", "/api/title/2", "/api/title/3", "/stats?user=bob", "/api/stats?user=bob", "/?user=bob",
-		"/notices?show=all", "/api/notices/center?show=all", "/api/notices?after=0", "/notifications", "/year/2025", "/year/2025?user=bob"}
+		"/api/reports?from=2025-01-01&to=2026-12-31", "/api/reports?from=2025-01-01&to=2026-12-31&user=bob", "/notices?show=all", "/api/notices/center?show=all", "/api/notices?after=0", "/notifications", "/year/2025", "/year/2025?user=bob"}
 	for id := 1; id <= len(sweepNotices); id++ {
 		extra = append(extra, fmt.Sprintf("/notices/%d", id), fmt.Sprintf("/api/notices/%d", id), fmt.Sprintf("/notices?undo=%d", id))
 	}

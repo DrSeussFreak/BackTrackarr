@@ -615,3 +615,24 @@ CREATE TABLE IF NOT EXISTS offline_files (
   UNIQUE(device, item_key)
 );
 CREATE INDEX IF NOT EXISTS offline_files_plex ON offline_files(plex);
+
+-- How each Plex session was sent (as it is, repackaged, converted), noted by
+-- Now Playing while it plays. For the reports.
+CREATE TABLE IF NOT EXISTS plex_streams (
+  key         TEXT PRIMARY KEY,
+  user        TEXT NOT NULL DEFAULT '',
+  guid        TEXT,
+  kind        TEXT NOT NULL DEFAULT '',
+  title       TEXT NOT NULL DEFAULT '',
+  show_title  TEXT,
+  section_id  TEXT,
+  player      TEXT,
+  product     TEXT,
+  mode        TEXT NOT NULL,
+  first_at    INTEGER NOT NULL,
+  last_at     INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS plex_streams_first ON plex_streams(first_at);
+-- What the reports read of each title, so they never open the items: each
+-- carries its whole Plex record.
+CREATE INDEX IF NOT EXISTS plex_items_report ON plex_items(type, added_at, section_id, guid, title, year, grandparent_title, deleted_at) WHERE deleted_at IS NULL;
