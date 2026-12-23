@@ -43,12 +43,13 @@ type Engine struct {
 	users     []PlexUser
 	usersAt   time.Time
 
-	drive  driveState
-	hooks  arrHooks
-	soon   deleteSoon
-	next   upNextCache
-	notes  notifier
-	health healthState
+	drive    driveState
+	hooks    arrHooks
+	soon     deleteSoon
+	next     upNextCache
+	notes    notifier
+	statusMu sync.Mutex // one change at a time to the "watching now" messages
+	health   healthState
 
 	accounts accountsCache // the Plex server's account names (plex_accounts.go)
 	access   atomic.Bool   // a PlexAccess refresh is running

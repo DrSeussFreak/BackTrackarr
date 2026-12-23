@@ -115,6 +115,18 @@ func TestDiscordThroughBackTrackarr(t *testing.T) {
 		}
 	}
 
+	// A "watching now" status: what is refused before Discord is asked.
+	for body, want := range map[string]int{
+		`{"channel":"zzz","who":"7","person":"Gwen","state":"playing","title":"Heat"}`: 404,
+		`{"channel":"zzz","who":"7","state":"playing","title":"Heat"}`:                 400,
+		`{"channel":"zzz","who":"7","state":"dancing"}`:                                400,
+		`{"channel":"zzz","who":"7","state":"stopped"}`:                                200,
+	} {
+		if w := c.do("POST", "/api/frontarr/watching", strings.NewReader(body), js); w.Code != want {
+			t.Errorf("%s: %d, want %d", body, w.Code, want)
+		}
+	}
+
 	// The page offers #movies (not added yet) in its pickers, and saving
 	// with it picked adds it and uses it.
 	page := c.get("/notifications").Body.String()

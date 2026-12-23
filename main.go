@@ -198,7 +198,8 @@ func run() (bool, error) {
 		heavy(func() { eng.RunBackups(ctx) })
 	}
 	heavy(func() { eng.RunHealth(ctx) })
-	later(func() { eng.RunCheckIns(ctx) }) // records check-ins whose running time has passed
+	later(func() { eng.RunCheckIns(ctx) })    // records check-ins whose running time has passed
+	later(func() { eng.RunWatchStatus(ctx) }) // takes down "watching now" in Discord when Frontarr goes quiet
 	later(func() { eng.RunCLZWatcher(ctx) })
 	later(func() { eng.RunStreamWatcher(ctx) })
 	later(func() { eng.RunShelfWatcher(ctx) })
