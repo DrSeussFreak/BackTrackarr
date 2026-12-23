@@ -78,7 +78,7 @@ var arrWrite = map[string][]string{
 	"PUT": {"series", "episode/monitor", "episode", "movie", "movie/editor", "series/editor", "artist", "album/monitor",
 		"album", "author", "book/monitor", "book"},
 	"DELETE": {"series", "movie", "artist", "author", "queue", "episodefile", "moviefile", "trackfile", "bookfile", "blocklist"},
-	"PATCH":  {"episodes/subtitles", "movies/subtitles"},
+	"PATCH":  {"episodes/subtitles", "movies/subtitles", "series"}, // Bazarr's; series: search for all missing
 }
 
 // arrCommands are the tasks Frontarr may start: searches and refreshes.
@@ -113,6 +113,9 @@ func arrAllowed(kind, method, path string, q url.Values, body []byte) bool {
 		return under(path, arrRead)
 	}
 	if !under(path, arrWrite[method]) {
+		return false
+	}
+	if method == "PATCH" && kind != "bazarr" {
 		return false
 	}
 	if path == "command" {

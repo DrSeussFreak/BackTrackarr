@@ -27,6 +27,8 @@ func TestArrAllowed(t *testing.T) {
 		{"radarr", "PUT", "config/ui", "", "{}", false},
 		{"radarr", "GET", "../config", "", "", false},
 		{"bazarr", "PATCH", "episodes/subtitles", "", "", true},
+		{"bazarr", "PATCH", "series", "", "", true},
+		{"sonarr", "PATCH", "series", "", "", false},
 		{"bazarr", "POST", "system/settings", "", "", false},
 		{"mylar", "GET", "", "getIndex", "", true},
 		{"mylar", "GET", "", "shutdown", "", false},
