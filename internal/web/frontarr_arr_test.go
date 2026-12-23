@@ -101,6 +101,9 @@ func TestFrontarrArrProxy(t *testing.T) {
 	if b := post(`{"kind":"radarr","slot":"RADARR_2","name":"Radarr 4K"}`); !strings.Contains(b, `"changed":true`) {
 		t.Fatal(b)
 	}
+	if b := post(`{"kind":"radarr","slot":"RADARR_2","url":"http://elsewhere"}`); !strings.Contains(b, "bad request") {
+		t.Fatal("a saved key was moved to another address:", b)
+	}
 	json.Unmarshal(c.do("GET", "/api/arr/shared", nil, nil).Body.Bytes(), &l)
 	if l.Apps[1].Name != "radarr 4k" || l.Apps[1].Key != "secret2" {
 		t.Fatalf("%+v", l.Apps[1])

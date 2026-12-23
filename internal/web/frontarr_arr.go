@@ -28,39 +28,25 @@ func validSlot(kind, prefix, slot string) bool {
 	return strings.HasPrefix(slot, prefix+"_") && err == nil && n >= 2 && n <= 9 && multiArr(kind)
 }
 
-// sharedArrEdit renames, removes, or changes the address of one copy while
-// keeping its saved key. It answers false when the request needs the usual
-// save instead (a new address with a new key).
+// sharedArrEdit removes or renames one copy, keeping its saved key. It
+// answers false when the request also brings a key: the usual save does that.
+// A saved key is never used for another address than the one it was saved
+// for, so a new address needs the key again.
 func (s *Server) sharedArrEdit(w http.ResponseWriter, r *http.Request, kind, prefix, slot, addr, key, name string, remove bool) bool {
-	if !validSlot(kind, prefix, slot) {
+	if !remove && key != "" {
+		return false
+	}
+	have := strings.TrimRight(config.Value(slot+"_URL"), "/")
+	addr, name = strings.TrimRight(strings.TrimSpace(addr), "/"), strings.ToLower(strings.TrimSpace(name))
+	if !validSlot(kind, prefix, slot) || !remove && (have == "" || addr != "" && addr != have) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return true
 	}
-	have := strings.TrimRight(config.Value(slot+"_URL"), "/")
 	ch := map[string]string{}
-	switch {
-	case remove:
+	if remove {
 		ch[slot+"_URL"], ch[slot+"_API_KEY"], ch[slot+"_NAME"] = "", "", ""
-	case key == "":
-		if have == "" {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return true
-		}
-		if a := strings.TrimSpace(addr); a != "" {
-			u, err := url.Parse(a)
-			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				http.Error(w, "bad request", http.StatusBadRequest)
-				return true
-			}
-			ch[slot+"_URL"] = strings.TrimRight(u.String(), "/")
-		}
-	default:
-		if strings.TrimSpace(name) == "" {
-			return false
-		}
-	}
-	if !remove && strings.TrimSpace(name) != "" {
-		ch[slot+"_NAME"] = strings.ToLower(strings.TrimSpace(name))
+	} else if name != "" && name != config.Value(slot+"_NAME") {
+		ch[slot+"_NAME"] = name
 	}
 	if len(ch) == 0 {
 		writeJSON(w, map[string]any{"ok": true, "changed": false})
@@ -72,9 +58,6 @@ func (s *Server) sharedArrEdit(w http.ResponseWriter, r *http.Request, kind, pre
 	}
 	if readAtStart(kind) {
 		s.requestRestart()
-	}
-	if key != "" { // a new key as well: let the usual save write it
-		return false
 	}
 	writeJSON(w, map[string]any{"ok": true, "changed": true})
 	return true
@@ -90,7 +73,7 @@ var arrRead = []string{"system/status", "health", "queue", "calendar", "wanted",
 	"command", "parse", "badges", "episodes", "movies", "providers", "subtitles", "system/languages"}
 
 var arrWrite = map[string][]string{
-	"POST": {"series", "movie", "artist", "author", "release", "command", "history/failed",
+	"POST": {"series", "movie", "artist", "author", "release", "command",
 		"providers/episodes", "providers/movies"},
 	"PUT": {"series", "episode/monitor", "episode", "movie", "movie/editor", "series/editor", "artist", "album/monitor",
 		"album", "author", "book/monitor", "book"},
@@ -120,7 +103,7 @@ func under(path string, list []string) bool {
 
 // arrAllowed says whether Frontarr may make this call.
 func arrAllowed(kind, method, path string, q url.Values, body []byte) bool {
-	if strings.Contains(path, "..") || strings.Contains(path, "//") {
+	if strings.Contains(path, "..") || strings.Contains(path, "//") || strings.ContainsAny(path, "?#%\\") {
 		return false
 	}
 	if kind == "mylar" {

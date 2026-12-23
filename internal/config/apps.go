@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -80,9 +81,14 @@ var (
 func Apps() []App {
 	appsOnce.Do(func() {
 		does := map[string]string{"SONARR": "Archives your shows, requests and auto-delete", "RADARR": "Archives your movies, requests and auto-delete",
-			"WHISPARR": "Archives its library", "JELLYFIN": "Copies Plex playlists there", "EMBY": "Copies Plex playlists there"}
+			"WHISPARR": "Archives its library", "JELLYFIN": "Copies Plex playlists there", "EMBY": "Copies Plex playlists there",
+			"LIDARR": "Frontarr uses it through here", "READARR": "Frontarr uses it through here", "MYLAR": "Frontarr uses it through here", "PROWLARR": "Frontarr uses it through here", "BAZARR": "Frontarr uses it through here"}
 		byID := map[string]int{}
 		appsList = append(appsList, fixedApps...)
+		for i, a := range appsList { // Lidarr and the like: listed above, copies added below
+			byID[a.ID] = i
+			appsList[i].Keys = slices.Clone(a.Keys)
+		}
 		for _, s := range Settings() {
 			if s.Instance == "" {
 				continue
@@ -102,7 +108,9 @@ func Apps() []App {
 				byID[id] = i
 				appsList = append(appsList, App{ID: id, Name: name, Does: does[s.Instance]})
 			}
-			appsList[i].Keys = append(appsList[i].Keys, s.Key)
+			if !slices.Contains(appsList[i].Keys, s.Key) {
+				appsList[i].Keys = append(appsList[i].Keys, s.Key)
+			}
 		}
 		appNames = map[string]string{}
 		for k, v := range sharedSettings {

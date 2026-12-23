@@ -591,27 +591,7 @@ func (e *Engine) connProbes() []*ConnProbe {
 			run: func(t *connRun) { t.get(base(t.v("FRONTARR_URL"))+"/healthz", nil, nil) }},
 		simple("lidarr", "Lidarr", history, "LIDARR_URL", "LIDARR_API_KEY", arrStatus("/api/v1")),
 		simple("readarr", "Readarr", history, "READARR_URL", "READARR_API_KEY", arrStatus("/api/v1")),
-		simple("mylar", "Mylar3", history, "MYLAR_URL", "MYLAR_API_KEY", func(t *connRun, b, k string) {
-			var v struct {
-				Success bool `json:"success"`
-				Data    struct {
-					Version string `json:"current_version"`
-				} `json:"data"`
-				Error struct {
-					Message string `json:"message"`
-				} `json:"error"`
-			}
-			if !t.get(b+"/api?"+url.Values{"apikey": {k}, "cmd": {"getVersion"}}.Encode(), nil, &v) {
-				return
-			}
-			if !v.Success {
-				t.fail("Mylar3 refused the key", "Turn the API on in Mylar3's Settings, Web Interface, and copy its API key here.")
-				return
-			}
-			if v.Data.Version != "" {
-				t.add("Version %s", v.Data.Version)
-			}
-		}),
+		simple("mylar", "Mylar3", history, "MYLAR_URL", "MYLAR_API_KEY", testMylar),
 		simple("prowlarr", "Prowlarr", history, "PROWLARR_URL", "PROWLARR_API_KEY", arrStatus("/api/v1")),
 		simple("bazarr", "Bazarr", history, "BAZARR_URL", "BAZARR_API_KEY", arrStatus("/api")),
 		simple("sabnzbd", "SABnzbd", history, "SABNZBD_URL", "SABNZBD_API_KEY", func(t *connRun, b, k string) {
@@ -864,6 +844,10 @@ func (e *Engine) instanceProbes() []*ConnProbe {
 		}
 		name := strings.TrimSuffix(c.Label, " address")
 		kind := strings.ToLower(c.Instance)
+		more := moreArrTests[kind]
+		if more != nil && c.Number == 1 {
+			continue // tested by its own entry
+		}
 		urlKey, keyKey := p+"_URL", p+"_API_KEY"
 		pr := &ConnProbe{ID: strings.ToLower(p), Name: name, Keys: []string{urlKey, keyKey}, addr: urlKey, needs: []string{urlKey, keyKey}}
 		if kind == "jellyfin" || kind == "emby" {
@@ -877,6 +861,9 @@ func (e *Engine) instanceProbes() []*ConnProbe {
 					t.add("%s, version %s", info.Name, info.Version)
 				}
 			}
+		} else if more != nil {
+			pr.Group = "History and requests"
+			pr.run = func(t *connRun) { more(t, base(t.v(urlKey)), t.v(keyKey)) }
 		} else {
 			pr.Group = "Sonarr, Radarr, Whisparr"
 			pr.run = func(t *connRun) { testArr(t, kind, base(t.v(urlKey)), t.v(keyKey)) }
@@ -1087,6 +1074,33 @@ func connFieldNames(keys []string) string {
 }
 
 // arrStatus checks one of the *arr apps Frontarr uses: it answers, and takes the key.
+func testMylar(t *connRun, b, k string) {
+	var v struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Version string `json:"current_version"`
+		} `json:"data"`
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if !t.get(b+"/api?"+url.Values{"apikey": {k}, "cmd": {"getVersion"}}.Encode(), nil, &v) {
+		return
+	}
+	if !v.Success {
+		t.fail("Mylar3 refused the key", "Turn the API on in Mylar3's Settings, Web Interface, and copy its API key here.")
+		return
+	}
+	if v.Data.Version != "" {
+		t.add("Version %s", v.Data.Version)
+	}
+}
+
+// moreArrTests test the copies (LIDARR_2 and on) of the apps whose first one
+// has its own entry above.
+var moreArrTests = map[string]func(*connRun, string, string){"lidarr": arrStatus("/api/v1"), "readarr": arrStatus("/api/v1"),
+	"prowlarr": arrStatus("/api/v1"), "bazarr": arrStatus("/api"), "mylar": testMylar}
+
 func arrStatus(api string) func(*connRun, string, string) {
 	return func(t *connRun, b, k string) {
 		var st struct {

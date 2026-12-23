@@ -465,7 +465,7 @@ func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		have := strings.TrimRight(config.Value(in.Slot+"_URL"), "/")
-		if have == "" || (in.Replace && (have != addr || config.Value(in.Slot+"_API_KEY") != key)) {
+		if have == "" || (in.Replace && (have != addr || config.Value(in.Slot+"_API_KEY") != key || strings.TrimSpace(in.Name) != "")) {
 			slot = in.Slot + "_"
 		}
 	} else if multiArr(in.Kind) {
@@ -503,7 +503,11 @@ func (s *Server) sharedArrSave(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true, "changed": false})
 		return
 	}
-	if err := s.saveSettings(r.Context(), map[string]string{slot + "URL": addr, slot + "API_KEY": key}, nil); err != nil {
+	ch := map[string]string{slot + "URL": addr, slot + "API_KEY": key}
+	if n := strings.ToLower(strings.TrimSpace(in.Name)); n != "" {
+		ch[slot+"NAME"] = n
+	}
+	if err := s.saveSettings(r.Context(), ch, nil); err != nil {
 		s.fail(w, err)
 		return
 	}
