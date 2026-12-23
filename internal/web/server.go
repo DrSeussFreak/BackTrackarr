@@ -253,6 +253,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesAccounts(root, admin)
 	s.routesCenterAPI(admin)
 	s.routesExploreAPI(admin)
+	s.routesAudiobookshelfAPI(admin)
 	s.routesOffline(admin)
 	s.routesReports(admin)
 	root.Handle("/", s.guard(s.gate(admin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

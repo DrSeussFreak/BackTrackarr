@@ -123,15 +123,19 @@ var routePerms = map[string]string{
 	"GET /downloads":           permAnyone,
 
 	// Requests.
-	"GET /requests":                "requests",
-	"POST /requests":               "requests",
-	"POST /requests/{id}/cancel":   "requests",
-	"GET /api/requests":            "requests",
-	"POST /api/requests":           "requests",
-	"POST /api/requests/{id}/{do}": "requests", // approve and deny check requests.manage
-	"POST /requests/{id}/approve":  "requests.manage",
-	"POST /requests/auto":          "requests.manage",
-	"POST /requests/{id}/deny":     "requests.manage",
+	"GET /requests":                       "requests",
+	"POST /requests":                      "requests",
+	"POST /requests/{id}/cancel":          "requests",
+	"GET /api/requests":                   "requests",
+	"POST /api/requests":                  "requests",
+	"POST /api/requests/{id}/{do}":        "requests", // approve and deny check requests.manage
+	"GET /api/audiobookshelf":             "books",
+	"GET /api/audiobookshelf/{path...}":   "books",
+	"POST /api/audiobookshelf/{path...}":  "books", // only the owner's place is written
+	"PATCH /api/audiobookshelf/{path...}": "books",
+	"POST /requests/{id}/approve":         "requests.manage",
+	"POST /requests/auto":                 "requests.manage",
+	"POST /requests/{id}/deny":            "requests.manage",
 
 	// People and roles.
 	"GET /people":                    "people",
