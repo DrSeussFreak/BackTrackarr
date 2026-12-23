@@ -49,6 +49,15 @@ func (s *Server) routesWatching(root *http.ServeMux, admin *routeMux) {
 	root.HandleFunc("GET /ical/{file}", s.calendarFeed)
 	root.HandleFunc("GET /manifest.webmanifest", s.manifest)
 	root.HandleFunc("GET /sw.js", s.serviceWorker)
+	// The logo at the usual addresses, without signing in: password managers,
+	// bookmarks, home screens and dashboards look there, not in the page.
+	for path, file := range rootIcons {
+		root.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/static/" + file
+			staticFiles().ServeHTTP(w, r2)
+		})
+	}
 }
 
 func wantsJSON(r *http.Request) bool {

@@ -178,6 +178,12 @@ func TestCalendarPageAndFeed(t *testing.T) {
 	if w := anon.do("GET", "/static/offline.html", nil, nil); w.Code != 200 {
 		t.Errorf("offline page: %d", w.Code)
 	}
+	// The logo at its usual addresses, for password managers and bookmarks.
+	for path, kind := range map[string]string{"/favicon.ico": "image/x-icon", "/apple-touch-icon.png": "image/png", "/apple-touch-icon-precomposed.png": "image/png", "/icon-192.png": "image/png", "/icon-512.png": "image/png"} {
+		if w := anon.do("GET", path, nil, nil); w.Code != 200 || w.Header().Get("Content-Type") != kind || w.Body.Len() < 100 {
+			t.Errorf("%s: %d %q", path, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
 	if w := anon.do("GET", "/watchlist", nil, nil); w.Code != 401 {
 		t.Errorf("pages still need signing in: %d", w.Code)
 	}

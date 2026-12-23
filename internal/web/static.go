@@ -40,6 +40,15 @@ func assetURL(name string) string {
 	return "/static/" + name
 }
 
+// rootIcons are the logo's usual addresses, each served from static/.
+var rootIcons = map[string]string{
+	"/favicon.ico":                      "favicon.ico",
+	"/apple-touch-icon.png":             "apple-touch-icon.png",
+	"/apple-touch-icon-precomposed.png": "apple-touch-icon.png",
+	"/icon-192.png":                     "icon-192.png",
+	"/icon-512.png":                     "logo-512.png",
+}
+
 func staticFiles() http.Handler {
 	files := http.FileServerFS(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
