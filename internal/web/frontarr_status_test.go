@@ -94,9 +94,11 @@ func TestFrontarrLinkOnHealth(t *testing.T) {
 		t.Error("Frontarr's call wasn't noted")
 	}
 	// A person looking at the same address in a browser isn't Frontarr calling.
-	resetFrontarrLink()
+	frontarrLinkState.Lock()
+	frontarrLinkState.heard = 1
+	frontarrLinkState.Unlock()
 	c.get("/api/frontarr/status")
-	if link = srv.frontarrLinkNow(ctx, false); link.Heard != 0 {
+	if link = srv.frontarrLinkNow(ctx, false); link.Heard != 1 {
 		t.Error("a browser counted as Frontarr calling")
 	}
 
