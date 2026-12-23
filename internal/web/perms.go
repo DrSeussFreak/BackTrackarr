@@ -365,6 +365,7 @@ var routePerms = map[string]string{
 	"POST /api/frontarr/notify":           "frontarr",
 	"GET /api/frontarr/status":            "frontarr",
 	"POST /api/frontarr/watching":         "frontarr",
+	"POST /api/frontarr/ask":              "frontarr",
 	"GET /api/arr/shared":                 "frontarr",
 	"POST /api/arr/shared":                "frontarr",
 	// The *arr apps through here, for Frontarr's screens (frontarr_arr.go).

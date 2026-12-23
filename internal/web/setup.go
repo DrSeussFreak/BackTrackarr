@@ -71,6 +71,7 @@ func (s *Server) routesSetup(admin *routeMux) {
 	admin.HandleFunc("POST /api/frontarr/notify/channels", s.frontarrUseChannel)
 	admin.HandleFunc("POST /api/frontarr/notify", s.frontarrNotify)
 	admin.HandleFunc("POST /api/frontarr/watching", s.frontarrWatching)
+	admin.HandleFunc("POST /api/frontarr/ask", s.frontarrAsk)
 	admin.HandleFunc("GET /api/frontarr/backups", s.frontarrBackups)
 	for _, m := range []string{"GET", "POST", "PUT", "DELETE", "PATCH"} {
 		admin.HandleFunc(m+" /api/frontarr/arr/{slot}/{path...}", s.frontarrArr)
