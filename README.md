@@ -457,6 +457,25 @@ Discord token or webhook address of its own:
 `POST /api/frontarr/notify/channels` adds a Discord channel, and
 `POST /api/frontarr/notify` posts a message to one.
 
+## Frontarr
+
+Frontarr is a Plex front end that works with BackTrackarr as one. Pair them once on **Frontarr → Pair and
+addresses** (or from Frontarr's Connections page): each gives the other a key,
+and both keep a home and an away address for the other and find it again by
+themselves if it moves.
+
+- Frontarr shows BackTrackarr's history, calendar, year in review,
+  suggestions, requests, notices and auto-delete rules, and uses its Sonarr,
+  Radarr and other connections, so they are entered once.
+- BackTrackarr shows **Play in Frontarr** on title and show pages, on
+  suggestions already in Plex, and **Open in Frontarr** on Now playing.
+- **Health** has a Frontarr panel: whether it answers and at which address,
+  what it is playing, and when it last called. After three checks in a row
+  without an answer (about 45 minutes) the alert at the top of every page says
+  so, and it clears by itself when Frontarr is back. Frontarr reads the same
+  status at `GET /api/frontarr/status` and shows both directions.
+- Either works alone when the other is off, and catches up afterwards.
+
 ## Recommendations (Claude and Gemini)
 
 **For you** sends a taste profile to Claude and/or Gemini, using your own
