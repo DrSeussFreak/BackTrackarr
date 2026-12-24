@@ -85,6 +85,9 @@ type Store struct {
 	followedMu sync.Mutex
 	followedC  map[string]*genCache[map[string]bool]
 	sourcesC   genCache[[]NameCount]
+	// playedC is playedTitles per person, for the report's never-watched.
+	playedMu sync.Mutex
+	playedC  map[string]*genCache[*played]
 	// What each person has played, for filtering recommendations (famMu).
 	seenSets map[string]cachedSeen
 	seenBusy map[string]bool // a watched set being rebuilt behind a page (famMu)

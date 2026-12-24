@@ -116,10 +116,10 @@ func TestReportReadsIndexesOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for name, q := range map[string]string{"libraries": plexLibrariesSQL, "guid libraries": guidLibrariesSQL, "never items": neverItemsSQL, "played": playedSQL} {
+		for name, q := range map[string]string{"libraries": plexLibrariesSQL, "guid libraries": guidLibrariesSQL, "never items": neverItemsSQL, "played": playedSQL, "played by one": playedByOneSQL} {
 			var args []any
-			if name == "played" {
-				args = []any{""}
+			if name == "played by one" {
+				args = []any{"ann"}
 			}
 			rs, err := st.DB.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, args...)
 			if err != nil {
@@ -138,7 +138,7 @@ func TestReportReadsIndexesOnly(t *testing.T) {
 				if name == "played" && strings.Contains(step, " m ") && !strings.HasPrefix(step, "SCAN m") {
 					t.Errorf("%s, played: titles not read in stored order: %s", pass, step)
 				}
-				if name == "played" && strings.Contains(step, " p ") && !strings.Contains(step, "COVERING INDEX") {
+				if strings.HasPrefix(name, "played") && strings.Contains(step, " p ") && !strings.Contains(step, "COVERING INDEX") {
 					t.Errorf("%s, played: opens the plays: %s", pass, step)
 				}
 			}

@@ -123,3 +123,51 @@ func TestReport(t *testing.T) {
 		t.Errorf("storage without Kids: %+v", sg)
 	}
 }
+
+// Never-watched is remembered between reports, and a new play is seen at once.
+func TestReportNeverSeesNewPlay(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	reportSeed(t, st)
+	if _, err := st.DB.Exec(`INSERT INTO media (id, kind, title, year, plex_guid, duration_s, updated_at) VALUES (9,'movie','Unseen',2019,'plex://movie/u',6000,1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"", "ann"} {
+		q := ReportQuery{From: 0, To: 5000, User: user}
+		before, err := st.Report(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.RecordPlay(ctx, 9, "ann", time.Unix(3000+int64(len(user)), 0), "t", "TV", false); err != nil {
+			t.Fatal(err)
+		}
+		after, err := st.Report(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := before.Never.Movies
+		if user == "" {
+			want-- // the first play of Unseen; ann's second changes nothing for her
+		}
+		if user == "" && after.Never.Movies != want {
+			t.Errorf("user %q: %d films never watched after the play, want %d", user, after.Never.Movies, want)
+		}
+		if user == "ann" && after.Never.Movies != before.Never.Movies {
+			t.Errorf("ann: never watched changed from %d to %d on a second play", before.Never.Movies, after.Never.Movies)
+		}
+	}
+	// bob has not seen it; ann has.
+	bob, _ := st.Report(ctx, ReportQuery{From: 0, To: 5000, User: "bob"})
+	ann, _ := st.Report(ctx, ReportQuery{From: 0, To: 5000, User: "ann"})
+	has := func(r *Report) bool {
+		for _, it := range r.Never.Items {
+			if it.Title == "Unseen" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(bob) || has(ann) {
+		t.Errorf("Unseen never watched: bob %v (want true), ann %v (want false)", has(bob), has(ann))
+	}
+}

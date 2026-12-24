@@ -522,11 +522,69 @@ func (s *Store) reportAdded(ctx context.Context, q ReportQuery, hide map[string]
 
 // reportNever: movies and shows in Plex nobody (or this person) has ever
 // played, the longest waiting first. Not limited to the dates.
-// playedSQL lists the films and episodes with a play. It reads the titles in
-// the order they are stored, and the plays index beside them in the same
-// order: going by kind jumped all over the table, 40 seconds on a slow disk.
+// played is what has a play: films by Plex guid, shows by title.
+type played struct{ films, shows map[string]bool }
+
+// playedSQL lists the films and episodes with a play by anyone. It reads the
+// titles in the order they are stored, and the plays index beside them in the
+// same order: going by kind jumped all over the table, 40 seconds on a slow
+// disk.
 const playedSQL = `SELECT m.kind, COALESCE(m.plex_guid,''), COALESCE(m.show_title,'') FROM media m NOT INDEXED
-	WHERE m.kind IN ('movie','episode') AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id AND (?1='' OR p.user=?1))`
+	WHERE m.kind IN ('movie','episode') AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id)`
+
+// playedByOneSQL is the same for one person, from that person's own plays:
+// far fewer titles to look up than everything in the history.
+const playedByOneSQL = `SELECT m.kind, COALESCE(m.plex_guid,''), COALESCE(m.show_title,'') FROM media m
+	WHERE m.id IN (SELECT DISTINCT p.media_id FROM plays p INDEXED BY plays_user_media WHERE p.user=?1) AND m.kind IN ('movie','episode')`
+
+// playedTitles is what user ("": anyone) has played, kept until plays change
+// (gencache.go): working it out took 4 to 9 seconds on a long history, and
+// every report asked for it. Callers must not change the result.
+func (s *Store) playedTitles(ctx context.Context, user string) (*played, error) {
+	s.playedMu.Lock()
+	if s.playedC == nil {
+		s.playedC = map[string]*genCache[*played]{}
+	}
+	c := s.playedC[user]
+	if c == nil {
+		c = &genCache[*played]{}
+		s.playedC[user] = c
+	}
+	s.playedMu.Unlock()
+	return c.get(ctx, s, func(ctx context.Context) (*played, error) {
+		out := &played{films: map[string]bool{}, shows: map[string]bool{}}
+		q, args := playedSQL, []any{}
+		if user != "" {
+			q, args = playedByOneSQL, []any{user}
+		}
+		ws, err := s.DB.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer ws.Close()
+		for ws.Next() {
+			var kind, guid, show string
+			if err := ws.Scan(&kind, &guid, &show); err != nil {
+				return nil, err
+			}
+			if kind == "movie" {
+				if guid != "" {
+					out.films[guid] = true
+				}
+			} else if show != "" {
+				out.shows[show] = true
+			}
+		}
+		return out, ws.Err()
+	})
+}
+
+// WarmReports works out, ahead of the first report, what takes reading the
+// whole history or library.
+func (s *Store) WarmReports(ctx context.Context) {
+	_, _ = s.playedTitles(ctx, "")
+	s.guidLibraries(ctx)
+}
 
 // neverItemsSQL is every film and show in the libraries, read from the
 // plex_items_report index alone.
@@ -535,32 +593,11 @@ const neverItemsSQL = `SELECT pi.type, COALESCE(pi.title,''), COALESCE(pi.year,0
 	ORDER BY pi.added_at, pi.title`
 
 func (s *Store) reportNever(ctx context.Context, q ReportQuery, hide map[string]bool, names map[string]string, r *Report) error {
-	// What has been played, read once: one look in the plays index per film
-	// and episode. Asking "has this been played?" title by title could read
-	// the whole history for each title nobody has watched, which took most of
-	// a minute on a long history.
-	seenFilm, seenShow := map[string]bool{}, map[string]bool{}
-	ws, err := s.DB.QueryContext(ctx, playedSQL, q.User)
+	seen0, err := s.playedTitles(ctx, q.User)
 	if err != nil {
 		return err
 	}
-	for ws.Next() {
-		var kind, guid, show string
-		if err := ws.Scan(&kind, &guid, &show); err != nil {
-			ws.Close()
-			return err
-		}
-		if kind == "movie" {
-			if guid != "" {
-				seenFilm[guid] = true
-			}
-		} else if show != "" {
-			seenShow[show] = true
-		}
-	}
-	if err := ws.Close(); err != nil {
-		return err
-	}
+	seenFilm, seenShow := seen0.films, seen0.shows
 	rs, err := s.DB.QueryContext(ctx, neverItemsSQL)
 	if err != nil {
 		return err
