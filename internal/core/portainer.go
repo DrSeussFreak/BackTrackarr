@@ -76,6 +76,21 @@ func (e *Engine) portainer(ctx context.Context) (*portainer, error) {
 	return newPortainer(config.Value("PORTAINER_URL"), config.Value("PORTAINER_API_KEY"), pin), nil
 }
 
+// TryPortainer checks an address and access token before they are saved.
+func (e *Engine) TryPortainer(ctx context.Context, base, key string) error {
+	pin, _ := e.st.GetKV(ctx, portainerCertKV)
+	_, _, err := newPortainer(base, key, pin).containers(ctx)
+	var ue *url.Error
+	var notJSON *json.SyntaxError
+	switch {
+	case errors.Is(err, errNotFound), errors.As(err, &notJSON):
+		return errors.New("that address answered, but it isn't Portainer")
+	case errors.As(err, &ue):
+		return errors.New("nothing answered at " + base + ". Check the address, its port, and http or https")
+	}
+	return err
+}
+
 // TrustPortainerCert accepts Portainer's own certificate from now on.
 func (e *Engine) TrustPortainerCert(ctx context.Context, fingerprint string) error {
 	if b, err := hex.DecodeString(fingerprint); err != nil || len(b) != sha256.Size {

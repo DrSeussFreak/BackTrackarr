@@ -355,6 +355,25 @@ func TestPortainerRedirect(t *testing.T) {
 	}
 }
 
+func TestTryPortainer(t *testing.T) {
+	_, e := newUpdStand(t)
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "<html>hello") }))
+	defer page.Close()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	for _, x := range [][3]string{
+		{config.Value("PORTAINER_URL"), "token", ""},
+		{config.Value("PORTAINER_URL"), "wrong", "didn't accept the access token"},
+		{page.URL, "token", "isn't Portainer"},
+		{gone.URL, "token", "nothing answered at"},
+	} {
+		err := e.TryPortainer(context.Background(), x[0], x[1])
+		if x[2] == "" && err != nil || x[2] != "" && (err == nil || !strings.Contains(err.Error(), x[2])) {
+			t.Errorf("%v: %v", x, err)
+		}
+	}
+}
+
 type wrapped struct{ http.RoundTripper }
 
 // The running app wraps http.DefaultTransport; that must not matter here.

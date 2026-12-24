@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
@@ -19,6 +21,48 @@ func (s *Server) registerAppUpdates(admin *routeMux) {
 	admin.HandleFunc("POST /updates/go", s.updatesGo)
 	admin.HandleFunc("POST /updates/check", s.updatesCheck)
 	admin.HandleFunc("POST /updates/trust", s.updatesTrust)
+	admin.HandleFunc("POST /updates/connect", s.updatesConnect)
+}
+
+// updatesConnect tries Portainer's address and token, and saves them when it
+// answers. Its own certificate is then shown to be trusted.
+func (s *Server) updatesConnect(w http.ResponseWriter, r *http.Request) {
+	addr, token := strings.TrimRight(strings.TrimSpace(r.FormValue("address")), "/"), strings.TrimSpace(r.FormValue("token"))
+	if addr == "" || token == "" {
+		s.flash(w, r, "/updates", "Fill in both the address and the access token.")
+		return
+	}
+	if !strings.Contains(addr, "://") {
+		if strings.HasSuffix(addr, ":9000") { // Portainer's port without a certificate
+			addr = "http://" + addr
+		} else {
+			addr = "https://" + addr
+		}
+	}
+	u, err := url.Parse(addr)
+	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		s.flash(w, r, "/updates", "That address doesn't look right. It's the one you open Portainer at, such as https://192.168.1.20:9443.")
+		return
+	}
+	addr = strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/") // without the page they copied it from
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	err = s.eng.TryPortainer(ctx, addr, token)
+	var own *core.ErrOwnCert
+	if err != nil && !errors.As(err, &own) {
+		s.flash(w, r, "/updates", "Not connected: "+err.Error()+".")
+		return
+	}
+	if err := s.saveSettings(r.Context(), map[string]string{"PORTAINER_URL": addr, "PORTAINER_API_KEY": token}, nil); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if own != nil {
+		back(w, r, "/updates?cert="+own.Fingerprint)
+		return
+	}
+	s.startUpdateCheck()
+	s.flash(w, r, "/updates", "Portainer is connected. Looking for updates now; reload in a moment.")
 }
 
 func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {

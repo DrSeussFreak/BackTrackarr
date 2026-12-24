@@ -61,8 +61,19 @@ func TestAppUpdatesPage(t *testing.T) {
 	if page := c.get("/updates").Body.String(); !strings.Contains(page, "Connect Portainer first") {
 		t.Fatal("no steps for connecting Portainer")
 	}
-	t.Setenv("PORTAINER_URL", port.URL)
-	t.Setenv("PORTAINER_API_KEY", "port-secret")
+	// The boxes are on the page. An address that isn't Portainer is refused.
+	if page := c.get("/updates").Body.String(); !strings.Contains(page, `action="/updates/connect"`) {
+		t.Fatal("no boxes for connecting Portainer")
+	}
+	c.form("/updates/connect", url.Values{"address": {app.URL}, "token": {"port-secret"}})
+	if eng.PortainerSet() {
+		t.Fatal("saved an address that isn't Portainer")
+	}
+	defer config.SetOverrides(nil)
+	c.form("/updates/connect", url.Values{"address": {port.URL + "/#!/home"}, "token": {"port-secret"}})
+	if !eng.PortainerSet() || config.Value("PORTAINER_URL") != port.URL {
+		t.Fatalf("not connected: %q", config.Value("PORTAINER_URL"))
+	}
 	if w := c.form("/updates/check", url.Values{}); w.Code != 303 {
 		t.Fatal(w.Code)
 	}

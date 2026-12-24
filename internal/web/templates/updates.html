@@ -15,8 +15,13 @@
   <ol>
     <li>In Portainer, click your name at the top right, then <b>My account</b>.</li>
     <li>Under <b>Access tokens</b>, press <b>Add access token</b> and copy it.</li>
-    <li>In <a href="/settings#apps">Settings, Apps</a>, open <b>Portainer</b>, fill in <b>Portainer address</b> and <b>Portainer access token</b>, and save.</li>
+    <li>Fill in both boxes here and press <b>Connect</b>.</li>
   </ol>
+  {{if .Can.settings}}<form method="post" action="/updates/connect" class="row">
+    <label>Portainer address <input type="text" inputmode="url" name="address" value="{{.Address}}" placeholder="https://192.168.1.20:9443" size="30" autocapitalize="off" spellcheck="false" required></label>
+    <label>Access token <input type="password" name="token" autocomplete="new-password" placeholder="Paste here" required></label>
+    <button>Connect</button>
+  </form>{{else}}<p>Ask someone who can change Settings to connect it.</p>{{end}}
   <p class="muted small">The token can do everything your Portainer account can. BackTrackarr uses it only to list containers, look up newer images, and update the apps below.</p>
 </section>
 {{else}}

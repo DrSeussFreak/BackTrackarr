@@ -277,11 +277,12 @@ var routePerms = map[string]string{
 	"POST /settings/upgrades/apply": "upgrades",
 
 	// Updating the *arr apps' containers.
-	"GET /updates":        "appupdates",
-	"POST /updates/app":   "appupdates",
-	"POST /updates/go":    "appupdates",
-	"POST /updates/check": "appupdates",
-	"POST /updates/trust": "appupdates",
+	"GET /updates":          "appupdates",
+	"POST /updates/app":     "appupdates",
+	"POST /updates/go":      "appupdates",
+	"POST /updates/check":   "appupdates",
+	"POST /updates/trust":   "appupdates",
+	"POST /updates/connect": "settings",
 
 	// Imports and uploads.
 	"GET /import":                "import",
