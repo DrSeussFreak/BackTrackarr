@@ -594,6 +594,7 @@ func (e *Engine) connProbes() []*ConnProbe {
 		simple("mylar", "Mylar3", history, "MYLAR_URL", "MYLAR_API_KEY", testMylar),
 		simple("prowlarr", "Prowlarr", history, "PROWLARR_URL", "PROWLARR_API_KEY", arrStatus("/api/v1")),
 		simple("bazarr", "Bazarr", history, "BAZARR_URL", "BAZARR_API_KEY", arrStatus("/api")),
+		simple("portainer", "Portainer", history, "PORTAINER_URL", "PORTAINER_API_KEY", e.testPortainer),
 		simple("sabnzbd", "SABnzbd", history, "SABNZBD_URL", "SABNZBD_API_KEY", func(t *connRun, b, k string) {
 			var v struct {
 				Version string `json:"version"`

@@ -1,0 +1,76 @@
+{{define "content"}}
+<div class="head"><h1>App updates</h1></div>
+<p class="muted">Keeps Sonarr, Radarr and your other *arr apps up to date, by asking Portainer to swap in the newer container. Choose for each app whether it updates by itself or waits for you.</p>
+{{if .Cert}}
+<section class="panel">
+  <h2>Portainer uses its own certificate</h2>
+  <p>That is normal for Portainer at home on port 9443. Trust it only if {{.Address}} is your Portainer. From then on, only this exact certificate is accepted.</p>
+  <p class="small">Fingerprint (SHA-256): <code class="copy">{{.Cert}}</code></p>
+  <form method="post" action="/updates/trust"><input type="hidden" name="cert" value="{{.Cert}}"><button>Trust it</button></form>
+</section>
+{{end}}
+{{if not .Connected}}
+<section class="panel">
+  <h2>Connect Portainer first</h2>
+  <ol>
+    <li>In Portainer, click your name at the top right, then <b>My account</b>.</li>
+    <li>Under <b>Access tokens</b>, press <b>Add access token</b> and copy it.</li>
+    <li>In <a href="/settings#apps">Settings, Apps</a>, open <b>Portainer</b>, fill in <b>Portainer address</b> and <b>Portainer access token</b>, and save.</li>
+  </ol>
+  <p class="muted small">The token can do everything your Portainer account can. BackTrackarr uses it only to list containers, look up newer images, and update the apps below.</p>
+</section>
+{{else}}
+<div class="row">
+  <form method="post" action="/updates/check"><button class="ghost">Check now</button></form>
+  {{if gt .ReadyCount 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update all {{.ReadyCount}} apps, one at a time? Each one restarts.')"><input type="hidden" name="all" value="1"><button>Update all {{.ReadyCount}}</button></form>{{end}}
+  <span class="muted small">{{if .Checked}}Last checked {{ts .Checked}}. {{end}}Checks every six hours.</span>
+</div>
+{{end}}
+{{if not .Apps}}<p class="muted">No *arr apps are connected yet. <a href="/setup">Setup</a> finds them.</p>{{end}}
+{{$on := .Connected}}
+{{range .Apps}}
+<section class="panel upd" id="{{.Slot}}">
+  <div class="upd-top">
+    <h2>{{.Name}}</h2>
+    <span class="muted small">{{with .Version}}{{.}}{{end}}{{with .Where}} · {{.}}{{end}}</span>
+  </div>
+  {{if $on}}
+  <p class="upd-state">
+    {{if .Doing}}<b>{{.Doing}}…</b>
+    {{else if eq .Mode "off"}}<span class="muted">Off. Not checked or updated.</span>
+    {{else if .Problem}}<span class="warn">▲ {{.Problem}}</span>
+    {{else if .Ready}}<b>{{if .Offered}}Version {{.Offered}} is out, and a newer container is ready.{{else}}A newer container is ready.{{end}}</b>
+      {{if .Waiting}}<span class="muted">Waiting {{.Waiting}}.</span>
+      {{else if eq .Mode "auto"}}{{if eq .Failed .Digest}}<span class="muted">It didn't work last time, so it waits for you.</span>{{else if and .Backup (not .Offered)}}<span class="muted">{{.Name}} itself has nothing new, so it waits until it does, or until you press Update.</span>{{else}}<span class="muted">It updates by itself within a few minutes.</span>{{end}}{{end}}
+    {{else if .Checked}}<span class="ok">● Up to date.</span>{{if .Offered}} <span class="muted">Version {{.Offered}} is out, but its container isn't ready yet.</span>{{end}}
+    {{else}}<span class="muted">Not checked yet.</span>{{end}}
+  </p>
+  {{if and .Ready (not .Problem) (not .Doing) (ne .Mode "off")}}
+  <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="Update {{.Name}} now? {{if .Backup}}It backs itself up first, then restarts.{{else}}It restarts. BackTrackarr can't back this app up first.{{end}} Going back to the old version afterwards can be hard."{{end}}>
+    <input type="hidden" name="slot" value="{{.Slot}}">
+    {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel the update</button>{{else}}<button>Update</button>{{end}}
+  </form>
+  {{end}}
+  {{end}}
+  <form method="post" action="/updates/app" class="row upd-choice">
+    <input type="hidden" name="slot" value="{{.Slot}}">
+    <fieldset aria-label="How {{.Name}} updates">
+      <label><input type="radio" name="mode" value="ask" {{if eq .Mode "ask"}}checked{{end}}> Ask me first</label>
+      <label><input type="radio" name="mode" value="auto" {{if eq .Mode "auto"}}checked{{end}}> Update by itself</label>
+      <label><input type="radio" name="mode" value="off" {{if eq .Mode "off"}}checked{{end}}> Off</label>
+    </fieldset>
+    {{$a := .}}
+    {{if or .Chosen (gt (len .Picks) 1)}}<label>Container <select name="container"><option value="">Find it by itself</option>{{range .Picks}}<option value="{{.Ref}}" {{if eq .Ref $a.Chosen}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
+    <button class="ghost">Save</button>
+  </form>
+  {{if .LastAt}}<p class="small {{if .LastBad}}bad{{else}}muted{{end}}">{{ts .LastAt}}: {{.LastText}}</p>{{end}}
+</section>
+{{end}}
+<p class="muted small">An app is never updated while it is downloading, importing or running a task: it waits. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr make their own backup first, and the update stops if that fails. Bazarr and Mylar3 can't be backed up from here. If a new container won't start, Portainer puts the old one back.</p>
+<style>
+.upd-top{display:flex;gap:.75rem;align-items:baseline;flex-wrap:wrap}.upd-top h2{margin:0}
+.upd-state{margin:.4rem 0 .6rem}
+.upd-choice{align-items:center;margin-top:.6rem}
+.upd-choice fieldset{border:0;margin:0;padding:0;display:flex;gap:1rem;flex-wrap:wrap}
+</style>
+{{end}}

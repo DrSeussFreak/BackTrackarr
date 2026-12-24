@@ -1,0 +1,85 @@
+package web
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
+	"github.com/DrSeussFreak/BackTrackarr/internal/core"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
+)
+
+// The App updates page: how to connect Portainer, then a choice per app that
+// is kept, and an Update button only when something is ready.
+func TestAppUpdatesPage(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/system/status":
+			io.WriteString(w, `{"version":"5.1"}`)
+		case "/api/v3/update":
+			io.WriteString(w, `[{"version":"5.2","installed":false}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer app.Close()
+	port := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/api/endpoints":
+			io.WriteString(w, `[{"Id":1,"Name":"media","Type":1,"URL":"unix:///var/run/docker.sock"}]`)
+		case strings.HasSuffix(p, "/containers/json"):
+			io.WriteString(w, `[{"Id":"abc","Names":["/radarr"],"Image":"linuxserver/radarr"}]`)
+		case strings.HasSuffix(p, "/containers/abc/json"):
+			io.WriteString(w, `{"Image":"sha256:x","Config":{"Image":"linuxserver/radarr"}}`)
+		case strings.Contains(p, "/images/"):
+			io.WriteString(w, `{"RepoDigests":["linuxserver/radarr@sha256:old"]}`)
+		case strings.Contains(p, "/distribution/"):
+			io.WriteString(w, `{"Descriptor":{"digest":"sha256:new"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer port.Close()
+	t.Setenv("RADARR_URL", app.URL)
+	t.Setenv("RADARR_API_KEY", "app-secret")
+	cfg := &config.Config{WebhookToken: "hook"}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	eng := core.New(context.Background(), cfg, st, nil, nil, log)
+	c := newClient(t, New(cfg, st, eng, log).Handler(), "10.0.0.9")
+
+	if page := c.get("/updates").Body.String(); !strings.Contains(page, "Connect Portainer first") {
+		t.Fatal("no steps for connecting Portainer")
+	}
+	t.Setenv("PORTAINER_URL", port.URL)
+	t.Setenv("PORTAINER_API_KEY", "port-secret")
+	if w := c.form("/updates/check", url.Values{}); w.Code != 303 {
+		t.Fatal(w.Code)
+	}
+	page := c.get("/updates").Body.String()
+	for _, want := range []string{"Version 5.2 is out", "radarr on media", `value="ask" checked`, ">Update</button>"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q in %s", want, page)
+		}
+	}
+	if strings.Contains(page, "secret") {
+		t.Fatal("a key is on the page")
+	}
+	c.form("/updates/app", url.Values{"slot": {"RADARR"}, "mode": {"off"}})
+	if page := c.get("/updates").Body.String(); !strings.Contains(page, `value="off" checked`) || strings.Contains(page, ">Update</button>") {
+		t.Fatal("Off not kept, or still offers Update")
+	}
+	if l := eng.AppUpdates(context.Background()); l[0].Mode != core.UpdateOff {
+		t.Fatalf("%+v", l)
+	}
+}

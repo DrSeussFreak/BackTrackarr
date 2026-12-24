@@ -39,6 +39,7 @@ var NotifyEvents = []NotifyEventInfo{
 	{"delete_failed", "Auto-delete couldn't remove a file", "A delete that Sonarr, Radarr or Plex refused.", 0xf85149, false},
 	{"alert", "Something needs attention", "The alerts shown at the top of every page: backups, health checks, the database.", 0xf85149, false},
 	{"job_failed", "A job failed", "An import, archive, backup or other job ended with an error.", 0xd29922, false},
+	{"app_update", "An app has an update", "A Sonarr, Radarr or other *arr app has an update ready, was updated, or couldn't be. Set each one up on App updates.", 0x58a6ff, false},
 	{"request", "Someone asked for something", "A request from someone you invited (a title, a download, more access), its answer, and someone joining. On unless you switch it off.", 0xe3b341, false},
 }
 

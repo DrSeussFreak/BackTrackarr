@@ -180,7 +180,8 @@ func run() (bool, error) {
 		go eng.RunNowPlaying(ctx)
 		go eng.RunUpgrades(ctx)
 	}
-	later(func() { st.StatsNow(ctx, "") }) // have home page totals ready after a restart
+	heavy(func() { eng.RunAppUpdates(ctx) }) // does nothing until Portainer is connected
+	later(func() { st.StatsNow(ctx, "") })   // have home page totals ready after a restart
 	if px != nil && cfg.PlexArchiveEvery > 0 {
 		heavy(func() { eng.RunArchiver(ctx) })
 	}

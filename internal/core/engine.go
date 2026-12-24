@@ -36,6 +36,12 @@ type Engine struct {
 	wake           chan struct{}
 	Jobs           *Jobs
 
+	updMu    sync.Mutex      // what is kept about the *arr apps' updates (appupdates.go)
+	updRun   sync.Mutex      // one update at a time
+	updTried map[string]bool // tried this round; only used under updRun
+	updSlot  string          // the app being updated, and the step it is at
+	updDoing string
+
 	secMu     sync.Mutex
 	upgradeMu sync.Mutex        // the waiting upgrade searches
 	sections  map[string]string // library section id -> title, for private-library checks

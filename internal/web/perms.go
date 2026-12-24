@@ -71,6 +71,7 @@ var allPerms = []Perm{
 	{"notifications", groupAdmin, "Notifications", "Discord channels and what is sent.", false},
 	{"frontarr", groupAdmin, "Frontarr", "Pair Frontarr and the things it uses.", false},
 	{"upgrades", groupAdmin, "Search for releases", "The Search for releases buttons and Settings › Upgrades.", false},
+	{"appupdates", groupAdmin, "App updates", "Update the Sonarr, Radarr and other *arr containers through Portainer.", false},
 	{"settings", groupAdmin, "Settings", "Settings, setup, connections and encryption.", false},
 }
 
@@ -274,6 +275,13 @@ var routePerms = map[string]string{
 	"POST /arr/search-all":          "upgrades",
 	"POST /settings/upgrades":       "upgrades",
 	"POST /settings/upgrades/apply": "upgrades",
+
+	// Updating the *arr apps' containers.
+	"GET /updates":        "appupdates",
+	"POST /updates/app":   "appupdates",
+	"POST /updates/go":    "appupdates",
+	"POST /updates/check": "appupdates",
+	"POST /updates/trust": "appupdates",
 
 	// Imports and uploads.
 	"GET /import":                "import",
