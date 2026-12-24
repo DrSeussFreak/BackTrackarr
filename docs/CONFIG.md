@@ -269,7 +269,7 @@ BackTrackarr only reads these. Setup's **Find my apps** finds them, and with
 | `MYLAR_URL`, `MYLAR_API_KEY` | New comic issues on the Calendar. Turn the API on in Mylar3's Settings, Web Interface. |
 | `PROWLARR_URL`, `PROWLARR_API_KEY` | Indexer problems on the Health page. |
 | `BAZARR_URL`, `BAZARR_API_KEY` | What's missing subtitles, on the Health page. |
-| `PORTAINER_URL`, `PORTAINER_API_KEY` | Shows every container with its versions, and updates them, on App updates. The token is made in Portainer under My account, Access tokens. |
+| `PORTAINER_URL`, `PORTAINER_API_KEY` | Shows every container with its versions, and updates them, on App updates. The token is made in Portainer under My account, Access tokens. Private images also need a sign-in under Registries in Portainer, which downloads their newest image to compare it. |
 | `SABNZBD_URL`, `SABNZBD_API_KEY` | SABnzbd's download notices, sent to Discord from Notifications. The key is only used to test the connection. |
 
 Frontarr uses the same connections through BackTrackarr.

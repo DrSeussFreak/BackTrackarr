@@ -106,7 +106,7 @@
 </section>
 {{else if .Look.Running}}<p class="muted">Looking at every container. The first time can take a few minutes.</p>
 {{else}}<p class="muted">Nothing to show yet. Press <b>Check now</b>.</p>{{end}}
-<p class="muted small"><b>Newest</b> is the newest build of the tag each container follows, such as <code>latest</code>. A container on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version.</p>
+<p class="muted small"><b>Newest</b> is the newest build of the tag each container follows, such as <code>latest</code>. A container on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
 <p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. If a new container won't start, Portainer puts the old one back. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
 {{end}}
 <style>

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -113,6 +114,11 @@ func (e *Engine) TrustPortainerCert(ctx context.Context, fingerprint string) err
 }
 
 func (p *portainer) call(ctx context.Context, wait time.Duration, method, path string, in, out any) error {
+	return p.send(ctx, wait, method, path, nil, in, out)
+}
+
+// send is call with extra headers. A *[]byte as out gets the answer as it is.
+func (p *portainer) send(ctx context.Context, wait time.Duration, method, path string, extra map[string]string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	var body io.Reader
@@ -126,6 +132,9 @@ func (p *portainer) call(ctx context.Context, wait time.Duration, method, path s
 	}
 	req.Header.Set("X-API-Key", p.key)
 	req.Header.Set("Accept", "application/json")
+	for k, v := range extra {
+		req.Header.Set(k, v)
+	}
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -162,6 +171,10 @@ func (p *portainer) call(ctx context.Context, wait time.Duration, method, path s
 			why = resp.Status
 		}
 		return fmt.Errorf("Portainer: %s", truncate(why, 300))
+	}
+	if raw, ok := out.(*[]byte); ok {
+		*raw = b
+		return nil
 	}
 	if out != nil {
 		return json.Unmarshal(b, out)
@@ -267,7 +280,7 @@ func (p *portainer) everything(ctx context.Context) (out []runningContainer, ser
 					rc.Ports = append(rc.Ports, pt.PublicPort)
 				}
 			}
-			if rc.Name != "" {
+			if rc.Name != "" && !isAgent(rc.Image) { // agents are listed with Portainer itself
 				out = append(out, rc)
 			}
 		}
@@ -394,6 +407,106 @@ func (p *portainer) look(ctx context.Context, c runningContainer, newest func(co
 	return l, nil
 }
 
+// registryID finds the registry in Portainer whose saved sign-in fits ref, 0 when there is none.
+func (p *portainer) registryID(ctx context.Context, env int, ref string) (int, error) {
+	var l []struct {
+		ID             int `json:"Id"`
+		Type           int
+		URL, Username  string
+		Authentication bool
+	}
+	if err := p.call(ctx, 20*time.Second, http.MethodGet, "/api/endpoints/"+strconv.Itoa(env)+"/registries", nil, &l); err != nil {
+		return 0, err
+	}
+	host, repo, _ := splitImage(ref)
+	best, id := 0, 0
+	for _, x := range l {
+		at := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(x.URL, "https://"), "http://"), "/")
+		if !x.Authentication || at == "" {
+			continue
+		}
+		score := 0
+		if h, _, _ := strings.Cut(at, "/"); h == "docker.io" || h == "index.docker.io" || h == "registry-1.docker.io" {
+			if host != "registry-1.docker.io" {
+				continue
+			}
+			score = 1
+		} else if strings.HasPrefix(host+"/"+repo+"/", at+"/") {
+			score = len(at)
+		} else {
+			continue
+		}
+		// With several sign-ins for one place, the image owner's own is the best guess.
+		if x.Username != "" && strings.HasPrefix(strings.ToLower(repo), strings.ToLower(x.Username)+"/") {
+			score += 1000
+		}
+		if score > best {
+			best, id = score, x.ID
+		}
+	}
+	return id, nil
+}
+
+// newestPrivate is newest for an image not everyone may see. Portainer uses
+// its saved sign-ins only to download, never to look, so it downloads the
+// newest image. That leaves running containers as they are.
+func (p *portainer) newestPrivate(ctx context.Context, env int, ref string) (string, error) {
+	host, repo, tag := splitImage(ref)
+	if host == "registry-1.docker.io" {
+		host = "docker.io"
+	}
+	id, err := p.registryID(ctx, env, ref)
+	if err != nil {
+		return "", errors.New("its newest image couldn't be looked up")
+	}
+	if id == 0 {
+		return "", errors.New("its image is private, or its registry didn't answer. If it is private, add a sign-in for " + host + " in Portainer, under Registries")
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte(`{"registryId":` + strconv.Itoa(id) + `}`))
+	q := url.Values{"fromImage": {host + "/" + repo}, "tag": {tag}}
+	err = whenFree(ctx, func() error {
+		var b []byte
+		if err := p.send(ctx, 10*time.Minute, http.MethodPost, dockerPath(env, "images/create?"+q.Encode()), map[string]string{"X-Registry-Auth": auth}, nil, &b); err != nil {
+			return err
+		}
+		for _, line := range bytes.Split(b, []byte("\n")) { // it says how it went at the end, whatever the status
+			var m struct{ Error string }
+			if json.Unmarshal(line, &m) == nil && m.Error != "" {
+				return errors.New(m.Error)
+			}
+		}
+		return nil
+	})
+	switch {
+	case err != nil && (usedUp(err) || registryBusy(err)):
+		return "", errors.New("its image registry has had too many requests for now. It is asked again at the next check")
+	case err != nil:
+		return "", errors.New("its image is private, and Portainer's sign-in for " + host + " didn't open it")
+	}
+	digests, _, err := p.localImage(ctx, env, ref)
+	if err != nil || len(digests) == 0 {
+		return "", errors.New("its newest image couldn't be looked up")
+	}
+	return digests[0], nil
+}
+
+// localImage reads the image a server holds under ref: its digests and settings.
+func (p *portainer) localImage(ctx context.Context, env int, ref string) (digests []string, c imageConfig, err error) {
+	var img struct {
+		RepoDigests []string
+		imageConfig
+	}
+	if err := p.call(ctx, 20*time.Second, http.MethodGet, dockerPath(env, "images/"+ref+"/json"), nil, &img); err != nil {
+		return nil, c, err
+	}
+	for _, d := range img.RepoDigests {
+		if _, sum, ok := strings.Cut(d, "@"); ok {
+			digests = append(digests, sum)
+		}
+	}
+	return digests, img.imageConfig, nil
+}
+
 // usedUp: a registry's allowance is spent, as Docker Hub's is for some hours.
 func usedUp(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "pull rate limit")
@@ -442,7 +555,7 @@ func (p *portainer) newest(ctx context.Context, env int, ref string) (string, er
 	case err != nil && (usedUp(err) || registryBusy(err)):
 		return "", errors.New("its image registry has had too many requests for now. It is asked again at the next check")
 	case err != nil:
-		return "", errors.New("its newest image couldn't be looked up. It may be a private image")
+		return p.newestPrivate(ctx, env, ref)
 	}
 	if !strings.HasPrefix(dist.Descriptor.Digest, "sha256:") {
 		return "", errors.New("its newest image couldn't be looked up")

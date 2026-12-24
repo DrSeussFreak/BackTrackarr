@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,6 +116,12 @@ const containerKind = "container"
 func isPortainer(image string) bool {
 	_, repo, _ := splitImage(image)
 	return strings.HasPrefix(repo, "portainer/")
+}
+
+// isAgent: Portainer's own helper on a server.
+func isAgent(image string) bool {
+	_, repo, _ := splitImage(image)
+	return repo == "portainer/agent"
 }
 
 // byHand says why a container can't be updated from here, "" when it can.
@@ -501,7 +508,7 @@ func (e *Engine) AppUpdates(ctx context.Context) []AppUpdate {
 	// Then every other container, by name.
 	var rest []AppUpdate
 	for k, u := range states {
-		if u.Kind == containerKind {
+		if u.Kind == containerKind && !isAgent(u.Image) {
 			u.Slot, u.Mode = k, modeOf(choices[k].Mode)
 			rest = append(rest, u)
 		}
@@ -800,6 +807,8 @@ func (e *Engine) lookAt(ctx context.Context, p *portainer, c runningContainer, a
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		var im imageConfig
 		if err := whenFree(cctx, func() (err error) { im, err = registryImage(cctx, l.Ref, u.Digest, l.like); return }); err == nil {
+			u.Latest, u.LBuilt = im.version(l.Ref), im.built()
+		} else if have, im, lerr := p.localImage(cctx, c.Env, l.Ref); lerr == nil && slices.Contains(have, u.Digest) { // a private one, downloaded just now
 			u.Latest, u.LBuilt = im.version(l.Ref), im.built()
 		} else {
 			e.log.Debug("newest version not read", "image", l.Ref, "err", err)

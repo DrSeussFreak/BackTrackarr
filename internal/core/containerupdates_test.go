@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,6 +43,9 @@ type dock struct {
 	server    string
 	busy      int // refusals left from a busy registry
 	why       string
+	private   string // the registries in Portainer; set, every image is private
+	auth      string // the sign-in named in a download
+	pullSays  string
 }
 
 // A registry that is busy for a moment is asked again; one whose allowance is spent isn't.
@@ -85,6 +89,35 @@ func TestBusyRegistry(t *testing.T) {
 	}
 }
 
+// A private image is looked up with the sign-in saved in Portainer.
+func TestPrivateImage(t *testing.T) {
+	const others = `{"Id":3,"Type":6,"URL":"docker.io","Username":"me","Authentication":true},{"Id":4,"Type":3,"URL":"ghcr.io","Authentication":false},{"Id":5,"Type":3,"URL":"ghcr.io.example.com","Username":"me","Authentication":true}`
+	for _, c := range []struct{ registries, says, auth, latest, problem string }{
+		{registries: `[` + others + `,{"Id":7,"Type":8,"URL":"ghcr.io","Username":"other","Authentication":true},{"Id":8,"Type":8,"URL":"ghcr.io","Username":"Me","Authentication":true}]`,
+			auth: `{"registryId":8} ghcr.io/me/tool latest`, latest: "3.0"},
+		{registries: `[` + others + `]`, problem: "add a sign-in for ghcr.io"},
+		{registries: `[{"Id":7,"Type":8,"URL":"ghcr.io","Authentication":true}]`, says: `{"error":"denied"}`,
+			auth: `{"registryId":7} ghcr.io/me/tool latest`, problem: "didn't open it"},
+	} {
+		d, e := newDock(t, map[string]*box{"tool": {image: "ghcr.io/me/tool", state: "running", old: true}})
+		d.set(func() { d.private, d.pullSays = c.registries, c.says })
+		// The registry itself turns away anyone without a sign-in.
+		reg := httptest.NewServer(http.NotFoundHandler())
+		registryBase = func(string) string { return reg.URL }
+		look(t, e)
+		reg.Close()
+		u := named(t, e, "2/tool")
+		if u.Latest != c.latest || c.problem == "" && (u.Problem != "" || !u.Ready()) || !strings.Contains(u.Problem, c.problem) {
+			t.Errorf("newest %q, problem %q", u.Latest, u.Problem)
+		}
+		d.set(func() {
+			if d.auth != c.auth || len(d.recreated) != 0 {
+				t.Errorf("signed in with %q, updated %v", d.auth, d.recreated)
+			}
+		})
+	}
+}
+
 func (d *dock) set(fn func()) { d.mu.Lock(); fn(); d.mu.Unlock() }
 
 func (d *dock) swaps() string {
@@ -120,6 +153,17 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 		case strings.HasPrefix(p, "/api/endpoints/2/docker/containers/"):
 			b := d.boxes[part[6]]
 			fmt.Fprintf(w, `{"Image":%q,"Config":{"Image":%q}}`, part[6], b.image)
+		case p == "/api/endpoints/2/registries":
+			io.WriteString(w, d.private)
+		case p == "/api/endpoints/2/docker/images/create":
+			b, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-Registry-Auth"))
+			d.auth = string(b) + " " + r.URL.Query().Get("fromImage") + " " + r.URL.Query().Get("tag")
+			io.WriteString(w, `{"status":"Pulling"}`+"\n"+firstNonEmpty(d.pullSays, `{"status":"Done"}`)+"\n")
+		case strings.HasPrefix(p, "/api/endpoints/2/docker/images/ghcr.io/"):
+			io.WriteString(w, `{"RepoDigests":["x@sha256:secret"],`+settings("3.0")[1:])
+		case d.private != "" && strings.Contains(p, "/docker/distribution/"):
+			w.WriteHeader(401)
+			io.WriteString(w, `{"message":"errors: denied: denied"}`)
 		case strings.HasPrefix(p, "/api/endpoints/2/docker/images/"):
 			b := d.boxes[part[6]]
 			digest, version := "sha256:new", "2.0"
@@ -208,7 +252,8 @@ func TestEveryContainerIsListed(t *testing.T) {
 		"spare":    {image: "x/spare", state: "exited", old: true},
 		"pinned":   {image: "x/pinned@sha256:abc", state: "running"},
 		"db":       {image: "postgres:16", state: "running", old: true},
-		"agent":    {image: "portainer/agent:latest", state: "running", old: true},
+		"agent":    {image: "portainer/agent:latest", state: "running", old: true}, // listed with Portainer itself
+		"own":      {image: "portainer/portainer-ce:lts", state: "running", old: true},
 		"swarmed":  {image: "x/swarmed", state: "running", old: true, extra: `,"Labels":{"com.docker.swarm.service.id":"s"}`},
 	})
 	look(t, e)
@@ -224,7 +269,7 @@ func TestEveryContainerIsListed(t *testing.T) {
 		"2/spare":    {"1.0", "2.0", "", false}, // stopped
 		"2/pinned":   {"2.0", "", "one exact build", false},
 		"2/db":       {"1.0", "2.0", "Back it up", true},
-		"2/agent":    {"1.0", "2.0", "Portainer's own", false},
+		"2/own":      {"1.0", "2.0", "Portainer's own", false},
 		"2/swarmed":  {"1.0", "2.0", "Swarm", false},
 	} {
 		u := named(t, e, slot)
