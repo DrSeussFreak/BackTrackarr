@@ -64,33 +64,50 @@ func (s *Server) updatesConnect(w http.ResponseWriter, r *http.Request) {
 
 // updateRow is one line of the page's list.
 type updateRow struct {
-	core.AppUpdate
-	Group string // "ready", "ok", "other": what the filter shows
-	New   string // the version it can get
+	core.UpdateUnit
+	Parts []updateRow // the apps of a stack that has several
+	Group string      // "ready", "ok", "other": what the filter shows
+	New   string      // the version it can get
+}
+
+// newVersion is the version an update brings, "" when the image doesn't say.
+func newVersion(a core.AppUpdate) string {
+	switch {
+	case !a.Ready():
+		return ""
+	case a.Offered != "":
+		return a.Offered
+	case a.Latest != a.Version:
+		return a.Latest
+	}
+	return ""
 }
 
 func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	apps, parts, look := s.eng.AppUpdates(ctx), s.eng.PortainerParts(ctx), s.eng.UpdateCheckState()
+	apps, parts, look := s.eng.UpdateUnits(ctx), s.eng.PortainerParts(ctx), s.eng.UpdateCheckState()
 	ready, offers, busy := 0, 0, look.Running
 	var checked int64
 	rows := make([]updateRow, 0, len(apps))
 	servers := map[string]bool{}
 	for _, a := range apps {
-		row := updateRow{AppUpdate: a, Group: "ok"}
+		row := updateRow{UpdateUnit: a, Group: "ok"}
+		if a.Many() {
+			for _, m := range a.Apps {
+				part := updateRow{UpdateUnit: core.UpdateUnit{AppUpdate: m}}
+				part.New = newVersion(m)
+				row.Parts = append(row.Parts, part)
+			}
+		}
 		stopped := a.State != "" && a.State != "running"
 		if a.Ready() {
-			if v := a.Offered; v != "" {
-				row.New = v
-			} else if a.Latest != a.Version {
-				row.New = a.Latest
-			}
+			row.New = newVersion(a.AppUpdate)
 		}
 		switch {
 		case a.Doing != "" || a.Ready() && a.Problem == "" && !stopped:
 			row.Group = "ready"
 			ready++
-		case a.Problem != "" || stopped || a.Checked == 0:
+		case a.Problem != "" || stopped || a.Checked == 0 || a.CanRedeploy():
 			row.Group = "other"
 		}
 		if a.CanUpdate() && a.Approved == "" && a.Doing == "" && a.AskOnly == "" {
@@ -129,8 +146,21 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updatesApp(w http.ResponseWriter, r *http.Request) {
 	slot, moved := r.FormValue("slot"), false
+	app := r.FormValue("app") // whose container it is, when that app is updated with its stack
+	if app == "" {
+		app = slot
+	}
 	for _, a := range s.eng.AppUpdates(r.Context()) {
-		moved = moved || a.Slot == slot && a.Chosen != r.FormValue("container")
+		if a.Slot != app || a.Chosen == r.FormValue("container") {
+			continue
+		}
+		moved = true
+		if app != slot {
+			if err := s.eng.SetAppUpdate(r.Context(), app, core.AppUpdateChoice{Mode: a.Mode, Container: r.FormValue("container")}); err != nil {
+				s.flash(w, r, "/updates", "Not saved: "+err.Error()+".")
+				return
+			}
+		}
 	}
 	if err := s.eng.SetAppUpdate(r.Context(), slot, core.AppUpdateChoice{Mode: r.FormValue("mode"), Container: r.FormValue("container")}); err != nil {
 		s.flash(w, r, "/updates", "Not saved: "+err.Error()+".")
@@ -156,7 +186,7 @@ func (s *Server) updatesGo(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if r.FormValue("all") == "1" {
 		n := 0
-		for _, a := range s.eng.AppUpdates(ctx) {
+		for _, a := range s.eng.UpdateUnits(ctx) {
 			if a.CanUpdate() && a.Approved == "" && a.AskOnly == "" && s.eng.ApproveUpdate(ctx, a.Slot, true) == nil {
 				n++
 			}

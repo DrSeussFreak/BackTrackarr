@@ -16,6 +16,7 @@
       const d = r.dataset, text = d.find.toLowerCase();
       const ok = (!show || d.group === show || d.mode === show) && (!server || !server.value || d.server === server.value) && words.every((w) => text.includes(w));
       r.hidden = !ok;
+      for (let p = r.nextElementSibling; p?.classList.contains("upd-part"); p = p.nextElementSibling) p.hidden = !ok; // its stack's apps
       if (ok) n++;
     });
     chips.forEach((c) => { const on = c.dataset.show === show; c.classList.toggle("on", on); c.setAttribute("aria-pressed", on); });

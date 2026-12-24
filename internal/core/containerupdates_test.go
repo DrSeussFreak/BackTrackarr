@@ -48,6 +48,7 @@ type dock struct {
 	pullSays  string
 	pulled    map[string]bool
 	stopFails bool // stops the old container, then fails
+	stack     *dockStack
 }
 
 // A registry that is busy for a moment is asked again; one whose allowance is spent isn't.
@@ -175,6 +176,10 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 		defer d.mu.Unlock()
 		p := r.URL.Path
 		part := strings.Split(p, "/")
+		if d.stack != nil && strings.HasPrefix(p, "/api/stacks") {
+			d.stack.serve(t, d, w, r)
+			return
+		}
 		switch {
 		case p == "/api/endpoints":
 			io.WriteString(w, `[{"Id":1,"Name":"main","Type":1,"URL":"unix:///x"},{"Id":2,"Name":"media","Type":2,"Agent":{"Version":"2.33.0"}},{"Id":3,"Name":"away","Type":2,"Status":2,"Agent":{"Version":"2.33.1"}}]`)

@@ -19,8 +19,9 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
 
-// Updates for everything Portainer runs. Each container is set to Ask me
-// first, Automatic or Off, and one is updated at a time. For the connected
+// Updates for everything Portainer runs. Each stack, or container outside of
+// one, is set to Ask me first, Automatic or Off, and one is updated at a time.
+// This file has the containers; stackupdates.go the stacks. For the connected
 // *arr apps an update also waits while the app downloads, imports or runs a
 // task, and the app's own backup is made first.
 
@@ -68,6 +69,10 @@ type AppUpdate struct {
 	ByHand  string `json:"by_hand,omitempty"`  // why it can't be updated from here
 	AskOnly string `json:"ask_only,omitempty"` // why it never updates by itself
 	Swap    string `json:"swap,omitempty"`     // the image being swapped in, kept in case this app restarts
+
+	StackSlot string   `json:"stack_slot,omitempty"` // the stack it is updated with
+	Missing   []string `json:"missing,omitempty"`    // for a stack: in its file, but not on the server
+	Git       bool     `json:"git,omitempty"`        // for a stack: its file comes from Git
 
 	Container string `json:"container,omitempty"` // "2/sonarr"
 	Where     string `json:"where,omitempty"`     // "sonarr on media-1"
@@ -137,6 +142,8 @@ func byHand(c runningContainer, l imageLook, all []runningContainer) string {
 	return sharesNetwork(c, all)
 }
 
+const databaseNote = "A database. Back it up before you update it."
+
 // askOnly says why a container is never updated without a yes.
 func askOnly(image string) string {
 	b := imageBase(image)
@@ -152,7 +159,7 @@ func askOnly(image string) string {
 	case has("backtrackarr"):
 		return "This is BackTrackarr itself. It is away for a minute while it updates."
 	case has("postgres", "mariadb", "mysql", "mongo", "influxdb", "redis", "valkey", "elasticsearch", "timescale", "couchdb"):
-		return "A database. Back it up before you update it."
+		return databaseNote
 	case b == "plex" || has("pms-docker"):
 		return "Updating Plex stops anything it is recording. It waits while someone is watching."
 	case has("swag", "nginx", "traefik", "caddy", "haproxy", "cloudflared", "tailscale", "wireguard", "gluetun", "socket-proxy", "pihole", "adguard"):
@@ -542,7 +549,13 @@ func modeOf(s string) string {
 func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoice) error {
 	known := false
 	c.Mode = modeOf(c.Mode)
-	for _, u := range e.AppUpdates(ctx) {
+	units := e.UpdateUnits(ctx)
+	for _, a := range e.AppUpdates(ctx) { // an app in a stack still has its own container to pick
+		if a.StackSlot != "" {
+			units = append(units, UpdateUnit{AppUpdate: a})
+		}
+	}
+	for _, u := range units {
 		if u.Slot != slot {
 			continue
 		}
@@ -550,7 +563,7 @@ func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoic
 		if c.Mode == UpdateAuto && u.AskOnly != "" {
 			return errors.New(u.Name + " never updates by itself. " + strings.TrimSuffix(u.AskOnly, "."))
 		}
-		if u.Kind == containerKind {
+		if u.Kind == containerKind || u.IsStack() {
 			c.Container = ""
 		}
 	}
@@ -580,17 +593,20 @@ func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoic
 
 // ApproveUpdate says yes to the update found for an app, or takes it back.
 func (e *Engine) ApproveUpdate(ctx context.Context, slot string, yes bool) error {
-	for _, u := range e.AppUpdates(ctx) {
+	for _, u := range e.UpdateUnits(ctx) {
 		if u.Slot != slot {
 			continue
 		}
-		if yes && !u.CanUpdate() {
+		if yes && !u.CanUpdate() && !u.CanRedeploy() {
 			return errors.New("there is no update ready for " + u.Name)
 		}
 		e.editUpdate(ctx, slot, func(s *AppUpdate) {
 			s.Approved, s.Waiting = "", ""
 			if yes {
-				s.Approved = s.Digest
+				s.Approved = firstNonEmpty(u.Digest, redeployOnly)
+				if u.CanRedeploy() {
+					s.Approved = redeployOnly
+				}
 			}
 		})
 		if yes {
@@ -645,6 +661,11 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	stacks, serr := p.stacks(ctx)
+	if serr != nil { // never take a stack for loose containers
+		return serr
+	}
+	inStacks(all, stacks)
 	var down []string
 	gone := map[int]bool{}
 	for _, s := range servers {
@@ -750,11 +771,12 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 	}
 	for k, u := range before { // a server that is off for now keeps its place
 		env, _, _ := strings.Cut(k, "/")
-		if id, err := strconv.Atoi(env); err == nil && u.Kind == containerKind && gone[id] && claimed[k] == 0 {
+		if id, err := strconv.Atoi(env); err == nil && (u.Kind == containerKind || u.Kind == stackKind) && gone[id] && claimed[k] == 0 {
 			u.Problem = "Portainer can't reach " + u.Server + " now."
 			next[k] = u
 		}
 	}
+	e.stackStates(ctx, p, stacks, all, servers, next)
 
 	e.updMu.Lock()
 	cur := e.updateStates(ctx) // approvals may have changed meanwhile
@@ -762,6 +784,9 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 		s := cur[k]
 		u.Failed, u.LastAt, u.LastText, u.LastBad, u.Swap = s.Failed, s.LastAt, s.LastText, s.LastBad, s.Swap
 		if u.Digest != "" && s.Approved == u.Digest { // that yes was for this image
+			u.Approved, u.Waiting = s.Approved, s.Waiting
+		}
+		if s.Approved == redeployOnly && u.Digest == "" {
 			u.Approved, u.Waiting = s.Approved, s.Waiting
 		}
 		next[k] = u
@@ -780,14 +805,14 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 		b, _ := json.Marshal(parts)
 		_ = e.st.SetKV(ctx, portainerPartsKV, string(b))
 	}
-	e.announceUpdates(ctx, e.AppUpdates(ctx), parts)
+	e.announceUpdates(ctx, e.UpdateUnits(ctx), parts)
 	return nil
 }
 
 // lookAt is one container: what it runs, and what it could.
 func (e *Engine) lookAt(ctx context.Context, p *portainer, c runningContainer, all []runningContainer,
 	newest func(context.Context, int, string) (string, error), known map[string]AppUpdate) AppUpdate {
-	u := AppUpdate{Slot: c.Ref(), Kind: containerKind, Name: c.Name, Container: c.Ref(), Where: c.Name + " on " + c.EnvName, Server: c.EnvName, Stack: c.Stack,
+	u := AppUpdate{Slot: c.Ref(), Kind: containerKind, Name: c.Name, Container: c.Ref(), Where: c.Name + " on " + c.EnvName, Server: c.EnvName, Stack: c.Stack, StackSlot: c.StackSlot,
 		State: firstNonEmpty(c.State, "running"), Checked: time.Now().Unix(),
 		Link: p.base + "/#!/" + strconv.Itoa(c.Env) + "/docker/containers/" + c.ID}
 	l, err := p.look(ctx, c, newest)
@@ -820,7 +845,7 @@ func (e *Engine) lookAt(ctx context.Context, p *portainer, c runningContainer, a
 
 // announceUpdates sends a notice for each update that is new since last time.
 // Many at once, as on the first look, share one.
-func (e *Engine) announceUpdates(ctx context.Context, apps []AppUpdate, parts []PortainerPart) {
+func (e *Engine) announceUpdates(ctx context.Context, apps []UpdateUnit, parts []PortainerPart) {
 	type news struct{ name, line, text string }
 	var l []news
 	fresh := func(key string) bool {
@@ -853,7 +878,17 @@ func (e *Engine) announceUpdates(ctx context.Context, apps []AppUpdate, parts []
 		if isPortainer(u.Image) { // told above, by its own version
 			continue
 		}
-		if !u.Ready() || u.Problem != "" || u.Mode == UpdateOff || !u.wanted() || u.State != "" && u.State != "running" || !fresh("updateready|"+u.Slot+"|"+u.Digest) {
+		if !u.Ready() || u.Problem != "" || u.Mode == UpdateOff || !u.wantedNow() || u.State != "" && u.State != "running" || !fresh("updateready|"+u.Slot+"|"+u.Digest) {
+			continue
+		}
+		if u.Many() {
+			what, next := "There are updates for "+andList(u.ReadyApps())+".", " Nothing changes until you press Update."
+			if u.ByHand != "" {
+				next = " " + u.ByHand
+			} else if u.Mode == UpdateAuto {
+				next = " The whole stack updates by itself when it isn't busy."
+			}
+			l = append(l, news{"The stack " + u.Name, "Stack " + u.Name + ": " + andList(u.ReadyApps()), what + next})
 			continue
 		}
 		what := "A newer version is ready."
@@ -928,10 +963,18 @@ func upperFirst(s string) string {
 
 // sharesNetwork: swapping such a container would cut another one off.
 func sharesNetwork(c runningContainer, all []runningContainer) string {
-	if strings.HasPrefix(c.Network, "container:") {
+	if id, ok := strings.CutPrefix(c.Network, "container:"); ok {
+		for _, o := range all {
+			if o.Env == c.Env && (o.ID == id || o.Name == id) && c.StackSlot != "" && o.StackSlot == c.StackSlot {
+				return "" // the whole stack is redeployed together
+			}
+		}
 		return "It uses another container's network (a VPN, perhaps), so update it by hand."
 	}
 	for _, o := range all {
+		if o.StackSlot != "" && o.StackSlot == c.StackSlot {
+			continue
+		}
 		if o.Env == c.Env && (o.Network == "container:"+c.ID || o.Network == "container:"+c.Name) {
 			return "The container " + o.Name + " uses its network, so update it by hand."
 		}
@@ -947,25 +990,26 @@ func (e *Engine) runAppUpdates(ctx context.Context) {
 	defer e.updRun.Unlock()
 	defer e.updating("", "")
 	for {
-		next := ""
-		for _, u := range e.AppUpdates(ctx) {
-			if !u.CanUpdate() || e.updTried[u.Slot] {
-				continue
-			}
-			if u.Approved == u.Digest || u.Mode == UpdateAuto && u.wanted() && u.Failed != u.Digest {
-				next = u.Slot
+		var next *UpdateUnit
+		for _, u := range e.UpdateUnits(ctx) {
+			if u.due() && !e.updTried[u.Slot] {
+				next = &u
 				break
 			}
 		}
-		if next == "" || ctx.Err() != nil {
+		if next == nil || ctx.Err() != nil {
 			e.updTried = nil
 			return
 		}
 		if e.updTried == nil {
 			e.updTried = map[string]bool{}
 		}
-		e.updTried[next] = true // once each per round
-		e.updateApp(ctx, next)
+		e.updTried[next.Slot] = true // once each per round
+		if next.IsStack() {
+			e.updateStack(ctx, *next)
+		} else {
+			e.updateApp(ctx, next.Slot)
+		}
 	}
 }
 
@@ -1130,23 +1174,15 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 	}
 	// Get the new image and see that it is there, while the app still runs.
 	e.updating(slot, "Downloading the new image")
-	if err := p.pull(ctx, c.Env, l.Ref); err != nil {
-		switch {
-		case ctx.Err() != nil: // stopping: it goes on after the restart
-		case usedUp(err) || registryBusy(err):
-			wait("for its image registry, which has had too many requests for now")
-		default:
-			fail("The new image couldn't be downloaded (" + strings.TrimSuffix(plainPortainerError(err), ".") + "). Nothing was changed.")
-		}
+	later, bad := p.fetch(ctx, c.Env, l)
+	switch {
+	case ctx.Err() != nil: // stopping: it goes on after the restart
 		return
-	}
-	got, _, err := p.localImage(ctx, c.Env, l.Ref)
-	if err != nil {
-		wait("for Portainer to answer")
+	case later != "":
+		wait(later)
 		return
-	}
-	if !slices.Contains(got, l.Newer) && (len(got) == 0 || slices.ContainsFunc(got, func(d string) bool { return slices.Contains(l.have, d) })) {
-		fail("Portainer said it downloaded the new image, but the server still has the old one. Nothing was changed.")
+	case bad != "":
+		fail(bad + " Nothing was changed.")
 		return
 	}
 	if busy() { // the download can take a while

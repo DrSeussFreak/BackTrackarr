@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>App updates</h1></div>
-<p class="muted">Everything Portainer runs: the version you have, the newest one, and what happens when there is an update.</p>
+<p class="muted">Everything Portainer runs: the version you have, the newest one, and what happens when there is an update. A stack is updated as one: all its images are downloaded, then Portainer redeploys the stack.</p>
 {{if .Look.Cert}}
 <section class="panel">
   <h2>Portainer uses its own certificate</h2>
@@ -27,7 +27,7 @@
 {{else}}
 <div class="row">
   <form method="post" action="/updates/check"><button class="ghost"{{if .Look.Running}} disabled{{end}}>{{if .Look.Running}}Looking…{{else}}Check now{{end}}</button></form>
-  {{if gt .Offers 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update {{.Offers}} apps, one at a time? Each one restarts. Databases, Plex, and anything other apps are reached through are left for you to update one by one.')"><input type="hidden" name="all" value="1"><button>Update {{.Offers}} apps</button></form>{{end}}
+  {{if gt .Offers 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update {{.Offers}} stacks and apps, one at a time? Each one restarts. Databases, Plex, and anything other apps are reached through are left for you to update one by one.')"><input type="hidden" name="all" value="1"><button>Update all {{.Offers}}</button></form>{{end}}
   <span class="muted small">{{if .Checked}}Last checked {{ts .Checked}}. {{end}}Checks every six hours.</span>
 </div>
 
@@ -43,13 +43,13 @@
       <td>{{if .Ready}}<b class="new">Ready to upgrade</b>{{else if and .Version .Latest}}<span class="ok">● Up to date</span>{{end}}{{with .Note}} <span class="muted small">{{.}}</span>{{end}}</td>
     </tr>{{end}}</tbody>
   </table>
-  <p class="muted small">Portainer can't swap itself from here. Upgrade the server first, then each agent, the way you installed them: <a href="https://docs.portainer.io/start/upgrade" target="_blank" rel="noopener">Portainer's upgrade steps ↗</a></p>
+  <p class="muted small"><b>You have</b> and <b>Newest</b> are what Portainer itself reports, for the version that is running now. A newer image that is only downloaded doesn't count until the container is replaced. Portainer can't swap itself from here. Upgrade the server first, then each agent, the way you installed them: <a href="https://docs.portainer.io/start/upgrade" target="_blank" rel="noopener">Portainer's upgrade steps ↗</a></p>
 </section>
 {{end}}
 
 {{if .Rows}}
 <section class="panel" id="upd">
-  <h2>Containers</h2>
+  <h2>Stacks and apps</h2>
   <div class="row upd-find">
     <span class="chips" role="group" aria-label="Show">
       <button type="button" class="chip on" data-show="">All {{len .Rows}}</button>
@@ -58,35 +58,40 @@
       <button type="button" class="chip" data-show="off">Off</button>
       <button type="button" class="chip" data-show="other">Stopped or can't tell</button>
     </span>
-    <input type="search" id="upd-q" placeholder="Search containers" aria-label="Search containers">
+    <input type="search" id="upd-q" placeholder="Search" aria-label="Search stacks and apps">
     {{if gt (len .Servers) 1}}<select id="upd-server" aria-label="Server"><option value="">Every server</option>{{range .Servers}}<option>{{.}}</option>{{end}}</select>{{end}}
   </div>
   <table class="upd upd-apps">
     <colgroup><col class="c-app"><col class="c-ver"><col class="c-ver"><col><col class="c-mode"><col class="c-go"></colgroup>
     <thead><tr><th>App</th><th>You have</th><th>Newest</th><th>Status</th><th>When there is an update</th><th></th></tr></thead>
     <tbody>{{range .Rows}}{{$a := .}}
-    <tr id="{{.Slot}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Image}} {{.Server}} {{.Stack}}">
+    <tr id="{{.Slot}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Image}} {{.Server}} {{.Stack}}{{range .Parts}} {{.Name}} {{.Image}}{{end}}">
       <td><b>{{.Name}}</b>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Name}} in Portainer" aria-label="Open {{.Name}} in Portainer">↗</a>{{end}}
-        {{with .Server}}<div class="muted small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}</td>
-      <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
-      <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
+        {{with .Server}}<div class="muted small">{{.}}</div>{{end}}{{if .Many}}<div class="muted small">Stack of {{len .AppNames}} apps</div>{{else if .Image}}<div class="muted small upd-img">{{.Image}}</div>{{end}}</td>
+      <td{{if not .Many}} data-h="You have"{{end}}>{{if .Many}}{{else if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
+      <td{{if not .Many}} data-h="Newest"{{end}}>{{if .Many}}{{else if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td class="upd-state">
         {{if .Doing}}<b>{{.Doing}}…</b>
         {{else if .Problem}}<span class="warn small">▲ {{.Problem}}</span>
         {{else if and .State (ne .State "running")}}<span class="muted">Stopped{{if .Ready}}, with an update{{end}}</span>
-        {{else if .Ready}}<b class="new">Update ready</b>
+        {{else if .Ready}}<b class="new">Update ready</b>{{if .Many}}<div class="small">For {{len .ReadyApps}} of its {{len .AppNames}} apps.</div>{{end}}
           {{if .Waiting}}<div class="small">Waiting {{.Waiting}}.</div>
           {{else if .Approved}}<div class="small">Starting…</div>
           {{else if .ByHand}}<div class="muted small">{{.ByHand}}</div>
           {{else if eq .Mode "auto"}}<div class="muted small">{{if eq .Failed .Digest}}It didn't work last time, so it waits for you.{{else if not .Wanted}}The same version, rebuilt. It waits for a new one, or for you.{{else}}Updates by itself within a few minutes.{{end}}</div>{{end}}
+        {{else if .Waiting}}<div class="small">Waiting {{.Waiting}}.</div>
+        {{else if .CanRedeploy}}{{if .Approved}}<div class="small">Starting…</div>{{else}}<span class="warn small">▲ Not complete</span>{{end}}
         {{else if .Checked}}<span class="ok">● Up to date</span>{{if .Offered}}<div class="muted small">{{.Offered}} is out, but its container isn't ready yet.</div>{{end}}
         {{else}}<span class="muted">Not checked yet</span>{{end}}
+        {{range .Missing}}<div class="small warn">{{.}} is in the stack's file, but isn't on the server. Redeploying brings it back.</div>{{end}}
+        {{if .Many}}{{range .Stopped}}<div class="small warn">{{.}} is stopped. Redeploying starts it.</div>{{end}}{{end}}
+        {{if and .Git (or .Ready .CanRedeploy)}}<div class="muted small">Its file comes from Git, so changes made there come along.</div>{{end}}
         {{if and .AskOnly .Ready (not .ByHand)}}<div class="muted small">{{.AskOnly}}</div>{{end}}
         {{if .LastAt}}<div class="small {{if .LastBad}}bad{{else}}muted{{end}}">{{ts .LastAt}}: {{.LastText}}</div>{{end}}
       </td>
       <td data-h="When there is an update">
         <form method="post" action="/updates/app" class="upd-choice">
-          <input type="hidden" name="slot" value="{{.Slot}}">
+          <input type="hidden" name="slot" value="{{.Slot}}">{{if and .IsStack (not .Many)}}{{range .Apps}}<input type="hidden" name="app" value="{{.Slot}}">{{end}}{{end}}
           <select name="mode" aria-label="When {{.Name}} has an update">
             <option value="ask" {{if eq .Mode "ask"}}selected{{end}}>{{if .ByHand}}Tell me{{else}}Ask me first{{end}}</option>
             {{if and (not .ByHand) (not .AskOnly)}}<option value="auto" {{if eq .Mode "auto"}}selected{{end}}>Update by itself</option>{{end}}
@@ -96,19 +101,25 @@
           <button class="ghost upd-save">Save</button>
         </form>
       </td>
-      <td>{{if and .CanUpdate (not .Doing)}}
-        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="Update {{.Name}} now? {{if .Backup}}It backs itself up first, then restarts.{{else}}It restarts.{{end}} {{with .AskOnly}}{{.}} {{end}}Going back to the old version afterwards can be hard."{{end}}>
+      <td>{{if and (or .CanUpdate .CanRedeploy) (not .Doing)}}
+        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="{{if .CanRedeploy}}Redeploy{{else}}Update{{end}} {{if .Many}}the whole stack {{.Name}}{{else}}{{.Name}}{{end}} now? {{if .Many}}All its images are downloaded first, then every app in it restarts: {{range $i, $n := .AppNames}}{{if $i}}, {{end}}{{$n}}{{end}}.{{else}}It restarts.{{end}}{{if .BacksUp}} Your *arr apps in it are backed up first.{{end}} {{with .AskOnly}}{{.}} {{end}}Going back to the old version afterwards can be hard."{{end}}>
           <input type="hidden" name="slot" value="{{.Slot}}">
-          {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel</button>{{else}}<button>Update</button>{{end}}
+          {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel</button>{{else if .CanRedeploy}}<button class="ghost">Redeploy</button>{{else}}<button>Update</button>{{end}}
         </form>{{end}}</td>
-    </tr>{{end}}</tbody>
+    </tr>{{range .Parts}}
+    <tr class="upd-part" data-of="{{$a.Slot}}">
+      <td>{{.Name}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Name}} in Portainer" aria-label="Open {{.Name}} in Portainer">↗</a>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}</td>
+      <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
+      <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
+      <td colspan="3" class="small">{{if .Problem}}<span class="warn">▲ {{.Problem}}</span>{{else if and .State (ne .State "running")}}<span class="muted">Stopped</span>{{else if .Ready}}<span class="new">Newer image</span>{{else if .Checked}}<span class="ok">● Up to date</span>{{end}}</td>
+    </tr>{{end}}{{end}}</tbody>
   </table>
   <p class="muted" id="upd-none" hidden>Nothing matches.</p>
 </section>
 {{else if .Look.Running}}<p class="muted">Looking at every container. The first time can take a few minutes.</p>
 {{else}}<p class="muted">Nothing to show yet. Press <b>Check now</b>.</p>{{end}}
-<p class="muted small"><b>Newest</b> is the newest build of the tag each container follows, such as <code>latest</code>. A container on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
-<p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. Every update downloads the new image first and checks that it arrived; only then does the app restart. If a new container won't start, the old one is put back. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
+<p class="muted small"><b>Newest</b> is the newest build of the tag each app follows, such as <code>latest</code>. An app on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
+<p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. Every update downloads the new images first and checks that they arrived; only then does anything restart. A stack is redeployed from its own file and settings in Portainer. A container that isn't in one of Portainer's stacks is swapped alone. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
 {{end}}
 <style>
 table.upd{width:100%;table-layout:auto}
@@ -117,6 +128,8 @@ table.upd-apps{table-layout:fixed}
 .upd-apps .c-app{width:25%}.upd-apps .c-ver{width:12%}.upd-apps .c-mode{width:178px}.upd-apps .c-go{width:98px}
 .upd-apps td:last-child{text-align:right}
 .upd .nb{white-space:nowrap}
+.upd-part td{border-top:0;padding-top:2px}.upd-part td:first-child{padding-left:26px}table.upd .upd-part td:last-child{text-align:left}
+table.upd tr:has(+.upd-part) td{border-bottom:0}
 .upd .new{color:var(--accent)}
 .upd-find .chip{font-size:var(--fs-s);padding:5px 12px;border-radius:var(--r-pill);background:transparent;color:var(--ink);border:1px solid var(--line)}
 .upd-find .chip.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}
@@ -130,6 +143,8 @@ table.upd-apps{table-layout:fixed}
   table.upd tr[hidden]{display:none}
   table.upd td{border:0;padding:.15rem 0}
   table.upd td:empty{display:none}
+  table.upd .upd-part{padding:.4rem 0 .4rem 1rem}.upd-part td:first-child{padding-left:0}
+  table.upd tr:has(+.upd-part){border-bottom:0}
   table.upd colgroup{display:none}
   .upd-apps td:last-child{text-align:left}
   .upd-choice select{width:auto;max-width:100%}

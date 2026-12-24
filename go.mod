@@ -8,6 +8,8 @@ require (
 	github.com/ncruces/go-sqlite3 v0.38.0
 	github.com/nwaples/rardecode/v2 v2.4.6
 	github.com/ulikunitz/xz v0.5.18
+	go.yaml.in/yaml/v3 v3.0.6
+	golang.org/x/net v0.62.0
 	rsc.io/qr v0.2.0
 )
 
@@ -24,6 +26,5 @@ require (
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )

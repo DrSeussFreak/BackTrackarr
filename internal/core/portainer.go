@@ -196,6 +196,8 @@ type runningContainer struct {
 	Status  string // "Up 3 hours (healthy)"
 	Ports   []int
 	Network string // "host", "container:<id>" or a network
+
+	StackSlot string // the stack in Portainer it belongs to, "" for none
 }
 
 // Ref names a container in the saved settings: ids change with each update.
