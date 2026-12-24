@@ -163,6 +163,12 @@ var guidLibs = struct {
 	m  map[string][]string
 }{}
 
+// guidLibrariesSQL reads only the plex_items_report index. Finding each guid
+// through its own index opened every item, and its whole Plex record with it:
+// 47 seconds on a large library.
+const guidLibrariesSQL = `SELECT DISTINCT guid, section_id FROM plex_items INDEXED BY plex_items_report
+	WHERE guid IS NOT NULL AND section_id IS NOT NULL AND deleted_at IS NULL`
+
 func (s *Store) guidLibraries(ctx context.Context) map[string][]string {
 	guidLibs.Lock()
 	defer guidLibs.Unlock()
@@ -170,8 +176,7 @@ func (s *Store) guidLibraries(ctx context.Context) map[string][]string {
 		return guidLibs.m
 	}
 	m := map[string][]string{}
-	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT guid, section_id FROM plex_items
-		WHERE guid IS NOT NULL AND section_id IS NOT NULL AND deleted_at IS NULL ORDER BY guid, section_id`)
+	rows, err := s.DB.QueryContext(ctx, guidLibrariesSQL)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -180,6 +185,9 @@ func (s *Store) guidLibraries(ctx context.Context) map[string][]string {
 				m[g] = append(m[g], sid)
 			}
 		}
+	}
+	for _, l := range m {
+		sort.Strings(l)
 	}
 	guidLibs.st, guidLibs.at, guidLibs.m = s, time.Now(), m
 	return m
@@ -514,14 +522,25 @@ func (s *Store) reportAdded(ctx context.Context, q ReportQuery, hide map[string]
 
 // reportNever: movies and shows in Plex nobody (or this person) has ever
 // played, the longest waiting first. Not limited to the dates.
+// playedSQL lists the films and episodes with a play. It reads the titles in
+// the order they are stored, and the plays index beside them in the same
+// order: going by kind jumped all over the table, 40 seconds on a slow disk.
+const playedSQL = `SELECT m.kind, COALESCE(m.plex_guid,''), COALESCE(m.show_title,'') FROM media m NOT INDEXED
+	WHERE m.kind IN ('movie','episode') AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id AND (?1='' OR p.user=?1))`
+
+// neverItemsSQL is every film and show in the libraries, read from the
+// plex_items_report index alone.
+const neverItemsSQL = `SELECT pi.type, COALESCE(pi.title,''), COALESCE(pi.year,0), COALESCE(pi.section_id,''), COALESCE(pi.added_at,0), COALESCE(pi.guid,'')
+	FROM plex_items pi INDEXED BY plex_items_report WHERE pi.deleted_at IS NULL AND pi.title IS NOT NULL AND pi.type IN ('movie','show')
+	ORDER BY pi.added_at, pi.title`
+
 func (s *Store) reportNever(ctx context.Context, q ReportQuery, hide map[string]bool, names map[string]string, r *Report) error {
 	// What has been played, read once: one look in the plays index per film
 	// and episode. Asking "has this been played?" title by title could read
 	// the whole history for each title nobody has watched, which took most of
 	// a minute on a long history.
 	seenFilm, seenShow := map[string]bool{}, map[string]bool{}
-	ws, err := s.DB.QueryContext(ctx, `SELECT m.kind, COALESCE(m.plex_guid,''), COALESCE(m.show_title,'') FROM media m
-		WHERE m.kind IN ('movie','episode') AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id AND (?1='' OR p.user=?1))`, q.User)
+	ws, err := s.DB.QueryContext(ctx, playedSQL, q.User)
 	if err != nil {
 		return err
 	}
@@ -542,9 +561,7 @@ func (s *Store) reportNever(ctx context.Context, q ReportQuery, hide map[string]
 	if err := ws.Close(); err != nil {
 		return err
 	}
-	rs, err := s.DB.QueryContext(ctx, `SELECT pi.type, COALESCE(pi.title,''), COALESCE(pi.year,0), COALESCE(pi.section_id,''), COALESCE(pi.added_at,0), COALESCE(pi.guid,'')
-		FROM plex_items pi WHERE pi.deleted_at IS NULL AND pi.title IS NOT NULL AND pi.type IN ('movie','show')
-		ORDER BY pi.added_at, pi.title`)
+	rs, err := s.DB.QueryContext(ctx, neverItemsSQL)
 	if err != nil {
 		return err
 	}

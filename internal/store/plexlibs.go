@@ -13,10 +13,13 @@ type PlexLibrary struct {
 }
 
 // PlexLibraries lists the Plex libraries the archive knows, by name.
+// plexLibrariesSQL reads only the plex_items_libs index.
+const plexLibrariesSQL = `SELECT section_id, COALESCE(MAX(section_title), '') FROM plex_items INDEXED BY plex_items_libs
+	WHERE section_id IS NOT NULL AND section_id <> '' AND deleted_at IS NULL
+	GROUP BY section_id ORDER BY 2 COLLATE NOCASE, 1`
+
 func (s *Store) PlexLibraries(ctx context.Context) ([]PlexLibrary, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT section_id, COALESCE(MAX(section_title), '') FROM plex_items
-		WHERE section_id IS NOT NULL AND section_id <> '' AND deleted_at IS NULL
-		GROUP BY section_id ORDER BY 2 COLLATE NOCASE, 1`)
+	rows, err := s.DB.QueryContext(ctx, plexLibrariesSQL)
 	if err != nil {
 		return nil, err
 	}

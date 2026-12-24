@@ -637,3 +637,6 @@ CREATE INDEX IF NOT EXISTS plex_streams_first ON plex_streams(first_at);
 -- What the reports read of each title, so they never open the items: each
 -- carries its whole Plex record.
 CREATE INDEX IF NOT EXISTS plex_items_report ON plex_items(type, added_at, section_id, guid, title, year, grandparent_title, deleted_at) WHERE deleted_at IS NULL;
+-- The libraries and their names, without opening the items: listing them read
+-- every item's whole Plex record, 20 seconds on a large library.
+CREATE INDEX IF NOT EXISTS plex_items_libs ON plex_items(section_id, section_title, deleted_at) WHERE deleted_at IS NULL;

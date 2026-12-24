@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,6 +99,50 @@ func TestReportOnLargeLibrary(t *testing.T) {
 		}
 		if r.Never.Movies != wantFilms || r.Never.Shows != wantShows {
 			t.Errorf("%s: never watched %d films and %d shows, want %d and %d", c.name, r.Never.Movies, r.Never.Shows, wantFilms, wantShows)
+		}
+	}
+}
+
+// The report's reads of the library never open the items themselves: each
+// carries its whole Plex record, and opening all of them took most of a
+// minute on a large library. With and without table statistics.
+func TestReportReadsIndexesOnly(t *testing.T) {
+	ctx := context.Background()
+	st := openTest(t)
+	reportBig(t, st)
+	for _, pass := range []string{"no statistics", "statistics"} {
+		if pass == "statistics" {
+			if _, err := st.DB.Exec(`ANALYZE`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, q := range map[string]string{"libraries": plexLibrariesSQL, "guid libraries": guidLibrariesSQL, "never items": neverItemsSQL, "played": playedSQL} {
+			var args []any
+			if name == "played" {
+				args = []any{""}
+			}
+			rs, err := st.DB.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, args...)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for rs.Next() {
+				var a, b, c int
+				var step string
+				if err := rs.Scan(&a, &b, &c, &step); err != nil {
+					t.Fatal(err)
+				}
+				onItems := strings.Contains(step, "plex_items") || strings.Contains(step, " pi ")
+				if onItems && !strings.Contains(step, "COVERING INDEX") {
+					t.Errorf("%s, %s: opens the items: %s", pass, name, step)
+				}
+				if name == "played" && strings.Contains(step, " m ") && !strings.HasPrefix(step, "SCAN m") {
+					t.Errorf("%s, played: titles not read in stored order: %s", pass, step)
+				}
+				if name == "played" && strings.Contains(step, " p ") && !strings.Contains(step, "COVERING INDEX") {
+					t.Errorf("%s, played: opens the plays: %s", pass, step)
+				}
+			}
+			rs.Close()
 		}
 	}
 }
