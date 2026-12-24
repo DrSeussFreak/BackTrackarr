@@ -74,7 +74,7 @@
       <a href="/autodelete" {{if eq $n "autodelete"}}class="on" aria-current="page"{{end}}>Auto-delete</a>
       <a href="/jobs" {{if eq $n "jobs"}}class="on" aria-current="page"{{end}}>Jobs</a>
       <a href="/health" {{if eq $n "health"}}class="on" aria-current="page"{{end}}>Health</a>
-      {{if .Can.appupdates}}<a href="/updates" {{if eq $n "updates"}}class="on" aria-current="page"{{end}}>App updates <small>Sonarr, Radarr and the rest</small></a>{{end}}
+      {{if .Can.appupdates}}<a href="/updates" {{if eq $n "updates"}}class="on" aria-current="page"{{end}}>App updates <small>everything in Portainer</small></a>{{end}}
       <h3>People</h3>
       {{if .Can.people}}<a href="/people" {{if eq $n "people"}}class="on" aria-current="page"{{end}}>People <small>invites, roles and access</small></a>{{end}}
       <a href="/downloads" {{if eq $n "downloads"}}class="on" aria-current="page"{{end}}>Downloads <small>{{if index .Can "downloads.everyone"}}who has what, on which device{{else}}yours, on every device{{end}}</small></a>

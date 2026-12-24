@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,8 +13,8 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
-// App updates: newer containers for the *arr apps, per app automatic, after
-// a yes, or not at all.
+// App updates: everything Portainer runs, with its versions; each container
+// is updated automatically, after a yes, or not at all.
 
 func (s *Server) registerAppUpdates(admin *routeMux) {
 	admin.HandleFunc("GET /updates", s.updatesPage)
@@ -57,33 +58,80 @@ func (s *Server) updatesConnect(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if own != nil {
-		back(w, r, "/updates?cert="+own.Fingerprint)
-		return
-	}
-	s.startUpdateCheck()
-	s.flash(w, r, "/updates", "Portainer is connected. Looking for updates now; reload in a moment.")
+	s.startUpdateCheck() // it also finds a certificate to trust, and the page asks
+	s.flash(w, r, "/updates", "Portainer is connected. Looking at every container; this page fills in by itself.")
+}
+
+// updateRow is one line of the page's list.
+type updateRow struct {
+	core.AppUpdate
+	Group string // "ready", "ok", "other": what the filter shows
+	New   string // the version it can get
 }
 
 func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
-	apps := s.eng.AppUpdates(r.Context())
-	ready, busy := 0, false
+	ctx := r.Context()
+	apps, parts, look := s.eng.AppUpdates(ctx), s.eng.PortainerParts(ctx), s.eng.UpdateCheckState()
+	ready, offers, busy := 0, 0, look.Running
 	var checked int64
+	rows := make([]updateRow, 0, len(apps))
+	servers := map[string]bool{}
 	for _, a := range apps {
-		if a.Ready() && a.Problem == "" && a.Mode != core.UpdateOff && a.Approved == "" && a.Doing == "" {
+		row := updateRow{AppUpdate: a, Group: "ok"}
+		stopped := a.State != "" && a.State != "running"
+		if a.Ready() {
+			if v := a.Offered; v != "" {
+				row.New = v
+			} else if a.Latest != a.Version {
+				row.New = a.Latest
+			}
+		}
+		switch {
+		case a.Doing != "" || a.Ready() && a.Problem == "" && !stopped:
+			row.Group = "ready"
 			ready++
+		case a.Problem != "" || stopped || a.Checked == 0:
+			row.Group = "other"
+		}
+		if a.CanUpdate() && a.Approved == "" && a.Doing == "" && a.AskOnly == "" {
+			offers++
 		}
 		busy = busy || a.Doing != "" || a.Approved != "" && a.Waiting == ""
 		checked = max(checked, a.Checked)
+		if a.Server != "" {
+			servers[a.Server] = true
+		}
+		rows = append(rows, row)
+	}
+	rank := map[string]int{"ready": 0, "ok": 1, "other": 2}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Group != rows[j].Group && (rank[rows[i].Group] == 0 || rank[rows[j].Group] == 0) {
+			return rank[rows[i].Group] < rank[rows[j].Group]
+		}
+		return strings.ToLower(rows[i].Name) < strings.ToLower(rows[j].Name)
+	})
+	names := make([]string, 0, len(servers))
+	for n := range servers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	partsReady := 0
+	for _, p := range parts {
+		if p.Ready {
+			partsReady++
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "updates", M{"Title": "App updates", "Nav": "updates", "Flash": takeFlash(w, r), "Apps": apps, "ReadyCount": ready,
-		"Connected": s.eng.PortainerSet(), "Address": config.Value("PORTAINER_URL"), "Refresh": busy, "Checked": checked,
-		"Cert": r.URL.Query().Get("cert")})
+	s.render(w, "updates", M{"Title": "App updates", "Nav": "updates", "Flash": takeFlash(w, r), "Rows": rows, "Servers": names, "Parts": parts,
+		"PartsReady": partsReady, "ReadyCount": ready, "Offers": offers, "Connected": s.eng.PortainerSet(), "Address": config.Value("PORTAINER_URL"),
+		"Refresh": busy, "Look": look, "Checked": checked})
 }
 
 func (s *Server) updatesApp(w http.ResponseWriter, r *http.Request) {
-	slot := r.FormValue("slot")
+	slot, moved := r.FormValue("slot"), false
+	for _, a := range s.eng.AppUpdates(r.Context()) {
+		moved = moved || a.Slot == slot && a.Chosen != r.FormValue("container")
+	}
 	if err := s.eng.SetAppUpdate(r.Context(), slot, core.AppUpdateChoice{Mode: r.FormValue("mode"), Container: r.FormValue("container")}); err != nil {
 		s.flash(w, r, "/updates", "Not saved: "+err.Error()+".")
 		return
@@ -93,12 +141,12 @@ func (s *Server) updatesApp(w http.ResponseWriter, r *http.Request) {
 	case core.UpdateAuto:
 		msg = "Saved. It updates by itself from now on, when it isn't busy."
 	case core.UpdateOff:
-		msg = "Saved. It won't be checked or updated."
+		msg = "Saved. It won't be updated, and you won't get notices about it."
 	default:
 		msg = "Saved. It waits for you to press Update."
 	}
-	// Look again with the new choice; the page shows it when it's done.
-	if s.eng.PortainerSet() {
+	// Another container was chosen: look again; the page shows it when done.
+	if moved && s.eng.PortainerSet() {
 		s.startUpdateCheck()
 	}
 	s.flash(w, r, "/updates", msg)
@@ -109,7 +157,7 @@ func (s *Server) updatesGo(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("all") == "1" {
 		n := 0
 		for _, a := range s.eng.AppUpdates(ctx) {
-			if a.Ready() && a.Problem == "" && a.Mode != core.UpdateOff && a.Approved == "" && s.eng.ApproveUpdate(ctx, a.Slot, true) == nil {
+			if a.CanUpdate() && a.Approved == "" && a.AskOnly == "" && s.eng.ApproveUpdate(ctx, a.Slot, true) == nil {
 				n++
 			}
 		}
@@ -139,21 +187,8 @@ func (s *Server) startUpdateCheck() bool {
 }
 
 func (s *Server) updatesCheck(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
-	defer cancel()
-	err := s.eng.CheckAppUpdates(ctx)
-	var own *core.ErrOwnCert
-	switch {
-	case errors.As(err, &own):
-		back(w, r, "/updates?cert="+own.Fingerprint)
-	case errors.Is(err, context.DeadlineExceeded):
-		s.startUpdateCheck()
-		s.flash(w, r, "/updates", "Still looking. Reload this page in a minute.")
-	case err != nil:
-		s.flash(w, r, "/updates", "Couldn't check: "+err.Error()+".")
-	default:
-		s.flash(w, r, "/updates", "Checked.")
-	}
+	s.startUpdateCheck()
+	s.flash(w, r, "/updates", "Looking at every container. This page fills in by itself.")
 }
 
 func (s *Server) updatesTrust(w http.ResponseWriter, r *http.Request) {
@@ -162,5 +197,5 @@ func (s *Server) updatesTrust(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.startUpdateCheck()
-	s.flash(w, r, "/updates", "Trusted. Looking for updates now; reload in a moment.")
+	s.flash(w, r, "/updates", "Trusted. Looking at every container; this page fills in by itself.")
 }

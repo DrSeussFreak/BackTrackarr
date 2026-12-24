@@ -120,6 +120,7 @@ func newUpdStand(t *testing.T) (*updStand, *Engine) {
 	for k, v := range map[string]string{"SONARR_URL": s.sonarr.URL, "SONARR_API_KEY": "k", "PORTAINER_URL": s.port.URL, "PORTAINER_API_KEY": "token"} {
 		t.Setenv(k, v)
 	}
+	noRegistry(t)
 	poll, back := appUpdatePoll, appReturnWait
 	appUpdatePoll, appReturnWait = time.Millisecond, 50*time.Millisecond
 	t.Cleanup(func() { appUpdatePoll, appReturnWait = poll, back })
@@ -133,11 +134,18 @@ func newUpdStand(t *testing.T) (*updStand, *Engine) {
 
 func one(t *testing.T, e *Engine) AppUpdate {
 	t.Helper()
-	l := e.AppUpdates(context.Background())
-	if len(l) != 1 {
-		t.Fatalf("%+v", l)
+	return named(t, e, "SONARR")
+}
+
+func named(t *testing.T, e *Engine, slot string) AppUpdate {
+	t.Helper()
+	for _, u := range e.AppUpdates(context.Background()) {
+		if u.Slot == slot {
+			return u
+		}
 	}
-	return l[0]
+	t.Fatalf("no %s in %+v", slot, e.AppUpdates(context.Background()))
+	return AppUpdate{}
 }
 
 func check(t *testing.T, e *Engine) AppUpdate {
@@ -271,12 +279,11 @@ func TestUpdateOffAndStale(t *testing.T) {
 	if s.did("recreate") != 0 || one(t, e).Ready() {
 		t.Fatalf("%+v", one(t, e))
 	}
-	// Off isn't checked at all.
+	// Off still shows what is out, but can't be updated.
+	s.set(func() { s.registry = "sha256:3333" })
 	e.SetAppUpdate(ctx, "SONARR", AppUpdateChoice{Mode: UpdateOff})
-	n := s.did("distribution")
-	check(t, e)
-	if s.did("distribution") != n || e.ApproveUpdate(ctx, "SONARR", true) == nil {
-		t.Fatal("Off was checked or approved")
+	if u := check(t, e); !u.Ready() || u.CanUpdate() || e.ApproveUpdate(ctx, "SONARR", true) == nil {
+		t.Fatalf("Off could be updated: %+v", u)
 	}
 }
 
@@ -285,7 +292,7 @@ func TestUpdateSharedNetwork(t *testing.T) {
 	s.set(func() {
 		s.containers = strings.Replace(s.containers, `"Ports":[{"PublicPort":7878}],"HostConfig":{"NetworkMode":"media"}`, `"HostConfig":{"NetworkMode":"container:abc"}`, 1)
 	})
-	if u := check(t, e); u.Ready() || !strings.Contains(u.Problem, "radarr uses its network") {
+	if u := check(t, e); u.CanUpdate() || !strings.Contains(u.ByHand, "radarr uses its network") {
 		t.Fatalf("%+v", u)
 	}
 }
@@ -352,6 +359,58 @@ func TestPortainerRedirect(t *testing.T) {
 	defer srv.Close()
 	if _, _, err := newPortainer(srv.URL, "k", "").containers(context.Background()); err == nil || leaked {
 		t.Fatal("followed the redirect", err)
+	}
+}
+
+// With nothing set up but a channel, an update ready, applied and failed are
+// each announced, once.
+func TestUpdateNotices(t *testing.T) {
+	for name, c := range map[string]struct {
+		mode  string
+		fails bool
+		want  []string
+	}{
+		"ask":  {UpdateAsk, false, []string{"has an update", "Nothing changes until you press Update"}},
+		"auto": {UpdateAuto, false, []string{"has an update", "It updates by itself", "was updated", "from 4.0.1 to 4.0.2"}},
+		"fail": {UpdateAuto, true, []string{"has an update", "wasn't updated", "pull image error"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, e := newUpdStand(t)
+			var mu sync.Mutex
+			got := ""
+			discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				got += string(b)
+				mu.Unlock()
+				w.WriteHeader(204)
+			}))
+			defer discord.Close()
+			allowed := webhookAllowed
+			webhookAllowed = func(string) bool { return true }
+			t.Cleanup(func() { webhookAllowed = allowed })
+			ctx := context.Background()
+			if err := e.SetNotifySettings(ctx, NotifySettings{Channels: []NotifyChannel{{ID: "c1", Name: "one", URL: discord.URL}}}); err != nil {
+				t.Fatal(err)
+			}
+			s.set(func() { s.recreateFails = c.fails })
+			e.SetAppUpdate(ctx, "SONARR", AppUpdateChoice{Mode: c.mode})
+			check(t, e)
+			check(t, e) // the same update isn't announced again
+			e.runAppUpdates(ctx)
+			seen := func() string { mu.Lock(); defer mu.Unlock(); return got }
+			for i := 0; i < 300 && !strings.Contains(seen(), c.want[len(c.want)-1]); i++ {
+				time.Sleep(10 * time.Millisecond)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(seen(), w) {
+					t.Errorf("no %q in %s", w, seen())
+				}
+			}
+			if strings.Count(seen(), "has an update") != 1 {
+				t.Errorf("announced more than once: %s", seen())
+			}
+		})
 	}
 }
 

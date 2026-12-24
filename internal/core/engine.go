@@ -41,6 +41,8 @@ type Engine struct {
 	updTried map[string]bool // tried this round; only used under updRun
 	updSlot  string          // the app being updated, and the step it is at
 	updDoing string
+	updLook  sync.Mutex  // one check at a time
+	updCheck UpdateCheck // how the last one went; under updMu
 
 	secMu     sync.Mutex
 	upgradeMu sync.Mutex        // the waiting upgrade searches

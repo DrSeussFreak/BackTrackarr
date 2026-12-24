@@ -80,15 +80,27 @@ func (e *Engine) portainer(ctx context.Context) (*portainer, error) {
 func (e *Engine) TryPortainer(ctx context.Context, base, key string) error {
 	pin, _ := e.st.GetKV(ctx, portainerCertKV)
 	_, _, err := newPortainer(base, key, pin).containers(ctx)
+	if err == nil {
+		return nil
+	}
+	var own *ErrOwnCert
+	if errors.As(err, &own) {
+		return own
+	}
+	return errors.New(plainPortainerError(err))
+}
+
+// plainPortainerError says what went wrong in reaching Portainer.
+func plainPortainerError(err error) string {
 	var ue *url.Error
 	var notJSON *json.SyntaxError
 	switch {
 	case errors.Is(err, errNotFound), errors.As(err, &notJSON):
-		return errors.New("that address answered, but it isn't Portainer")
+		return "that address answered, but it isn't Portainer"
 	case errors.As(err, &ue):
-		return errors.New("nothing answered at " + base + ". Check the address, its port, and http or https")
+		return "nothing answered at Portainer's address. Check the address, its port, and http or https"
 	}
-	return err
+	return err.Error()
 }
 
 // TrustPortainerCert accepts Portainer's own certificate from now on.
@@ -156,7 +168,7 @@ func (p *portainer) call(ctx context.Context, wait time.Duration, method, path s
 	return nil
 }
 
-// runningContainer is one container Portainer knows.
+// runningContainer is one container Portainer knows, running or not.
 type runningContainer struct {
 	Env     int
 	EnvName string
@@ -165,6 +177,10 @@ type runningContainer struct {
 	Name    string
 	Image   string
 	Service string // its name in the stack
+	Stack   string
+	Swarm   bool
+	State   string // "running", "exited"
+	Status  string // "Up 3 hours (healthy)"
 	Ports   []int
 	Network string // "host", "container:<id>" or a network
 }
@@ -172,33 +188,65 @@ type runningContainer struct {
 // Ref names a container in the saved settings: ids change with each update.
 func (c runningContainer) Ref() string { return strconv.Itoa(c.Env) + "/" + c.Name }
 
-// containers lists the running containers on every Docker server. down names
-// the servers that didn't answer.
+func (c runningContainer) running() bool { return c.State == "running" || c.State == "" }
+
+// portainerServer is one server (Portainer calls it an environment).
+type portainerServer struct {
+	ID     int
+	Name   string
+	Agent  string // its agent's version; "" when Portainer reaches Docker directly
+	HasOne bool   // reached through an agent
+	Docker bool
+	Down   bool
+}
+
+// containers lists the containers on every Docker server. down names the
+// servers that didn't answer.
 func (p *portainer) containers(ctx context.Context) (out []runningContainer, down []string, err error) {
+	out, servers, err := p.everything(ctx)
+	for _, s := range servers {
+		if s.Down && s.Docker {
+			down = append(down, s.Name)
+		}
+	}
+	return out, down, err
+}
+
+func (p *portainer) everything(ctx context.Context) (out []runningContainer, servers []portainerServer, err error) {
 	var envs []struct {
 		ID        int `json:"Id"`
 		Name      string
 		Type      int
+		Status    int
 		URL       string
 		PublicURL string
+		Agent     struct{ Version string }
 	}
 	if err := p.call(ctx, 20*time.Second, http.MethodGet, "/api/endpoints?excludeSnapshots=true", nil, &envs); err != nil {
 		return nil, nil, err
 	}
 	for _, v := range envs {
-		if v.Type != 1 && v.Type != 2 && v.Type != 4 { // the others are Kubernetes and Azure
+		// 1 Docker, 2 Docker agent, 4 Docker edge agent; 5 to 7 are Kubernetes.
+		srv := portainerServer{ID: v.ID, Name: v.Name, Agent: strings.TrimPrefix(v.Agent.Version, "v"), Docker: v.Type == 1 || v.Type == 2 || v.Type == 4,
+			HasOne: v.Type == 2 || v.Type == 4 || v.Type == 6 || v.Type == 7, Down: v.Status == 2}
+		if !srv.Docker {
+			servers = append(servers, srv)
 			continue
 		}
 		var list []struct {
 			ID         string `json:"Id"`
 			Names      []string
 			Image      string
+			State      string
+			Status     string
 			Labels     map[string]string
 			Ports      []struct{ PublicPort int }
 			HostConfig struct{ NetworkMode string }
 		}
-		if err := p.call(ctx, 30*time.Second, http.MethodGet, dockerPath(v.ID, "containers/json"), nil, &list); err != nil {
-			down = append(down, v.Name)
+		err := p.call(ctx, 30*time.Second, http.MethodGet, dockerPath(v.ID, "containers/json?all=1"), nil, &list)
+		srv.Down = err != nil
+		servers = append(servers, srv)
+		if err != nil {
 			continue
 		}
 		host := hostOf(v.PublicURL)
@@ -206,7 +254,8 @@ func (p *portainer) containers(ctx context.Context) (out []runningContainer, dow
 			host = hostOf(v.URL)
 		}
 		for _, c := range list {
-			rc := runningContainer{Env: v.ID, EnvName: v.Name, EnvHost: host, ID: c.ID, Image: c.Image, Service: c.Labels["com.docker.compose.service"], Network: c.HostConfig.NetworkMode}
+			rc := runningContainer{Env: v.ID, EnvName: v.Name, EnvHost: host, ID: c.ID, Image: c.Image, Service: c.Labels["com.docker.compose.service"],
+				Stack: c.Labels["com.docker.compose.project"], Swarm: c.Labels["com.docker.swarm.service.id"] != "", State: c.State, Status: c.Status, Network: c.HostConfig.NetworkMode}
 			for _, n := range c.Names {
 				if n = strings.TrimPrefix(n, "/"); !strings.Contains(n, "/") {
 					rc.Name = n
@@ -222,7 +271,45 @@ func (p *portainer) containers(ctx context.Context) (out []runningContainer, dow
 			}
 		}
 	}
-	return out, down, nil
+	return out, servers, nil
+}
+
+// ownVersion is Portainer's version, and a newer one when it knows of any.
+func (p *portainer) ownVersion(ctx context.Context) (now, newer string, err error) {
+	var v struct {
+		ServerVersion   string
+		LatestVersion   string
+		UpdateAvailable bool
+	}
+	err = p.call(ctx, 20*time.Second, http.MethodGet, "/api/system/version", nil, &v)
+	if errors.Is(err, errNotFound) { // before 2.19 or so
+		var old struct{ Version string }
+		err = p.call(ctx, 20*time.Second, http.MethodGet, "/api/status", nil, &old)
+		return old.Version, "", err
+	}
+	if v.UpdateAvailable {
+		newer = strings.TrimPrefix(v.LatestVersion, "v")
+	}
+	return strings.TrimPrefix(v.ServerVersion, "v"), newer, err
+}
+
+// olderVersion: is a an older version than b? Unknown ones are not.
+func olderVersion(a, b string) bool {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
+	if a == "" || b == "" {
+		return false
+	}
+	for i := 0; i < len(x) && i < len(y); i++ {
+		m, e1 := strconv.Atoi(x[i])
+		n, e2 := strconv.Atoi(y[i])
+		if e1 != nil || e2 != nil {
+			return false
+		}
+		if m != n {
+			return m < n
+		}
+	}
+	return len(x) < len(y)
 }
 
 func dockerPath(env int, rest string) string {
@@ -244,47 +331,82 @@ func hostOf(raw string) string {
 }
 
 // errPinned: the container names one exact image, so there is never a newer one.
-var errPinned = errors.New("its image is fixed to one exact version, so there is nothing newer to get")
+var errPinned = errors.New("its image is fixed to one exact build, so there is nothing newer to get")
 
-// newerImage compares the image a container runs with the one its name points
-// to now. digest is the newer image, "" when the container is up to date.
-func (p *portainer) newerImage(ctx context.Context, c runningContainer) (digest string, err error) {
+// imageLook is what a container runs, and what its image's name points to now.
+type imageLook struct {
+	Ref     string // the image's name, with its tag
+	Version string // "" when the image doesn't say
+	Built   int64
+	Newer   string // the newer image, "" when up to date
+	Remove  bool   // it deletes itself when stopped
+	like    imageConfig
+}
+
+// newerImage is the newer image a container could run, "" when it is up to date.
+func (p *portainer) newerImage(ctx context.Context, c runningContainer) (string, error) {
+	l, err := p.look(ctx, c, p.newest)
+	return l.Newer, err
+}
+
+func (p *portainer) look(ctx context.Context, c runningContainer, newest func(context.Context, int, string) (string, error)) (imageLook, error) {
+	l := imageLook{Ref: c.Image}
 	var in struct {
-		Image  string
-		Config struct{ Image string }
+		Image      string
+		Config     struct{ Image string }
+		HostConfig struct{ AutoRemove bool }
 	}
 	if err := p.call(ctx, 20*time.Second, http.MethodGet, dockerPath(c.Env, "containers/"+url.PathEscape(c.ID)+"/json"), nil, &in); err != nil {
-		return "", err
+		if errors.Is(err, errNotFound) {
+			err = errors.New("Portainer couldn't show its settings")
+		}
+		return l, err
 	}
-	ref := in.Config.Image
-	if strings.Contains(ref, "@sha256:") || strings.HasPrefix(ref, "sha256:") || ref == "" {
-		return "", errPinned
+	l.Ref, l.Remove = in.Config.Image, in.HostConfig.AutoRemove
+	var img struct {
+		RepoDigests []string
+		imageConfig
 	}
-	var img struct{ RepoDigests []string }
 	if err := p.call(ctx, 20*time.Second, http.MethodGet, dockerPath(c.Env, "images/"+url.PathEscape(in.Image)+"/json"), nil, &img); err != nil {
-		return "", err
+		if errors.Is(err, errNotFound) {
+			err = errors.New("its image was removed from the server, so it can't be compared")
+		}
+		return l, err
+	}
+	l.like, l.Version, l.Built = img.imageConfig, img.version(l.Ref), img.built()
+	if strings.Contains(l.Ref, "@sha256:") || strings.HasPrefix(l.Ref, "sha256:") || l.Ref == "" {
+		return l, errPinned
 	}
 	if len(img.RepoDigests) == 0 {
-		return "", errors.New("its image was made on the server, so there is no newer one to compare with")
+		return l, errors.New("its image was made on the server, so there is no newer one to compare with")
 	}
+	now, err := newest(ctx, c.Env, l.Ref)
+	if err != nil {
+		return l, err
+	}
+	for _, d := range img.RepoDigests {
+		if strings.HasSuffix(d, "@"+now) {
+			return l, nil
+		}
+	}
+	l.Newer = now
+	return l, nil
+}
+
+// newest asks the image's registry, through the server, what a name points to.
+func (p *portainer) newest(ctx context.Context, env int, ref string) (string, error) {
 	var dist struct {
 		Descriptor struct {
 			Digest string `json:"digest"`
 		}
 	}
-	if err := p.call(ctx, 45*time.Second, http.MethodGet, dockerPath(c.Env, "distribution/"+ref+"/json"), nil, &dist); err != nil {
-		return "", fmt.Errorf("couldn't look up its newest image: %w", err)
+	if err := p.call(ctx, 45*time.Second, http.MethodGet, dockerPath(env, "distribution/"+ref+"/json"), nil, &dist); err != nil {
+		return "", errors.New("its newest image couldn't be looked up (a private image, or its registry is busy)")
 	}
-	now := dist.Descriptor.Digest
-	if !strings.HasPrefix(now, "sha256:") {
-		return "", errors.New("couldn't look up its newest image")
+	if !strings.HasPrefix(dist.Descriptor.Digest, "sha256:") {
+		return "", errors.New("its newest image couldn't be looked up")
 	}
-	for _, d := range img.RepoDigests {
-		if strings.HasSuffix(d, "@"+now) {
-			return "", nil
-		}
-	}
-	return now, nil
+	return dist.Descriptor.Digest, nil
 }
 
 // recreate pulls the image and swaps the container for one that uses it, with

@@ -1,14 +1,14 @@
 {{define "content"}}
 <div class="head"><h1>App updates</h1></div>
-<p class="muted">Keeps Sonarr, Radarr and your other *arr apps up to date, by asking Portainer to swap in the newer container. Choose for each app whether it updates by itself or waits for you.</p>
-{{if .Cert}}
+<p class="muted">Everything Portainer runs: the version you have, the newest one, and what happens when there is an update.</p>
+{{if .Look.Cert}}
 <section class="panel">
   <h2>Portainer uses its own certificate</h2>
   <p>That is normal for Portainer at home on port 9443. Trust it only if {{.Address}} is your Portainer. From then on, only this exact certificate is accepted.</p>
-  <p class="small">Fingerprint (SHA-256): <code class="copy">{{.Cert}}</code></p>
-  <form method="post" action="/updates/trust"><input type="hidden" name="cert" value="{{.Cert}}"><button>Trust it</button></form>
+  <p class="small">Fingerprint (SHA-256): <code class="copy">{{.Look.Cert}}</code></p>
+  <form method="post" action="/updates/trust"><input type="hidden" name="cert" value="{{.Look.Cert}}"><button>Trust it</button></form>
 </section>
-{{end}}
+{{else if .Look.Problem}}<p class="warn">▲ Couldn't look at Portainer: {{.Look.Problem}}.</p>{{end}}
 {{if not .Connected}}
 <section class="panel">
   <h2>Connect Portainer first</h2>
@@ -22,60 +22,112 @@
     <label>Access token <input type="password" name="token" autocomplete="new-password" placeholder="Paste here" required></label>
     <button>Connect</button>
   </form>{{else}}<p>Ask someone who can change Settings to connect it.</p>{{end}}
-  <p class="muted small">The token can do everything your Portainer account can. BackTrackarr uses it only to list containers, look up newer images, and update the apps below.</p>
+  <p class="muted small">The token can do everything your Portainer account can. BackTrackarr uses it only to list containers, look up newer images, and update the ones you choose below.</p>
 </section>
 {{else}}
 <div class="row">
-  <form method="post" action="/updates/check"><button class="ghost">Check now</button></form>
-  {{if gt .ReadyCount 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update all {{.ReadyCount}} apps, one at a time? Each one restarts.')"><input type="hidden" name="all" value="1"><button>Update all {{.ReadyCount}}</button></form>{{end}}
+  <form method="post" action="/updates/check"><button class="ghost"{{if .Look.Running}} disabled{{end}}>{{if .Look.Running}}Looking…{{else}}Check now{{end}}</button></form>
+  {{if gt .Offers 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update {{.Offers}} apps, one at a time? Each one restarts. Databases, Plex, and anything other apps are reached through are left for you to update one by one.')"><input type="hidden" name="all" value="1"><button>Update {{.Offers}} apps</button></form>{{end}}
   <span class="muted small">{{if .Checked}}Last checked {{ts .Checked}}. {{end}}Checks every six hours.</span>
 </div>
-{{end}}
-{{if not .Apps}}<p class="muted">No *arr apps are connected yet. <a href="/setup">Setup</a> finds them.</p>{{end}}
-{{$on := .Connected}}
-{{range .Apps}}
-<section class="panel upd" id="{{.Slot}}">
-  <div class="upd-top">
-    <h2>{{.Name}}</h2>
-    <span class="muted small">{{with .Version}}{{.}}{{end}}{{with .Where}} · {{.}}{{end}}</span>
-  </div>
-  {{if $on}}
-  <p class="upd-state">
-    {{if .Doing}}<b>{{.Doing}}…</b>
-    {{else if eq .Mode "off"}}<span class="muted">Off. Not checked or updated.</span>
-    {{else if .Problem}}<span class="warn">▲ {{.Problem}}</span>
-    {{else if .Ready}}<b>{{if .Offered}}Version {{.Offered}} is out, and a newer container is ready.{{else}}A newer container is ready.{{end}}</b>
-      {{if .Waiting}}<span class="muted">Waiting {{.Waiting}}.</span>
-      {{else if eq .Mode "auto"}}{{if eq .Failed .Digest}}<span class="muted">It didn't work last time, so it waits for you.</span>{{else if and .Backup (not .Offered)}}<span class="muted">{{.Name}} itself has nothing new, so it waits until it does, or until you press Update.</span>{{else}}<span class="muted">It updates by itself within a few minutes.</span>{{end}}{{end}}
-    {{else if .Checked}}<span class="ok">● Up to date.</span>{{if .Offered}} <span class="muted">Version {{.Offered}} is out, but its container isn't ready yet.</span>{{end}}
-    {{else}}<span class="muted">Not checked yet.</span>{{end}}
-  </p>
-  {{if and .Ready (not .Problem) (not .Doing) (ne .Mode "off")}}
-  <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="Update {{.Name}} now? {{if .Backup}}It backs itself up first, then restarts.{{else}}It restarts. BackTrackarr can't back this app up first.{{end}} Going back to the old version afterwards can be hard."{{end}}>
-    <input type="hidden" name="slot" value="{{.Slot}}">
-    {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel the update</button>{{else}}<button>Update</button>{{end}}
-  </form>
-  {{end}}
-  {{end}}
-  <form method="post" action="/updates/app" class="row upd-choice">
-    <input type="hidden" name="slot" value="{{.Slot}}">
-    <fieldset aria-label="How {{.Name}} updates">
-      <label><input type="radio" name="mode" value="ask" {{if eq .Mode "ask"}}checked{{end}}> Ask me first</label>
-      <label><input type="radio" name="mode" value="auto" {{if eq .Mode "auto"}}checked{{end}}> Update by itself</label>
-      <label><input type="radio" name="mode" value="off" {{if eq .Mode "off"}}checked{{end}}> Off</label>
-    </fieldset>
-    {{$a := .}}
-    {{if or .Chosen (gt (len .Picks) 1)}}<label>Container <select name="container"><option value="">Find it by itself</option>{{range .Picks}}<option value="{{.Ref}}" {{if eq .Ref $a.Chosen}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
-    <button class="ghost">Save</button>
-  </form>
-  {{if .LastAt}}<p class="small {{if .LastBad}}bad{{else}}muted{{end}}">{{ts .LastAt}}: {{.LastText}}</p>{{end}}
+
+{{if .Parts}}
+<section class="panel">
+  <h2>Portainer {{if .PartsReady}}<span class="tag">{{.PartsReady}} to upgrade</span>{{end}}</h2>
+  <table class="upd">
+    <thead><tr><th>Part</th><th>You have</th><th>Newest</th><th>Status</th></tr></thead>
+    <tbody>{{range .Parts}}<tr>
+      <td><b>{{.Name}}</b>{{if .Agent}}{{if .Latest}} <span class="muted small">agent</span>{{end}}{{end}}</td>
+      <td data-h="You have">{{if .Version}}{{.Version}}{{else}}<span class="muted">none</span>{{end}}</td>
+      <td data-h="Newest">{{if .Latest}}{{.Latest}}{{else}}<span class="muted">none</span>{{end}}</td>
+      <td>{{if .Ready}}<b class="new">Ready to upgrade</b>{{else if and .Version .Latest}}<span class="ok">● Up to date</span>{{end}}{{with .Note}} <span class="muted small">{{.}}</span>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  <p class="muted small">Portainer can't swap itself from here. Upgrade the server first, then each agent, the way you installed them: <a href="https://docs.portainer.io/start/upgrade" target="_blank" rel="noopener">Portainer's upgrade steps ↗</a></p>
 </section>
 {{end}}
-<p class="muted small">An app is never updated while it is downloading, importing or running a task: it waits. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr make their own backup first, and the update stops if that fails. Bazarr and Mylar3 can't be backed up from here. If a new container won't start, Portainer puts the old one back.</p>
+
+{{if .Rows}}
+<section class="panel" id="upd">
+  <h2>Containers</h2>
+  <div class="row upd-find">
+    <span class="chips" role="group" aria-label="Show">
+      <button type="button" class="chip on" data-show="">All {{len .Rows}}</button>
+      <button type="button" class="chip" data-show="ready">Ready to update {{.ReadyCount}}</button>
+      <button type="button" class="chip" data-show="auto">Updates by itself</button>
+      <button type="button" class="chip" data-show="off">Off</button>
+      <button type="button" class="chip" data-show="other">Stopped or can't tell</button>
+    </span>
+    <input type="search" id="upd-q" placeholder="Search containers" aria-label="Search containers">
+    {{if gt (len .Servers) 1}}<select id="upd-server" aria-label="Server"><option value="">Every server</option>{{range .Servers}}<option>{{.}}</option>{{end}}</select>{{end}}
+  </div>
+  <table class="upd">
+    <thead><tr><th>App</th><th>You have</th><th>Newest</th><th>Status</th><th>When there is an update</th><th></th></tr></thead>
+    <tbody>{{range .Rows}}{{$a := .}}
+    <tr id="{{.Slot}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Image}} {{.Server}} {{.Stack}}">
+      <td><b>{{.Name}}</b>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Name}} in Portainer" aria-label="Open {{.Name}} in Portainer">↗</a>{{end}}
+        <div class="muted small">{{with .Server}}{{.}}{{end}}{{with .Image}} · <span class="upd-img">{{.}}</span>{{end}}</div></td>
+      <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built {{builton .Built}}</span>{{else}}<span class="muted">not told</span>{{end}}</td>
+      <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built {{builton .LBuilt}}{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built {{builton .LBuilt}}</span>{{else}}<span class="muted">not told</span>{{end}}</td>
+      <td class="upd-state">
+        {{if .Doing}}<b>{{.Doing}}…</b>
+        {{else if .Problem}}<span class="warn small">▲ {{.Problem}}</span>
+        {{else if and .State (ne .State "running")}}<span class="muted">Stopped{{if .Ready}}, with an update{{end}}</span>
+        {{else if .Ready}}<b class="new">Update ready</b>
+          {{if .Waiting}}<div class="small">Waiting {{.Waiting}}.</div>
+          {{else if .Approved}}<div class="small">Starting…</div>
+          {{else if .ByHand}}<div class="muted small">{{.ByHand}}</div>
+          {{else if eq .Mode "auto"}}<div class="muted small">{{if eq .Failed .Digest}}It didn't work last time, so it waits for you.{{else if not .Wanted}}The same version, rebuilt. It waits for a new one, or for you.{{else}}Updates by itself within a few minutes.{{end}}</div>{{end}}
+        {{else if .Checked}}<span class="ok">● Up to date</span>{{if .Offered}}<div class="muted small">{{.Offered}} is out, but its container isn't ready yet.</div>{{end}}
+        {{else}}<span class="muted">Not checked yet</span>{{end}}
+        {{if and .AskOnly .Ready (not .ByHand)}}<div class="muted small">{{.AskOnly}}</div>{{end}}
+        {{if .LastAt}}<div class="small {{if .LastBad}}bad{{else}}muted{{end}}">{{ts .LastAt}}: {{.LastText}}</div>{{end}}
+      </td>
+      <td data-h="When there is an update">
+        <form method="post" action="/updates/app" class="upd-choice">
+          <input type="hidden" name="slot" value="{{.Slot}}">
+          <select name="mode" aria-label="When {{.Name}} has an update">
+            <option value="ask" {{if eq .Mode "ask"}}selected{{end}}>{{if .ByHand}}Tell me{{else}}Ask me first{{end}}</option>
+            {{if and (not .ByHand) (not .AskOnly)}}<option value="auto" {{if eq .Mode "auto"}}selected{{end}}>Update by itself</option>{{end}}
+            <option value="off" {{if eq .Mode "off"}}selected{{end}}>Off</option>
+          </select>
+          {{if or .Chosen (gt (len .Picks) 1)}}<select name="container" aria-label="Container for {{.Name}}"><option value="">Find its container by itself</option>{{range .Picks}}<option value="{{.Ref}}" {{if eq .Ref $a.Chosen}}selected{{end}}>{{.Label}}</option>{{end}}</select>{{end}}
+          <button class="ghost upd-save">Save</button>
+        </form>
+      </td>
+      <td>{{if and .CanUpdate (not .Doing)}}
+        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="Update {{.Name}} now? {{if .Backup}}It backs itself up first, then restarts.{{else}}It restarts.{{end}} {{with .AskOnly}}{{.}} {{end}}Going back to the old version afterwards can be hard."{{end}}>
+          <input type="hidden" name="slot" value="{{.Slot}}">
+          {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel</button>{{else}}<button>Update</button>{{end}}
+        </form>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table>
+  <p class="muted" id="upd-none" hidden>Nothing matches.</p>
+</section>
+{{else if .Look.Running}}<p class="muted">Looking at every container. The first time can take a few minutes.</p>
+{{else}}<p class="muted">Nothing to show yet. Press <b>Check now</b>.</p>{{end}}
+<p class="muted small"><b>Newest</b> is the newest build of the tag each container follows, such as <code>latest</code>. A container on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version.</p>
+<p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. If a new container won't start, Portainer puts the old one back. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
+{{end}}
 <style>
-.upd-top{display:flex;gap:.75rem;align-items:baseline;flex-wrap:wrap}.upd-top h2{margin:0}
-.upd-state{margin:.4rem 0 .6rem}
-.upd-choice{align-items:center;margin-top:.6rem}
-.upd-choice fieldset{border:0;margin:0;padding:0;display:flex;gap:1rem;flex-wrap:wrap}
+table.upd{width:100%;table-layout:auto}
+table.upd td{vertical-align:top}
+.upd .new{color:var(--accent)}
+.upd-find .chip{font-size:var(--fs-s);padding:5px 12px;border-radius:var(--r-pill);background:transparent;color:var(--ink);border:1px solid var(--line)}
+.upd-find .chip.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}
+.upd-img{word-break:break-all}
+.upd-find{margin-bottom:.6rem}.upd-find .chips{display:flex;gap:.4rem;flex-wrap:wrap}
+.upd-choice{display:flex;gap:.4rem;flex-wrap:wrap;margin:0}.upd-choice select{max-width:14rem}
+.js .upd-save{display:none}
+@media (max-width:820px){
+  table.upd thead{display:none}
+  table.upd,table.upd tbody,table.upd td{display:block}
+  table.upd tr{display:block;border-bottom:1px solid var(--line);padding:.7rem 0}
+  table.upd tr[hidden]{display:none}
+  table.upd td{border:0;padding:.15rem 0}
+  table.upd td:empty{display:none}
+  table.upd td[data-h]::before{content:attr(data-h) ": ";color:var(--muted);font-size:.85em}
+}
 </style>
+<script src="{{asset "updates.js"}}" defer></script>
 {{end}}

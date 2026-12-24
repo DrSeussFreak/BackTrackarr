@@ -71,7 +71,7 @@ var allPerms = []Perm{
 	{"notifications", groupAdmin, "Notifications", "Discord channels and what is sent.", false},
 	{"frontarr", groupAdmin, "Frontarr", "Pair Frontarr and the things it uses.", false},
 	{"upgrades", groupAdmin, "Search for releases", "The Search for releases buttons and Settings › Upgrades.", false},
-	{"appupdates", groupAdmin, "App updates", "Update the Sonarr, Radarr and other *arr containers through Portainer.", false},
+	{"appupdates", groupAdmin, "App updates", "See every container Portainer runs, and update them.", false},
 	{"settings", groupAdmin, "Settings", "Settings, setup, connections and encryption.", false},
 }
 

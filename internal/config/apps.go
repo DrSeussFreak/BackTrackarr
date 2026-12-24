@@ -39,7 +39,7 @@ var fixedApps = []App{
 	{ID: "prowlarr", Name: "Prowlarr", Does: "Indexer problems on Health", Keys: []string{"PROWLARR_URL", "PROWLARR_API_KEY"}},
 	{ID: "bazarr", Name: "Bazarr", Does: "Missing subtitles on Health", Keys: []string{"BAZARR_URL", "BAZARR_API_KEY"}},
 	{ID: "sabnzbd", Name: "SABnzbd", Does: "Its download notices on Notifications", Keys: []string{"SABNZBD_URL", "SABNZBD_API_KEY"}},
-	{ID: "portainer", Name: "Portainer", Does: "Updates your *arr apps, on App updates", Keys: []string{"PORTAINER_URL", "PORTAINER_API_KEY"}},
+	{ID: "portainer", Name: "Portainer", Does: "Shows and updates your containers, on App updates", Keys: []string{"PORTAINER_URL", "PORTAINER_API_KEY"}},
 	{ID: "seerr", Name: "Jellyseerr or Overseerr", Does: "The Request button", Keys: []string{"SEERR_URL", "SEERR_API_KEY"}},
 	{ID: "tmdb", Name: "TMDB", Does: "Artwork, details and where to watch", Keys: []string{"TMDB_API_KEY", "STREAMING_REGION", "MY_STREAMING_SERVICES"}},
 	{ID: "omdb", Name: "OMDb", Does: "IMDb and Rotten Tomatoes ratings", Keys: []string{"OMDB_API_KEY"}},

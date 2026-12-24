@@ -9,16 +9,19 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
 
-// Updates for the *arr apps' containers. Each app is set to Ask me first,
-// Automatic or Off. An update waits while the app downloads, imports or runs
-// a task, the app's own backup is made first, and one app is updated at a time.
+// Updates for everything Portainer runs. Each container is set to Ask me
+// first, Automatic or Off, and one is updated at a time. For the connected
+// *arr apps an update also waits while the app downloads, imports or runs a
+// task, and the app's own backup is made first.
 
 const (
 	UpdateAsk  = "ask" // how every app starts
@@ -52,6 +55,19 @@ type AppUpdate struct {
 	Chosen string          `json:"-"` // the container picked by hand
 	Picks  []ContainerPick `json:"picks,omitempty"`
 
+	// From Portainer.
+	Server  string `json:"server,omitempty"`
+	Stack   string `json:"stack,omitempty"`
+	Image   string `json:"image,omitempty"` // its image's name and tag
+	State   string `json:"state,omitempty"` // "running", "exited"
+	Link    string `json:"link,omitempty"`  // its page in Portainer
+	Built   int64  `json:"built,omitempty"` // for images that don't tell their version
+	Latest  string `json:"latest,omitempty"`
+	LBuilt  int64  `json:"lbuilt,omitempty"`
+	ByHand  string `json:"by_hand,omitempty"`  // why it can't be updated from here
+	AskOnly string `json:"ask_only,omitempty"` // why it never updates by itself
+	Swap    string `json:"swap,omitempty"`     // the image being swapped in, kept in case this app restarts
+
 	Container string `json:"container,omitempty"` // "2/sonarr"
 	Where     string `json:"where,omitempty"`     // "sonarr on media-1"
 	Version   string `json:"version,omitempty"`
@@ -77,11 +93,114 @@ type ContainerPick struct{ Ref, Label string }
 func (u AppUpdate) Ready() bool { return u.Digest != "" }
 
 // Backup reports whether the app can back itself up before an update.
-func (u AppUpdate) Backup() bool { return u.Kind != "bazarr" && u.Kind != "mylar" }
+func (u AppUpdate) Backup() bool { return updAPI[u.Kind] != "" }
+
+// CanUpdate: there is a newer image, and nothing in the way of using it.
+func (u AppUpdate) CanUpdate() bool {
+	return u.Ready() && u.Problem == "" && u.ByHand == "" && u.Mode != UpdateOff && (u.State == "" || u.State == "running")
+}
 
 // wanted: the app has something new, so Automatic may go ahead. Bazarr and
 // Mylar3 don't say in a way that can be relied on, so any newer image counts.
-func (u AppUpdate) wanted() bool { return u.Offered != "" || !u.Backup() }
+func (u AppUpdate) wanted() bool {
+	return u.Offered != "" || !u.Backup() && (u.Version == "" || u.Latest == "" || u.Latest != u.Version)
+}
+
+// Wanted is for the page: is this more than the same version rebuilt?
+func (u AppUpdate) Wanted() bool { return u.wanted() }
+
+// containerKind is every container that isn't one of the connected *arr apps.
+const containerKind = "container"
+
+func isPortainer(image string) bool {
+	_, repo, _ := splitImage(image)
+	return strings.HasPrefix(repo, "portainer/")
+}
+
+// byHand says why a container can't be updated from here, "" when it can.
+func byHand(c runningContainer, l imageLook, all []runningContainer) string {
+	switch {
+	case isPortainer(c.Image):
+		return "This is Portainer's own. Upgrade it on its server; see the top of this page."
+	case c.Swarm:
+		return "It belongs to a Docker Swarm service. Update the service in Portainer."
+	case l.Remove:
+		return "It deletes itself when it stops, so it can't be swapped."
+	}
+	return sharesNetwork(c, all)
+}
+
+// askOnly says why a container is never updated without a yes.
+func askOnly(image string) string {
+	b := imageBase(image)
+	has := func(names ...string) bool {
+		for _, n := range names {
+			if strings.Contains(b, n) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("backtrackarr"):
+		return "This is BackTrackarr itself. It is away for a minute while it updates."
+	case has("postgres", "mariadb", "mysql", "mongo", "influxdb", "redis", "valkey", "elasticsearch", "timescale", "couchdb"):
+		return "A database. Back it up before you update it."
+	case b == "plex" || has("pms-docker"):
+		return "Updating Plex stops anything it is recording. It waits while someone is watching."
+	case has("swag", "nginx", "traefik", "caddy", "haproxy", "cloudflared", "tailscale", "wireguard", "gluetun", "socket-proxy", "pihole", "adguard"):
+		return "Other apps are reached through it, so they are cut off while it restarts."
+	}
+	return ""
+}
+
+// PortainerPart is Portainer itself, or its agent on one server.
+type PortainerPart struct {
+	Name    string `json:"name"`
+	Agent   bool   `json:"agent,omitempty"`
+	Version string `json:"version,omitempty"`
+	Latest  string `json:"latest,omitempty"`
+	Ready   bool   `json:"ready,omitempty"`
+	Note    string `json:"note,omitempty"`
+}
+
+const portainerPartsKV = "appupdates|portainer"
+
+// PortainerParts is what the last check found about Portainer and its agents.
+func (e *Engine) PortainerParts(ctx context.Context) []PortainerPart {
+	var l []PortainerPart
+	if v, _ := e.st.GetKV(ctx, portainerPartsKV); v != "" {
+		_ = json.Unmarshal([]byte(v), &l)
+	}
+	return l
+}
+
+func portainerParts(now, newer string, servers []portainerServer) []PortainerPart {
+	me := PortainerPart{Name: "Portainer server", Version: now, Latest: firstNonEmpty(newer, now), Ready: newer != ""}
+	if me.Ready {
+		me.Note = "Upgrade this first, then the agents."
+	}
+	out := []PortainerPart{me}
+	for _, s := range servers {
+		p := PortainerPart{Name: s.Name, Agent: true, Version: s.Agent, Latest: me.Latest}
+		switch {
+		case !s.HasOne:
+			p.Latest, p.Note = "", "Portainer reaches this one directly, so it has no agent."
+		case s.Agent == "":
+			p.Note = "Portainer doesn't know which version its agent is."
+		default:
+			p.Ready = olderVersion(s.Agent, me.Latest)
+			if p.Ready && me.Ready && !olderVersion(s.Agent, now) {
+				p.Note = "Upgrade the Portainer server first."
+			}
+		}
+		if s.Down {
+			p.Note = strings.TrimSpace("Portainer can't reach this server now. " + p.Note)
+		}
+		out = append(out, p)
+	}
+	return out
+}
 
 type updApp struct{ slot, kind, name, url, key string }
 
@@ -157,6 +276,8 @@ func (a updApp) call(ctx context.Context, method, path string, in, out any) erro
 // version is the version the app runs now.
 func (a updApp) version(ctx context.Context) (string, error) {
 	switch a.kind {
+	case containerKind:
+		return "", nil
 	case "bazarr":
 		var v struct {
 			Data struct {
@@ -295,6 +416,9 @@ func matchContainer(a updApp, alone bool, all []runningContainer) (best *running
 	host := strings.ToLower(u.Hostname())
 	top, tied := 0, false
 	for i, c := range all {
+		if !c.running() {
+			continue
+		}
 		image := c.Image
 		if j := strings.LastIndex(image, "/"); j >= 0 {
 			image = image[j+1:]
@@ -372,10 +496,30 @@ func (e *Engine) AppUpdates(ctx context.Context) []AppUpdate {
 		u := states[a.slot]
 		u.Slot, u.Kind, u.Name, u.Mode = a.slot, a.kind, a.name, modeOf(choices[a.slot].Mode)
 		u.Chosen = choices[a.slot].Container
-		if slot == a.slot {
-			u.Doing = doing
-		}
 		out = append(out, u)
+	}
+	// Then every other container, by name.
+	var rest []AppUpdate
+	for k, u := range states {
+		if u.Kind == containerKind {
+			u.Slot, u.Mode = k, modeOf(choices[k].Mode)
+			rest = append(rest, u)
+		}
+	}
+	sort.Slice(rest, func(i, j int) bool {
+		if a, b := strings.ToLower(rest[i].Name), strings.ToLower(rest[j].Name); a != b {
+			return a < b
+		}
+		return rest[i].Slot < rest[j].Slot
+	})
+	out = append(out, rest...)
+	for i := range out {
+		if out[i].AskOnly != "" && out[i].Mode == UpdateAuto {
+			out[i].Mode = UpdateAsk
+		}
+		if out[i].Slot == slot {
+			out[i].Doing = doing
+		}
 	}
 	return out
 }
@@ -390,13 +534,22 @@ func modeOf(s string) string {
 // SetAppUpdate saves an app's choice. An empty container finds it by itself.
 func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoice) error {
 	known := false
-	for _, a := range updApps() {
-		known = known || a.slot == slot
+	c.Mode = modeOf(c.Mode)
+	for _, u := range e.AppUpdates(ctx) {
+		if u.Slot != slot {
+			continue
+		}
+		known = true
+		if c.Mode == UpdateAuto && u.AskOnly != "" {
+			return errors.New(u.Name + " never updates by itself. " + strings.TrimSuffix(u.AskOnly, "."))
+		}
+		if u.Kind == containerKind {
+			c.Container = ""
+		}
 	}
 	if !known {
-		return errors.New("that app isn't connected")
+		return errors.New("that app isn't there any more")
 	}
-	c.Mode = modeOf(c.Mode)
 	e.updMu.Lock()
 	m := e.updateChoices(ctx)
 	moved := m[slot].Container != c.Container
@@ -424,7 +577,7 @@ func (e *Engine) ApproveUpdate(ctx context.Context, slot string, yes bool) error
 		if u.Slot != slot {
 			continue
 		}
-		if yes && (!u.Ready() || u.Mode == UpdateOff) {
+		if yes && !u.CanUpdate() {
 			return errors.New("there is no update ready for " + u.Name)
 		}
 		e.editUpdate(ctx, slot, func(s *AppUpdate) {
@@ -441,17 +594,61 @@ func (e *Engine) ApproveUpdate(ctx context.Context, slot string, yes bool) error
 	return errors.New("that app isn't connected")
 }
 
-// CheckAppUpdates looks for newer images for every app that isn't Off.
+// UpdateCheck says how the last look at Portainer went.
+type UpdateCheck struct {
+	Running bool
+	Problem string // why it couldn't look
+	Cert    string // the certificate to trust, when that is why
+}
+
+func (e *Engine) UpdateCheckState() UpdateCheck {
+	e.updMu.Lock()
+	defer e.updMu.Unlock()
+	return e.updCheck
+}
+
+// CheckAppUpdates looks at every container Portainer has: which version it
+// runs, and whether there is a newer one.
 func (e *Engine) CheckAppUpdates(ctx context.Context) error {
+	if !e.updLook.TryLock() {
+		return nil // someone else is looking
+	}
+	defer e.updLook.Unlock()
+	set := func(c UpdateCheck) { e.updMu.Lock(); e.updCheck = c; e.updMu.Unlock() }
+	set(UpdateCheck{Running: true})
+	err := e.checkAppUpdates(ctx)
+	var end UpdateCheck
+	var own *ErrOwnCert
+	switch {
+	case errors.As(err, &own):
+		end.Cert = own.Fingerprint
+	case err != nil:
+		end.Problem = plainPortainerError(err)
+	}
+	set(end)
+	return err
+}
+
+func (e *Engine) checkAppUpdates(ctx context.Context) error {
 	p, err := e.portainer(ctx)
 	if err != nil {
 		return err
 	}
-	all, down, err := p.containers(ctx)
+	all, servers, err := p.everything(ctx)
 	if err != nil {
 		return err
 	}
-	apps, choices := updApps(), e.updateChoices(ctx)
+	var down []string
+	gone := map[int]bool{}
+	for _, s := range servers {
+		if s.Down && s.Docker {
+			down = append(down, s.Name)
+			gone[s.ID] = true
+		}
+	}
+	e.updMu.Lock()
+	apps, choices, before := updApps(), e.updateChoices(ctx), e.updateStates(ctx)
+	e.updMu.Unlock()
 	kinds, claimed := map[string]int{}, map[string]int{}
 	for _, a := range apps {
 		kinds[a.kind]++
@@ -462,7 +659,7 @@ func (e *Engine) CheckAppUpdates(ctx context.Context) error {
 		if want := choices[a.slot].Container; want != "" {
 			c = nil
 			for i := range all {
-				if all[i].Ref() == want {
+				if all[i].Ref() == want && all[i].running() {
 					c = &all[i]
 				}
 			}
@@ -472,19 +669,55 @@ func (e *Engine) CheckAppUpdates(ctx context.Context) error {
 			claimed[c.Ref()]++
 		}
 	}
-	for _, a := range apps {
-		ch := choices[a.slot]
-		if modeOf(ch.Mode) == UpdateOff {
-			continue
+	// Every container once, a few at a time. Many share an image, so each
+	// name is looked up once per server.
+	looks := make([]AppUpdate, len(all))
+	var names sync.Map
+	newest := func(ctx context.Context, env int, ref string) (string, error) {
+		f, _ := names.LoadOrStore(strconv.Itoa(env)+" "+ref, sync.OnceValues(func() (string, error) { return p.newest(ctx, env, ref) }))
+		return f.(func() (string, error))()
+	}
+	known := map[string]AppUpdate{} // versions already looked up, by image
+	for _, u := range before {
+		if u.Digest != "" && (u.Latest != "" || u.LBuilt != 0) {
+			known[u.Image+"@"+u.Digest] = u
 		}
+	}
+	turn := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i := range all {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			looks[i] = e.lookAt(ctx, p, all[i], all, newest, known)
+		}()
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	byRef := map[string]AppUpdate{}
+	for i, c := range all {
+		byRef[c.Ref()] = looks[i]
+	}
+
+	next := map[string]AppUpdate{}
+	for _, a := range apps {
+		ch, c := choices[a.slot], found[a.slot]
 		u := AppUpdate{Checked: time.Now().Unix()}
+		if c != nil {
+			u = byRef[c.Ref()]
+		}
 		for _, c := range offers[a.slot] {
 			u.Picks = append(u.Picks, ContainerPick{c.Ref(), c.Name + " on " + c.EnvName})
 		}
-		c := found[a.slot]
-		var verr error
-		if u.Version, verr = a.version(ctx); verr == nil {
-			u.Offered, verr = a.offered(ctx, u.Version)
+		u.Slot, u.Kind, u.Name = a.slot, a.kind, a.name
+		v, verr := a.version(ctx)
+		if verr == nil {
+			u.Version = v
+			u.Offered, verr = a.offered(ctx, v)
 		}
 		switch {
 		case c != nil && claimed[c.Ref()] > 1:
@@ -498,41 +731,183 @@ func (e *Engine) CheckAppUpdates(ctx context.Context) error {
 			if len(down) > 0 {
 				u.Problem = "Not found. Portainer can't reach " + strings.Join(down, ", ") + "."
 			}
-		default:
-			u.Container, u.Where = c.Ref(), c.Name+" on "+c.EnvName
-			if why := sharesNetwork(*c, all); why != "" {
-				u.Problem = why
-				break
-			}
-			d, err := p.newerImage(ctx, *c)
-			if err != nil {
-				u.Problem = upperFirst(err.Error()) + "."
-			}
-			u.Digest = d
-		}
-		if verr != nil && u.Problem == "" {
+		case verr != nil && u.Problem == "":
 			u.Problem = a.name + " didn't answer, so it won't be updated until it does."
 		}
-		e.editUpdate(ctx, a.slot, func(s *AppUpdate) {
-			s.Picks, s.Container, s.Where, s.Version, s.Offered = u.Picks, u.Container, u.Where, u.Version, u.Offered
-			s.Digest, s.Problem, s.Checked = u.Digest, u.Problem, u.Checked
-			if s.Approved != s.Digest {
-				s.Approved, s.Waiting = "", "" // that yes was for another image
-			}
-		})
-		if u.Digest != "" && u.Problem == "" && modeOf(ch.Mode) == UpdateAsk && u.wantedBy(a.kind) {
-			what := "A newer version is ready."
-			if u.Offered != "" {
-				what = "Version " + u.Offered + " is out, and a newer container is ready. It runs " + u.Version + " now."
-			}
-			e.notifyOnce(ctx, "appupdate|"+a.slot+"|"+u.Digest, Notice{Event: "app_update", Title: a.name + " has an update", URL: "/updates",
-				Description: what + " Nothing changes until you press Update.", At: time.Now()})
+		next[a.slot] = u
+	}
+	for i, c := range all {
+		if claimed[c.Ref()] == 0 {
+			next[c.Ref()] = looks[i]
 		}
 	}
+	for k, u := range before { // a server that is off for now keeps its place
+		env, _, _ := strings.Cut(k, "/")
+		if id, err := strconv.Atoi(env); err == nil && u.Kind == containerKind && gone[id] && claimed[k] == 0 {
+			u.Problem = "Portainer can't reach " + u.Server + " now."
+			next[k] = u
+		}
+	}
+
+	e.updMu.Lock()
+	cur := e.updateStates(ctx) // approvals may have changed meanwhile
+	for k, u := range next {
+		s := cur[k]
+		u.Failed, u.LastAt, u.LastText, u.LastBad, u.Swap = s.Failed, s.LastAt, s.LastText, s.LastBad, s.Swap
+		if u.Digest != "" && s.Approved == u.Digest { // that yes was for this image
+			u.Approved, u.Waiting = s.Approved, s.Waiting
+		}
+		next[k] = u
+	}
+	b, _ := json.Marshal(next)
+	err = e.st.SetKV(ctx, appUpdateStateKV, string(b))
+	e.updMu.Unlock()
+	if err != nil {
+		return err
+	}
+	e.finishSwaps(ctx, next)
+
+	parts := e.PortainerParts(ctx)
+	if now, newer, err := p.ownVersion(ctx); err == nil {
+		parts = portainerParts(now, newer, servers)
+		b, _ := json.Marshal(parts)
+		_ = e.st.SetKV(ctx, portainerPartsKV, string(b))
+	}
+	e.announceUpdates(ctx, e.AppUpdates(ctx), parts)
 	return nil
 }
 
-func (u AppUpdate) wantedBy(kind string) bool { u.Kind = kind; return u.wanted() }
+// lookAt is one container: what it runs, and what it could.
+func (e *Engine) lookAt(ctx context.Context, p *portainer, c runningContainer, all []runningContainer,
+	newest func(context.Context, int, string) (string, error), known map[string]AppUpdate) AppUpdate {
+	u := AppUpdate{Slot: c.Ref(), Kind: containerKind, Name: c.Name, Container: c.Ref(), Where: c.Name + " on " + c.EnvName, Server: c.EnvName, Stack: c.Stack,
+		State: firstNonEmpty(c.State, "running"), Checked: time.Now().Unix(),
+		Link: p.base + "/#!/" + strconv.Itoa(c.Env) + "/docker/containers/" + c.ID}
+	l, err := p.look(ctx, c, newest)
+	u.Image, u.Version, u.Built, u.Digest = l.Ref, l.Version, l.Built, l.Newer
+	named := c
+	named.Image = l.Ref
+	u.ByHand, u.AskOnly = byHand(named, l, all), askOnly(l.Ref)
+	if err != nil {
+		u.Problem = upperFirst(err.Error()) + "."
+	}
+	switch k, ok := known[u.Image+"@"+u.Digest]; {
+	case u.Digest == "" && err == nil:
+		u.Latest, u.LBuilt = u.Version, u.Built
+	case u.Digest != "" && ok:
+		u.Latest, u.LBuilt = k.Latest, k.LBuilt
+	case u.Digest != "":
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if im, err := registryImage(cctx, l.Ref, u.Digest, l.like); err == nil {
+			u.Latest, u.LBuilt = im.version(l.Ref), im.built()
+		} else {
+			e.log.Debug("newest version not read", "image", l.Ref, "err", err)
+		}
+		cancel()
+	}
+	return u
+}
+
+// announceUpdates sends a notice for each update that is new since last time.
+// Many at once, as on the first look, share one.
+func (e *Engine) announceUpdates(ctx context.Context, apps []AppUpdate, parts []PortainerPart) {
+	type news struct{ name, line, text string }
+	var l []news
+	fresh := func(key string) bool {
+		if v, _ := e.st.GetKV(ctx, notifySentKey+key); v != "" {
+			return false
+		}
+		_ = e.st.SetKV(ctx, notifySentKey+key, strconv.FormatInt(time.Now().Unix(), 10))
+		return true
+	}
+	to := func(from, v string) string {
+		if v == "" || v == from {
+			return "a newer build"
+		}
+		if from == "" {
+			return v
+		}
+		return from + " to " + v
+	}
+	for _, p := range parts {
+		if !p.Ready || !fresh("updateready|portainer|"+p.Name+"|"+p.Latest) {
+			continue
+		}
+		name := p.Name
+		if p.Agent {
+			name = "Portainer's agent on " + p.Name
+		}
+		l = append(l, news{name, name + ": " + to(p.Version, p.Latest), "Version " + p.Latest + " is out. It runs " + p.Version + " now. " + firstNonEmpty(p.Note, "Upgrade it on its server.")})
+	}
+	for _, u := range apps {
+		if isPortainer(u.Image) { // told above, by its own version
+			continue
+		}
+		if !u.Ready() || u.Problem != "" || u.Mode == UpdateOff || !u.wanted() || u.State != "" && u.State != "running" || !fresh("updateready|"+u.Slot+"|"+u.Digest) {
+			continue
+		}
+		what := "A newer version is ready."
+		if v := firstNonEmpty(u.Offered, u.Latest); v != "" && v != u.Version {
+			what = "Version " + v + " is ready."
+			if u.Version != "" {
+				what += " It runs " + u.Version + " now."
+			}
+		}
+		next := " Nothing changes until you press Update."
+		if u.ByHand != "" {
+			next = " " + u.ByHand
+		} else if u.Mode == UpdateAuto {
+			next = " It updates by itself when it isn't busy."
+		}
+		l = append(l, news{u.Name, u.Name + ": " + to(u.Version, firstNonEmpty(u.Offered, u.Latest)), what + next})
+	}
+	if len(l) > 3 {
+		var lines []string
+		for i, n := range l {
+			if i == 25 {
+				lines = append(lines, "and "+strconv.Itoa(len(l)-i)+" more")
+				break
+			}
+			lines = append(lines, n.line)
+		}
+		e.Notify(Notice{Event: "update_ready", Title: strconv.Itoa(len(l)) + " updates are ready", URL: "/updates", Description: strings.Join(lines, "\n"), At: time.Now()})
+		return
+	}
+	for _, n := range l {
+		e.Notify(Notice{Event: "update_ready", Title: n.name + " has an update", URL: "/updates", Description: n.text, At: time.Now()})
+	}
+}
+
+// finishSwaps reports an update this app didn't see the end of, because it
+// was restarted meanwhile: its own update, most of all.
+func (e *Engine) finishSwaps(ctx context.Context, l map[string]AppUpdate) {
+	if !e.updRun.TryLock() { // an update is under way: it reports for itself
+		return
+	}
+	defer e.updRun.Unlock()
+	for slot, u := range l {
+		if u.Swap == "" || u.Problem != "" {
+			continue
+		}
+		ok := u.Digest != u.Swap
+		text := "Updated to " + firstNonEmpty(u.Version, "the newer build") + "."
+		if !ok {
+			text = "It still runs the old version. Look at it in Portainer."
+		}
+		e.editUpdate(ctx, slot, func(s *AppUpdate) {
+			s.LastAt, s.LastText, s.LastBad = time.Now().Unix(), text, !ok
+			if !ok {
+				s.Failed = s.Swap
+			}
+			s.Swap = ""
+		})
+		n := Notice{Event: "update_done", Title: u.Name + " was updated", URL: "/updates", Description: text, At: time.Now()}
+		if !ok {
+			n.Event, n.Title = "update_failed", u.Name+" wasn't updated"
+		}
+		e.Notify(n)
+	}
+}
 
 func upperFirst(s string) string {
 	if s == "" {
@@ -564,7 +939,7 @@ func (e *Engine) runAppUpdates(ctx context.Context) {
 	for {
 		next := ""
 		for _, u := range e.AppUpdates(ctx) {
-			if !u.Ready() || u.Problem != "" || u.Mode == UpdateOff || e.updTried[u.Slot] {
+			if !u.CanUpdate() || e.updTried[u.Slot] {
 				continue
 			}
 			if u.Approved == u.Digest || u.Mode == UpdateAuto && u.wanted() && u.Failed != u.Digest {
@@ -590,22 +965,49 @@ func (e *Engine) updating(slot, what string) {
 	e.updMu.Unlock()
 }
 
+// watching: is anyone playing something from Plex?
+func (e *Engine) watching(ctx context.Context) (string, error) {
+	if e.plex == nil {
+		return "", errors.New("Plex isn't connected")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	l, err := e.plex.Sessions(ctx)
+	if err == nil && len(l) > 0 {
+		return "for " + plural(len(l), "stream") + " to end", nil
+	}
+	return "", err
+}
+
 func (e *Engine) updateApp(ctx context.Context, slot string) {
 	var a updApp
+	var st AppUpdate
+	for _, u := range e.AppUpdates(ctx) {
+		if u.Slot == slot {
+			st, a = u, updApp{slot: slot, kind: containerKind, name: u.Name}
+		}
+	}
 	for _, x := range updApps() {
 		if x.slot == slot {
 			a = x
 		}
 	}
-	e.updMu.Lock()
-	st := e.updateStates(ctx)[slot]
-	e.updMu.Unlock()
 	if a.slot == "" {
 		return
 	}
 	e.updating(slot, "Checking that it isn't busy")
 	wait := func(why string) { e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Waiting = why }) }
-	why, err := a.busy(ctx)
+	why, err := "", error(nil)
+	base := imageBase(st.Image)
+	self := a.kind == containerKind && strings.Contains(base, "backtrackarr")
+	switch {
+	case a.kind != containerKind:
+		why, err = a.busy(ctx)
+	case base == "plex" || base == "pms-docker":
+		why, err = e.watching(ctx)
+	case self && e.Jobs != nil && e.Jobs.BlocksRestart():
+		why = "for a running job to finish"
+	}
 	if err != nil {
 		wait("for it to answer")
 		return
@@ -615,52 +1017,72 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 		return
 	}
 	wait("")
+	bg := context.WithoutCancel(ctx)
 	fail := func(what string) {
 		e.log.Warn("app update failed", "app", a.name, "why", what)
-		e.editUpdate(ctx, slot, func(u *AppUpdate) {
-			u.Failed, u.Approved, u.LastAt, u.LastText, u.LastBad = u.Digest, "", time.Now().Unix(), what, true
+		e.editUpdate(bg, slot, func(u *AppUpdate) {
+			u.Failed, u.Approved, u.Swap, u.LastAt, u.LastText, u.LastBad = st.Digest, "", "", time.Now().Unix(), what, true
 		})
-		e.Notify(Notice{Event: "app_update", Title: a.name + " wasn't updated", URL: "/updates", Description: what, At: time.Now(), Color: 0xf85149})
+		e.Notify(Notice{Event: "update_failed", Title: a.name + " wasn't updated", URL: "/updates", Description: what, At: time.Now()})
 	}
 	p, err := e.portainer(ctx)
 	if err != nil {
 		wait("for Portainer")
 		return
 	}
-	all, _, err := p.containers(ctx)
+	// find is the app's container as it is now.
+	find := func(ctx context.Context) (*runningContainer, []runningContainer, error) {
+		all, down, err := p.containers(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range all {
+			if all[i].Ref() == st.Container {
+				return &all[i], all, nil
+			}
+		}
+		if len(down) > 0 {
+			return nil, nil, errors.New("a server isn't answering")
+		}
+		return nil, all, nil
+	}
+	c, all, err := find(ctx)
 	if err != nil {
 		wait("for Portainer to answer")
 		return
 	}
-	var c *runningContainer
-	for i := range all {
-		if all[i].Ref() == st.Container {
-			c = &all[i]
-		}
-	}
-	if c == nil {
+	if c == nil || !c.running() {
 		fail("Its container isn't running any more. Nothing was changed.")
-		return
-	}
-	if why := sharesNetwork(*c, all); why != "" {
-		fail(why + " Nothing was changed.")
 		return
 	}
 	// It may have been updated by hand since the last look.
 	e.updating(slot, "Looking up the newest image")
-	d, err := p.newerImage(ctx, *c)
+	l, err := p.look(ctx, *c, p.newest)
 	if err != nil {
 		wait("for its newest image to be found")
 		return
 	}
-	if d != st.Digest {
-		e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Digest, u.Approved, u.Checked = d, "", time.Now().Unix() })
+	if l.Newer != st.Digest {
+		e.editUpdate(ctx, slot, func(u *AppUpdate) {
+			u.Digest, u.Approved, u.Latest, u.LBuilt, u.Checked = l.Newer, "", "", 0, time.Now().Unix()
+			if l.Newer == "" {
+				u.Version, u.Latest = firstNonEmpty(l.Version, u.Version), l.Version
+			}
+		})
 		return
 	}
-	if v, err := a.version(ctx); err == nil {
+	named := *c
+	named.Image = l.Ref
+	if why := byHand(named, l, all); why != "" {
+		fail(why + " Nothing was changed.")
+		return
+	}
+	if a.kind == containerKind {
+		st.Version = l.Version
+	} else if v, err := a.version(ctx); err == nil {
 		st.Version = v
 	}
-	if u := (AppUpdate{Kind: a.kind}); u.Backup() {
+	if (AppUpdate{Kind: a.kind}).Backup() {
 		e.updating(slot, "Backing up "+a.name+" first")
 		if err := a.backup(ctx); err != nil {
 			if ctx.Err() == nil {
@@ -671,35 +1093,77 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 	}
 	e.updating(slot, "Getting the new version and restarting "+a.name)
 	e.log.Info("updating app", "app", a.name, "container", c.Name, "server", c.EnvName)
+	// Kept first: updating BackTrackarr itself ends this very program.
+	e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Swap, u.Approved = st.Digest, "" })
 	// A shutdown of this app mustn't cut Portainer off halfway.
-	bg := context.WithoutCancel(ctx)
-	if err := p.recreate(bg, *c); err != nil {
-		fail(upperFirst(err.Error()) + ". Check " + a.name + " in Portainer: it puts the old container back when a new one won't start.")
+	var lost *url.Error
+	if err := p.recreate(bg, *c); err != nil && !errors.As(err, &lost) {
+		fail(upperFirst(strings.TrimSuffix(err.Error(), ".")) + ". Check " + a.name + " in Portainer: it puts the old container back when a new one won't start.")
 		return
+	} else if err != nil {
+		// Portainer finishes a swap even when nobody is listening, so what
+		// counts is what runs afterwards.
+		e.log.Info("lost Portainer during an update, watching for the result", "app", a.name)
 	}
 	e.updating(slot, "Waiting for "+a.name+" to come back")
-	now := ""
-	for end := time.Now().Add(appReturnWait); time.Now().Before(end); {
-		if now, err = a.version(bg); err == nil {
-			break
-		}
+	now, up, good := "", false, 0
+	for end := time.Now().Add(appReturnWait); time.Now().Before(end) && good < 2; {
 		if sleepCtx(ctx, appUpdatePoll) != nil {
-			break
+			return // Swap is still set, so the next check reports it
+		}
+		if c, _, err = find(bg); err != nil || c == nil {
+			good = 0
+			continue
+		}
+		up = c.running()
+		if a.kind != containerKind {
+			if now, err = a.version(bg); err == nil {
+				good = 2
+			}
+		} else if up && !strings.Contains(c.Status, "health: starting") && !strings.Contains(c.Status, "unhealthy") {
+			good++ // twice in a row: not one that keeps falling over
+		} else {
+			good = 0
 		}
 	}
-	if err != nil {
-		fail(a.name + "'s container was updated, but " + a.name + " hasn't answered since. Open Portainer and read its log.")
+	note := ""
+	if good < 2 {
+		if a.kind != containerKind || !up {
+			fail(a.name + "'s container was updated, but " + a.name + " hasn't answered since. Open Portainer and read its log.")
+			return
+		}
+		note = " Docker says it isn't healthy yet, so have a look at it."
+	}
+	after := imageLook{}
+	if c != nil {
+		after, err = p.look(bg, *c, p.newest)
+	}
+	if err == nil && after.Newer == st.Digest {
+		fail("It still runs the old version. Look at it in Portainer.")
 		return
 	}
-	text := "Updated from " + st.Version + " to " + now + "."
-	if now == st.Version {
-		text = "Its container was renewed. " + a.name + " itself is still " + now + "."
+	if a.kind == containerKind {
+		now = after.Version
 	}
+	text := "Its container was updated to the newer build."
+	if now != "" && st.Version != "" && now != st.Version {
+		text = "Updated from " + st.Version + " to " + now + "."
+	} else if now != "" {
+		text = "Its container was renewed. " + a.name + " itself is still " + now + "."
+		if st.Version == "" {
+			text = "Updated to " + now + "."
+		}
+	}
+	text += note
 	e.editUpdate(bg, slot, func(u *AppUpdate) {
-		u.Digest, u.Approved, u.Failed, u.Offered, u.Version = "", "", "", "", now
-		u.LastAt, u.LastText, u.LastBad = time.Now().Unix(), text, false
+		u.Digest, u.Approved, u.Failed, u.Offered, u.Swap, u.Version, u.Latest = "", "", "", "", "", now, now
+		u.Built, u.LBuilt = after.Built, after.Built
+		if c != nil {
+			u.Link = p.base + "/#!/" + strconv.Itoa(c.Env) + "/docker/containers/" + c.ID
+		}
+		u.LastAt, u.LastText, u.LastBad = time.Now().Unix(), text, note != ""
 	})
-	e.Notify(Notice{Event: "app_update", Title: a.name + " was updated", URL: "/updates", Description: text, At: time.Now()})
+	e.Notify(Notice{Event: "update_done", Title: a.name + " was updated", URL: "/updates", Description: text, At: time.Now()})
 }
 
 // RunAppUpdates checks every six hours, and every five minutes tries the
@@ -707,7 +1171,7 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 func (e *Engine) RunAppUpdates(ctx context.Context) {
 	var last time.Time
 	for {
-		if e.PortainerSet() && len(updApps()) > 0 {
+		if e.PortainerSet() {
 			if time.Since(last) >= appUpdateEvery {
 				last = time.Now()
 				if err := e.CheckAppUpdates(ctx); err != nil {

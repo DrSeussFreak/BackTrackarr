@@ -72,6 +72,7 @@ var funcs = template.FuncMap{
 		}
 		return time.Unix(unix, 0).Local().Format("2006-01-02 15:04")
 	},
+	"builton": func(unix int64) string { return time.Unix(unix, 0).Local().Format("2006-01-02") },
 	"hours": func(sec int64) string {
 		h := sec / 3600
 		if h >= 48 {

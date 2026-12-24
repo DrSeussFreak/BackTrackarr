@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
@@ -31,12 +32,14 @@ func TestAppUpdatesPage(t *testing.T) {
 	defer app.Close()
 	port := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch p := r.URL.Path; {
+		case p == "/api/system/version":
+			io.WriteString(w, `{"ServerVersion":"2.33.1","UpdateAvailable":true,"LatestVersion":"2.33.5"}`)
 		case p == "/api/endpoints":
 			io.WriteString(w, `[{"Id":1,"Name":"media","Type":1,"URL":"unix:///var/run/docker.sock"}]`)
 		case strings.HasSuffix(p, "/containers/json"):
-			io.WriteString(w, `[{"Id":"abc","Names":["/radarr"],"Image":"linuxserver/radarr"}]`)
+			io.WriteString(w, `[{"Id":"abc","Names":["/radarr"],"Image":"localhost:1/linuxserver/radarr"}]`)
 		case strings.HasSuffix(p, "/containers/abc/json"):
-			io.WriteString(w, `{"Image":"sha256:x","Config":{"Image":"linuxserver/radarr"}}`)
+			io.WriteString(w, `{"Image":"sha256:x","Config":{"Image":"localhost:1/linuxserver/radarr"}}`)
 		case strings.Contains(p, "/images/"):
 			io.WriteString(w, `{"RepoDigests":["linuxserver/radarr@sha256:old"]}`)
 		case strings.Contains(p, "/distribution/"):
@@ -77,8 +80,11 @@ func TestAppUpdatesPage(t *testing.T) {
 	if w := c.form("/updates/check", url.Values{}); w.Code != 303 {
 		t.Fatal(w.Code)
 	}
+	for i := 0; i < 500 && (eng.UpdateCheckState().Running || len(eng.PortainerParts(context.Background())) == 0); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
 	page := c.get("/updates").Body.String()
-	for _, want := range []string{"Version 5.2 is out", "radarr on media", `value="ask" checked`, ">Update</button>"} {
+	for _, want := range []string{"5.2", "radarr", `value="ask" selected`, ">Update</button>", "Portainer server", "2.33.5"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("missing %q in %s", want, page)
 		}
@@ -87,7 +93,7 @@ func TestAppUpdatesPage(t *testing.T) {
 		t.Fatal("a key is on the page")
 	}
 	c.form("/updates/app", url.Values{"slot": {"RADARR"}, "mode": {"off"}})
-	if page := c.get("/updates").Body.String(); !strings.Contains(page, `value="off" checked`) || strings.Contains(page, ">Update</button>") {
+	if page := c.get("/updates").Body.String(); !strings.Contains(page, `value="off" selected`) || strings.Contains(page, ">Update</button>") {
 		t.Fatal("Off not kept, or still offers Update")
 	}
 	if l := eng.AppUpdates(context.Background()); l[0].Mode != core.UpdateOff {
