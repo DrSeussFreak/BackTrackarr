@@ -41,6 +41,7 @@ func reportDates(r *http.Request, now time.Time) (from, to time.Time) {
 
 func (s *Server) apiReports(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	tm := newSteps()
 	p := permsOf(r)
 	from, to := reportDates(r, time.Now())
 	user := r.URL.Query().Get("user")
@@ -57,6 +58,16 @@ func (s *Server) apiReports(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	tm.mark("people")
+	// Sonarr and Radarr are asked for their disks meanwhile: they can take seconds.
+	disks := []core.Disk{}
+	asked := make(chan []core.Disk, 1)
+	if len(hidden) == 0 { // a disk's path can name a library
+		go func() { asked <- s.eng.Disks(ctx) }()
+	} else {
+		asked <- disks
+	}
+	q.Step = tm.mark
 	rep, err := s.st.Report(ctx, q)
 	if err != nil {
 		s.fail(w, err)
@@ -69,11 +80,11 @@ func (s *Server) apiReports(w http.ResponseWriter, r *http.Request) {
 	}
 	storage, ready := s.st.StorageNow(ctx, hidden)
 	out["storage"], out["storageReady"] = storage, ready
-	disks := []core.Disk{}
-	if len(hidden) == 0 { // a disk's path can name a library
-		disks = s.eng.Disks(ctx)
-	}
-	out["disks"] = disks
+	tm.mark("storage")
+	out["disks"] = <-asked
+	tm.mark("disks")
+	tm.header(w)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, out)
+	tm.logIfSlow(s.log, "reports")
 }

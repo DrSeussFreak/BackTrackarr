@@ -68,6 +68,7 @@ type ReportQuery struct {
 	Visible  []string // with User "", only these people (nil: everyone)
 	Loc      *time.Location
 	TopLimit int
+	Step     func(name string) // told as each part ends, to time them (may be nil)
 }
 
 type ReportRow struct {
@@ -258,8 +259,14 @@ func (s *Store) Report(ctx context.Context, q ReportQuery) (*Report, error) {
 		}
 		return q.Visible == nil || visible[strings.ToLower(user)]
 	}
+	step := q.Step
+	if step == nil {
+		step = func(string) {}
+	}
 	names := s.libraryNames(ctx)
+	step("libraries")
 	libOf := s.guidLibraries(ctx)
+	step("placing")
 
 	rs, err := s.DB.QueryContext(ctx, `SELECT p.watched_at, p.user, COALESCE(p.player,''), COALESCE(p.product,''), m.kind, m.title,
 		COALESCE(m.year,0), COALESCE(m.show_title,''), COALESCE(m.duration_s,0), COALESCE(m.plex_guid,''), m.id
@@ -376,15 +383,19 @@ func (s *Store) Report(ctx context.Context, q ReportQuery) (*Report, error) {
 	if len(r.Top) > q.TopLimit {
 		r.Top = r.Top[:q.TopLimit]
 	}
+	step("plays")
 	if err := s.reportStreams(ctx, q, shown, hide, r); err != nil {
 		return nil, err
 	}
+	step("streams")
 	if err := s.reportAdded(ctx, q, hide, names, r); err != nil {
 		return nil, err
 	}
+	step("added")
 	if err := s.reportNever(ctx, q, hide, names, r); err != nil {
 		return nil, err
 	}
+	step("never")
 	return r, nil
 }
 
@@ -504,11 +515,36 @@ func (s *Store) reportAdded(ctx context.Context, q ReportQuery, hide map[string]
 // reportNever: movies and shows in Plex nobody (or this person) has ever
 // played, the longest waiting first. Not limited to the dates.
 func (s *Store) reportNever(ctx context.Context, q ReportQuery, hide map[string]bool, names map[string]string, r *Report) error {
-	rs, err := s.DB.QueryContext(ctx, `SELECT pi.type, COALESCE(pi.title,''), COALESCE(pi.year,0), COALESCE(pi.section_id,''), COALESCE(pi.added_at,0)
-		FROM plex_items pi WHERE pi.deleted_at IS NULL AND pi.title IS NOT NULL AND (
-		 (pi.type='movie' AND NOT EXISTS (SELECT 1 FROM media m JOIN plays p ON p.media_id=m.id WHERE m.plex_guid=pi.guid AND (?1='' OR p.user=?1)))
-		 OR (pi.type='show' AND NOT EXISTS (SELECT 1 FROM media m JOIN plays p ON p.media_id=m.id WHERE m.kind='episode' AND m.show_title=pi.title AND (?1='' OR p.user=?1))))
-		ORDER BY pi.added_at, pi.title`, q.User)
+	// What has been played, read once: one look in the plays index per film
+	// and episode. Asking "has this been played?" title by title could read
+	// the whole history for each title nobody has watched, which took most of
+	// a minute on a long history.
+	seenFilm, seenShow := map[string]bool{}, map[string]bool{}
+	ws, err := s.DB.QueryContext(ctx, `SELECT m.kind, COALESCE(m.plex_guid,''), COALESCE(m.show_title,'') FROM media m
+		WHERE m.kind IN ('movie','episode') AND EXISTS (SELECT 1 FROM plays p WHERE p.media_id=m.id AND (?1='' OR p.user=?1))`, q.User)
+	if err != nil {
+		return err
+	}
+	for ws.Next() {
+		var kind, guid, show string
+		if err := ws.Scan(&kind, &guid, &show); err != nil {
+			ws.Close()
+			return err
+		}
+		if kind == "movie" {
+			if guid != "" {
+				seenFilm[guid] = true
+			}
+		} else if show != "" {
+			seenShow[show] = true
+		}
+	}
+	if err := ws.Close(); err != nil {
+		return err
+	}
+	rs, err := s.DB.QueryContext(ctx, `SELECT pi.type, COALESCE(pi.title,''), COALESCE(pi.year,0), COALESCE(pi.section_id,''), COALESCE(pi.added_at,0), COALESCE(pi.guid,'')
+		FROM plex_items pi WHERE pi.deleted_at IS NULL AND pi.title IS NOT NULL AND pi.type IN ('movie','show')
+		ORDER BY pi.added_at, pi.title`)
 	if err != nil {
 		return err
 	}
@@ -517,8 +553,12 @@ func (s *Store) reportNever(ctx context.Context, q ReportQuery, hide map[string]
 	seen := map[string]bool{}
 	for rs.Next() {
 		var it ReportItem
-		if err := rs.Scan(&it.Kind, &it.Title, &it.Year, &it.Section, &it.Added); err != nil {
+		var guid string
+		if err := rs.Scan(&it.Kind, &it.Title, &it.Year, &it.Section, &it.Added, &guid); err != nil {
 			return err
+		}
+		if it.Kind == "movie" && seenFilm[guid] || it.Kind == "show" && seenShow[it.Title] {
+			continue
 		}
 		if hide[it.Section] {
 			continue
