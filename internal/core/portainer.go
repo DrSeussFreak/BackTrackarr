@@ -117,7 +117,7 @@ func (p *portainer) call(ctx context.Context, wait time.Duration, method, path s
 	return p.send(ctx, wait, method, path, nil, in, out)
 }
 
-// send is call with extra headers. A *[]byte as out gets the answer as it is.
+// send is call with extra headers. A func(io.Reader) error as out reads the answer as it comes in.
 func (p *portainer) send(ctx context.Context, wait time.Duration, method, path string, extra map[string]string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -152,6 +152,9 @@ func (p *portainer) send(ctx context.Context, wait time.Duration, method, path s
 		return err
 	}
 	defer resp.Body.Close()
+	if read, ok := out.(func(io.Reader) error); ok && resp.StatusCode >= 200 && resp.StatusCode <= 299 {
+		return read(resp.Body)
+	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return err
@@ -171,10 +174,6 @@ func (p *portainer) send(ctx context.Context, wait time.Duration, method, path s
 			why = resp.Status
 		}
 		return fmt.Errorf("Portainer: %s", truncate(why, 300))
-	}
-	if raw, ok := out.(*[]byte); ok {
-		*raw = b
-		return nil
 	}
 	if out != nil {
 		return json.Unmarshal(b, out)
@@ -355,6 +354,7 @@ type imageLook struct {
 	Newer   string // the newer image, "" when up to date
 	Remove  bool   // it deletes itself when stopped
 	like    imageConfig
+	have    []string // what the running image is known by
 }
 
 // newerImage is the newer image a container could run, "" when it is up to date.
@@ -388,6 +388,11 @@ func (p *portainer) look(ctx context.Context, c runningContainer, newest func(co
 		return l, err
 	}
 	l.like, l.Version, l.Built = img.imageConfig, img.version(l.Ref), img.built()
+	for _, d := range img.RepoDigests {
+		if _, sum, ok := strings.Cut(d, "@"); ok {
+			l.have = append(l.have, sum)
+		}
+	}
 	if strings.Contains(l.Ref, "@sha256:") || strings.HasPrefix(l.Ref, "sha256:") || l.Ref == "" {
 		return l, errPinned
 	}
@@ -451,7 +456,7 @@ func (p *portainer) registryID(ctx context.Context, env int, ref string) (int, e
 // its saved sign-ins only to download, never to look, so it downloads the
 // newest image. That leaves running containers as they are.
 func (p *portainer) newestPrivate(ctx context.Context, env int, ref string) (string, error) {
-	host, repo, tag := splitImage(ref)
+	host, _, _ := splitImage(ref)
 	if host == "registry-1.docker.io" {
 		host = "docker.io"
 	}
@@ -462,21 +467,7 @@ func (p *portainer) newestPrivate(ctx context.Context, env int, ref string) (str
 	if id == 0 {
 		return "", errors.New("its image is private, or its registry didn't answer. If it is private, add a sign-in for " + host + " in Portainer, under Registries")
 	}
-	auth := base64.StdEncoding.EncodeToString([]byte(`{"registryId":` + strconv.Itoa(id) + `}`))
-	q := url.Values{"fromImage": {host + "/" + repo}, "tag": {tag}}
-	err = whenFree(ctx, func() error {
-		var b []byte
-		if err := p.send(ctx, 10*time.Minute, http.MethodPost, dockerPath(env, "images/create?"+q.Encode()), map[string]string{"X-Registry-Auth": auth}, nil, &b); err != nil {
-			return err
-		}
-		for _, line := range bytes.Split(b, []byte("\n")) { // it says how it went at the end, whatever the status
-			var m struct{ Error string }
-			if json.Unmarshal(line, &m) == nil && m.Error != "" {
-				return errors.New(m.Error)
-			}
-		}
-		return nil
-	})
+	err = p.pullAs(ctx, env, ref, id)
 	switch {
 	case err != nil && (usedUp(err) || registryBusy(err)):
 		return "", errors.New("its image registry has had too many requests for now. It is asked again at the next check")
@@ -563,12 +554,62 @@ func (p *portainer) newest(ctx context.Context, env int, ref string) (string, er
 	return dist.Descriptor.Digest, nil
 }
 
-// recreate pulls the image and swaps the container for one that uses it, with
-// the same settings. Portainer puts the old one back if the new one won't start.
+// recreate swaps the container for one from the image the server holds now,
+// with the same settings. The image is pulled first, by pull: Portainer's own
+// pull here takes a failed download for a good one, and gives up after a minute.
 func (p *portainer) recreate(ctx context.Context, c runningContainer) error {
-	// The image is fetched before anything is stopped, so a busy registry can be asked again.
+	return p.call(ctx, 20*time.Minute, http.MethodPost, "/api/docker/"+strconv.Itoa(c.Env)+"/containers/"+url.PathEscape(c.ID)+"/recreate", map[string]bool{"PullImage": false}, nil)
+}
+
+// start starts a stopped container.
+func (p *portainer) start(ctx context.Context, c runningContainer) error {
+	return p.call(ctx, time.Minute, http.MethodPost, dockerPath(c.Env, "containers/"+url.PathEscape(c.ID)+"/start"), nil, nil)
+}
+
+// pull downloads the newest image for ref to a server, with the sign-in saved
+// in Portainer when it has one for that registry. Containers stay as they are.
+func (p *portainer) pull(ctx context.Context, env int, ref string) error {
+	id, err := p.registryID(ctx, env, ref)
+	if err != nil {
+		id = 0
+	}
+	if id != 0 {
+		if err = p.pullAs(ctx, env, ref, id); err == nil || usedUp(err) || registryBusy(err) || ctx.Err() != nil {
+			return err
+		}
+		// An old sign-in must not get in the way of a public image.
+		if p.pullAs(ctx, env, ref, 0) == nil {
+			return nil
+		}
+		return err
+	}
+	return p.pullAs(ctx, env, ref, 0)
+}
+
+func (p *portainer) pullAs(ctx context.Context, env int, ref string, registry int) error {
+	host, repo, tag := splitImage(ref)
+	if host == "registry-1.docker.io" {
+		host = "docker.io"
+	}
+	extra := map[string]string{}
+	if registry != 0 {
+		extra["X-Registry-Auth"] = base64.StdEncoding.EncodeToString([]byte(`{"registryId":` + strconv.Itoa(registry) + `}`))
+	}
+	q := url.Values{"fromImage": {host + "/" + repo}, "tag": {tag}}
 	return whenFree(ctx, func() error {
-		return p.call(ctx, 20*time.Minute, http.MethodPost, "/api/docker/"+strconv.Itoa(c.Env)+"/containers/"+url.PathEscape(c.ID)+"/recreate", map[string]bool{"PullImage": true}, nil)
+		return p.send(ctx, 30*time.Minute, http.MethodPost, dockerPath(env, "images/create?"+q.Encode()), extra, nil, func(body io.Reader) error {
+			for d := json.NewDecoder(body); ; { // a failed download is told here, after a good status
+				var m struct{ Error string }
+				switch err := d.Decode(&m); {
+				case err == io.EOF:
+					return nil
+				case err != nil:
+					return err
+				case m.Error != "":
+					return errors.New(m.Error)
+				}
+			}
+		})
 	})
 }
 

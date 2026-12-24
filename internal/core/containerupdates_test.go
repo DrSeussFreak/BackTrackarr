@@ -46,6 +46,8 @@ type dock struct {
 	private   string // the registries in Portainer; set, every image is private
 	auth      string // the sign-in named in a download
 	pullSays  string
+	pulled    map[string]bool
+	stopFails bool // stops the old container, then fails
 }
 
 // A registry that is busy for a moment is asked again; one whose allowance is spent isn't.
@@ -118,6 +120,42 @@ func TestPrivateImage(t *testing.T) {
 	}
 }
 
+// An app is only restarted once its new image is really on the server, and is
+// started again when Portainer stops it and then fails.
+func TestUpdateGetsTheNewImage(t *testing.T) {
+	old := busyWaits
+	busyWaits = []time.Duration{time.Millisecond}
+	t.Cleanup(func() { busyWaits = old })
+	for name, c := range map[string]struct {
+		set   func(*dock)
+		swaps string
+		says  string
+		waits string
+	}{
+		"download refused":   {func(d *dock) { d.pullSays = `{"error":"no space left on device"}` }, "", "no space left on device). Nothing was changed.", ""},
+		"nothing downloaded": {func(d *dock) { d.pullSays = "nothing" }, "", "still has the old one. Nothing was changed.", ""},
+		"registry busy":      {func(d *dock) { d.pullSays = `{"error":"toomanyrequests: slow down"}` }, "", "", "too many requests"},
+		"stop fails":         {func(d *dock) { d.stopFails = true }, "", "Portainer lost its connection to media halfway. app still runs the old version.", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, e := newDock(t, map[string]*box{"app": {image: "x/app", state: "running", old: true}})
+			look(t, e)
+			d.set(func() { c.set(d) })
+			approve(e, "2/app")
+			e.runAppUpdates(context.Background())
+			u := named(t, e, "2/app")
+			if d.swaps() != c.swaps || u.LastBad != (c.says != "") || !strings.Contains(u.LastText, c.says) || !strings.Contains(u.Waiting, c.waits) {
+				t.Errorf("swapped %q, says %q, waits %q", d.swaps(), u.LastText, u.Waiting)
+			}
+			d.set(func() {
+				if d.boxes["app"].state != "running" {
+					t.Error("the app was left stopped")
+				}
+			})
+		})
+	}
+}
+
 func (d *dock) set(fn func()) { d.mu.Lock(); fn(); d.mu.Unlock() }
 
 func (d *dock) swaps() string {
@@ -128,7 +166,7 @@ func (d *dock) swaps() string {
 
 func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 	t.Helper()
-	d := &dock{boxes: boxes, server: `{"ServerVersion":"2.33.1","UpdateAvailable":true,"LatestVersion":"2.33.5"}`}
+	d := &dock{boxes: boxes, pulled: map[string]bool{}, server: `{"ServerVersion":"2.33.1","UpdateAvailable":true,"LatestVersion":"2.33.5"}`}
 	settings := func(version string) string {
 		return `{"architecture":"amd64","os":"linux","created":"2026-01-02T03:04:05Z","config":{"Labels":{"org.opencontainers.image.version":"` + version + `"}}}`
 	}
@@ -150,17 +188,35 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 			io.WriteString(w, "["+strings.Join(l, ",")+"]")
 		case p == "/api/endpoints/1/docker/containers/json":
 			io.WriteString(w, `[]`)
+		case strings.HasSuffix(p, "/start") && r.Method == http.MethodPost:
+			d.boxes[part[6]].state = "running"
+			w.WriteHeader(204)
 		case strings.HasPrefix(p, "/api/endpoints/2/docker/containers/"):
 			b := d.boxes[part[6]]
 			fmt.Fprintf(w, `{"Image":%q,"Config":{"Image":%q}}`, part[6], b.image)
 		case p == "/api/endpoints/2/registries":
-			io.WriteString(w, d.private)
+			io.WriteString(w, firstNonEmpty(d.private, "[]"))
 		case p == "/api/endpoints/2/docker/images/create":
 			b, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-Registry-Auth"))
 			d.auth = string(b) + " " + r.URL.Query().Get("fromImage") + " " + r.URL.Query().Get("tag")
+			if !strings.Contains(d.pullSays, "error") && d.pullSays != "nothing" {
+				h, repo, tag := splitImage(r.URL.Query().Get("fromImage") + ":" + r.URL.Query().Get("tag"))
+				d.pulled[h+repo+tag] = true
+			}
+			if d.pullSays == "nothing" {
+				return
+			}
 			io.WriteString(w, `{"status":"Pulling"}`+"\n"+firstNonEmpty(d.pullSays, `{"status":"Done"}`)+"\n")
-		case strings.HasPrefix(p, "/api/endpoints/2/docker/images/ghcr.io/"):
-			io.WriteString(w, `{"RepoDigests":["x@sha256:secret"],`+settings("3.0")[1:])
+		case strings.HasPrefix(p, "/api/endpoints/2/docker/images/") && d.boxes[part[6]] == nil: // by name: what was pulled last
+			h, repo, tag := splitImage(strings.TrimSuffix(strings.TrimPrefix(p, "/api/endpoints/2/docker/images/"), "/json"))
+			switch {
+			case !d.pulled[h+repo+tag]:
+				io.WriteString(w, `{"RepoDigests":["x@sha256:old"],`+settings("1.0")[1:])
+			case d.private != "":
+				io.WriteString(w, `{"RepoDigests":["x@sha256:secret"],`+settings("3.0")[1:])
+			default:
+				io.WriteString(w, `{"RepoDigests":["x@sha256:new"],`+settings("2.0")[1:])
+			}
 		case d.private != "" && strings.Contains(p, "/docker/distribution/"):
 			w.WriteHeader(401)
 			io.WriteString(w, `{"message":"errors: denied: denied"}`)
@@ -171,7 +227,7 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 				digest, version = "sha256:old", "1.0"
 			}
 			io.WriteString(w, `{"RepoDigests":["x@`+digest+`"],`+settings(version)[1:])
-		case d.busy > 0 && (strings.Contains(p, "/docker/distribution/") || strings.HasSuffix(p, "/recreate")):
+		case d.busy > 0 && strings.Contains(p, "/docker/distribution/"):
 			d.busy--
 			w.WriteHeader(500)
 			io.WriteString(w, `{"message":"`+firstNonEmpty(d.why, "toomanyrequests: retry-after: 471.055µs, allowed: 44000/minute")+`"}`)
@@ -179,6 +235,17 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 			io.WriteString(w, `{"Descriptor":{"digest":"sha256:new"}}`)
 		case strings.HasSuffix(p, "/recreate"):
 			n := part[5]
+			var in struct{ PullImage bool }
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if h, repo, tag := splitImage(d.boxes[n].image); in.PullImage || !d.pulled[h+repo+tag] {
+				t.Errorf("%s was swapped without its new image", n)
+			}
+			if d.stopFails {
+				d.boxes[n].state = "exited"
+				w.WriteHeader(500)
+				io.WriteString(w, `{"message":"Error recreating container","details":"stop container error: error during connect: Post \"https://x/stop\": EOF"}`)
+				return
+			}
 			d.recreated = append(d.recreated, n)
 			if !d.noSwap {
 				d.boxes[n].old = false

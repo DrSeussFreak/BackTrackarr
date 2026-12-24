@@ -20,14 +20,14 @@ const oldImg, newImg = "sha256:1111", "sha256:2222"
 
 // updStand is a pretend Sonarr and a pretend Portainer that runs it.
 type updStand struct {
-	mu                       sync.Mutex
-	queue, commands, updates string
-	image, registry, version string
-	containers               string
-	backup                   string // what the backup ends as
-	recreateFails, neverBack bool
-	calls                    []string
-	sonarr, port             *httptest.Server
+	mu                               sync.Mutex
+	queue, commands, updates         string
+	image, registry, version         string
+	containers                       string
+	backup                           string // what the backup ends as
+	recreateFails, neverBack, pulled bool
+	calls                            []string
+	sonarr, port                     *httptest.Server
 }
 
 func (s *updStand) did(what string) int {
@@ -102,11 +102,16 @@ func newUpdStand(t *testing.T) (*updStand, *Engine) {
 			io.WriteString(w, `{"RepoDigests":["lscr.io/linuxserver/sonarr@`+s.image+`"]}`)
 		case "GET /api/endpoints/2/docker/distribution/lscr.io/linuxserver/sonarr:latest/json":
 			io.WriteString(w, `{"Descriptor":{"digest":"`+s.registry+`"}}`)
+		case "POST /api/endpoints/2/docker/images/create":
+			s.pulled = true
+			io.WriteString(w, `{"status":"Pull complete"}`)
+		case "GET /api/endpoints/2/docker/images/lscr.io/linuxserver/sonarr:latest/json":
+			io.WriteString(w, `{"RepoDigests":["lscr.io/linuxserver/sonarr@`+s.registry+`"]}`)
 		case "POST /api/docker/2/containers/abc/recreate":
 			var in struct{ PullImage bool }
-			if json.NewDecoder(r.Body).Decode(&in); !in.PullImage || s.recreateFails {
+			if json.NewDecoder(r.Body).Decode(&in); in.PullImage || !s.pulled || s.recreateFails {
 				w.WriteHeader(500)
-				io.WriteString(w, `{"message":"Error recreating container","details":"pull image error"}`)
+				io.WriteString(w, `{"message":"Error recreating container","details":"create container error"}`)
 				return
 			}
 			s.image, s.version = s.registry, "4.0.2"
@@ -250,7 +255,7 @@ func TestUpdateFailures(t *testing.T) {
 		says     string
 	}{
 		"backup":     {func(s *updStand) { s.backup = "failed" }, 0, "couldn't be backed up first"},
-		"recreate":   {func(s *updStand) { s.recreateFails = true }, 1, "pull image error"},
+		"recreate":   {func(s *updStand) { s.recreateFails = true }, 1, "create container error"},
 		"never back": {func(s *updStand) { s.neverBack = true }, 1, "hasn't answered since"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -372,7 +377,7 @@ func TestUpdateNotices(t *testing.T) {
 	}{
 		"ask":  {UpdateAsk, false, []string{"has an update", "Nothing changes until you press Update"}},
 		"auto": {UpdateAuto, false, []string{"has an update", "It updates by itself", "was updated", "from 4.0.1 to 4.0.2"}},
-		"fail": {UpdateAuto, true, []string{"has an update", "wasn't updated", "pull image error"}},
+		"fail": {UpdateAuto, true, []string{"has an update", "wasn't updated", "create container error"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, e := newUpdStand(t)

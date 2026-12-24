@@ -989,6 +989,42 @@ func (e *Engine) watching(ctx context.Context) (string, error) {
 	return "", err
 }
 
+// stillRuns is called when a swap failed. Portainer puts the old container
+// back when a new one won't start, but not when stopping the old one is what
+// went wrong: then it is started again here. It says how the app is now.
+func (e *Engine) stillRuns(ctx context.Context, p *portainer, was runningContainer, name string) string {
+	up := 0
+	for try := 0; try < 10; try++ {
+		if try > 0 && sleepCtx(ctx, appUpdatePoll) != nil {
+			break
+		}
+		all, _, err := p.containers(ctx)
+		if err != nil {
+			continue
+		}
+		var c *runningContainer
+		for i := range all {
+			if all[i].Env == was.Env && (all[i].ID == was.ID || all[i].Name == was.Name && all[i].running()) {
+				c = &all[i]
+				break
+			}
+		}
+		switch {
+		case c == nil:
+		case c.running():
+			if up++; up == 5 { // a stop that was asked for can take a moment
+				return name + " still runs the old version."
+			}
+		case c.ID == was.ID && c.Name == was.Name:
+			up = 0
+			if err := p.start(ctx, *c); err != nil {
+				e.log.Warn("app not started again", "app", name, "err", err)
+			}
+		}
+	}
+	return name + " may be stopped. Open Portainer and start it."
+}
+
 func (e *Engine) updateApp(ctx context.Context, slot string) {
 	var a updApp
 	var st AppUpdate
@@ -1007,23 +1043,27 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 	}
 	e.updating(slot, "Checking that it isn't busy")
 	wait := func(why string) { e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Waiting = why }) }
-	why, err := "", error(nil)
 	base := imageBase(st.Image)
 	self := a.kind == containerKind && strings.Contains(base, "backtrackarr")
-	switch {
-	case a.kind != containerKind:
-		why, err = a.busy(ctx)
-	case base == "plex" || base == "pms-docker":
-		why, err = e.watching(ctx)
-	case self && e.Jobs != nil && e.Jobs.BlocksRestart():
-		why = "for a running job to finish"
+	busy := func() bool {
+		why, err := "", error(nil)
+		switch {
+		case a.kind != containerKind:
+			why, err = a.busy(ctx)
+		case base == "plex" || base == "pms-docker":
+			why, err = e.watching(ctx)
+		case self && e.Jobs != nil && e.Jobs.BlocksRestart():
+			why = "for a running job to finish"
+		}
+		if err != nil {
+			why = "for it to answer"
+		}
+		if why != "" {
+			wait(why)
+		}
+		return why != ""
 	}
-	if err != nil {
-		wait("for it to answer")
-		return
-	}
-	if why != "" {
-		wait(why)
+	if busy() {
 		return
 	}
 	wait("")
@@ -1058,6 +1098,7 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 	}
 	c, all, err := find(ctx)
 	if err != nil {
+		e.log.Warn("app update waits: Portainer didn't answer", "app", a.name, "err", err)
 		wait("for Portainer to answer")
 		return
 	}
@@ -1087,6 +1128,30 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 		fail(why + " Nothing was changed.")
 		return
 	}
+	// Get the new image and see that it is there, while the app still runs.
+	e.updating(slot, "Downloading the new image")
+	if err := p.pull(ctx, c.Env, l.Ref); err != nil {
+		switch {
+		case ctx.Err() != nil: // stopping: it goes on after the restart
+		case usedUp(err) || registryBusy(err):
+			wait("for its image registry, which has had too many requests for now")
+		default:
+			fail("The new image couldn't be downloaded (" + strings.TrimSuffix(plainPortainerError(err), ".") + "). Nothing was changed.")
+		}
+		return
+	}
+	got, _, err := p.localImage(ctx, c.Env, l.Ref)
+	if err != nil {
+		wait("for Portainer to answer")
+		return
+	}
+	if !slices.Contains(got, l.Newer) && (len(got) == 0 || slices.ContainsFunc(got, func(d string) bool { return slices.Contains(l.have, d) })) {
+		fail("Portainer said it downloaded the new image, but the server still has the old one. Nothing was changed.")
+		return
+	}
+	if busy() { // the download can take a while
+		return
+	}
 	if a.kind == containerKind {
 		st.Version = l.Version
 	} else if v, err := a.version(ctx); err == nil {
@@ -1101,14 +1166,19 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 			return
 		}
 	}
-	e.updating(slot, "Getting the new version and restarting "+a.name)
+	e.updating(slot, "Restarting "+a.name+" with the new image")
 	e.log.Info("updating app", "app", a.name, "container", c.Name, "server", c.EnvName)
 	// Kept first: updating BackTrackarr itself ends this very program.
 	e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Swap, u.Approved = st.Digest, "" })
 	// A shutdown of this app mustn't cut Portainer off halfway.
 	var lost *url.Error
 	if err := p.recreate(bg, *c); err != nil && !errors.As(err, &lost) {
-		fail(upperFirst(strings.TrimSuffix(err.Error(), ".")) + ". Check " + a.name + " in Portainer: it puts the old container back when a new one won't start.")
+		e.updating(slot, "Making sure "+a.name+" still runs")
+		what := upperFirst(strings.TrimSuffix(err.Error(), "."))
+		if strings.Contains(err.Error(), "error during connect") { // names a long address
+			what = "Portainer lost its connection to " + c.EnvName + " halfway"
+		}
+		fail(what + ". " + e.stillRuns(bg, p, *c, a.name))
 		return
 	} else if err != nil {
 		// Portainer finishes a swap even when nobody is listening, so what

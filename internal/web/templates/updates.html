@@ -61,14 +61,15 @@
     <input type="search" id="upd-q" placeholder="Search containers" aria-label="Search containers">
     {{if gt (len .Servers) 1}}<select id="upd-server" aria-label="Server"><option value="">Every server</option>{{range .Servers}}<option>{{.}}</option>{{end}}</select>{{end}}
   </div>
-  <table class="upd">
+  <table class="upd upd-apps">
+    <colgroup><col class="c-app"><col class="c-ver"><col class="c-ver"><col><col class="c-mode"><col class="c-go"></colgroup>
     <thead><tr><th>App</th><th>You have</th><th>Newest</th><th>Status</th><th>When there is an update</th><th></th></tr></thead>
     <tbody>{{range .Rows}}{{$a := .}}
     <tr id="{{.Slot}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Image}} {{.Server}} {{.Stack}}">
       <td><b>{{.Name}}</b>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Name}} in Portainer" aria-label="Open {{.Name}} in Portainer">↗</a>{{end}}
-        <div class="muted small">{{with .Server}}{{.}}{{end}}{{with .Image}} · <span class="upd-img">{{.}}</span>{{end}}</div></td>
-      <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built {{builton .Built}}</span>{{else}}<span class="muted">not told</span>{{end}}</td>
-      <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built {{builton .LBuilt}}{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built {{builton .LBuilt}}</span>{{else}}<span class="muted">not told</span>{{end}}</td>
+        {{with .Server}}<div class="muted small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}</td>
+      <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
+      <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td class="upd-state">
         {{if .Doing}}<b>{{.Doing}}…</b>
         {{else if .Problem}}<span class="warn small">▲ {{.Problem}}</span>
@@ -107,25 +108,31 @@
 {{else if .Look.Running}}<p class="muted">Looking at every container. The first time can take a few minutes.</p>
 {{else}}<p class="muted">Nothing to show yet. Press <b>Check now</b>.</p>{{end}}
 <p class="muted small"><b>Newest</b> is the newest build of the tag each container follows, such as <code>latest</code>. A container on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
-<p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. If a new container won't start, Portainer puts the old one back. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
+<p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. Every update downloads the new image first and checks that it arrived; only then does the app restart. If a new container won't start, the old one is put back. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
 {{end}}
 <style>
 table.upd{width:100%;table-layout:auto}
-table.upd td{vertical-align:top}
+table.upd td{vertical-align:top;overflow-wrap:anywhere}
+table.upd-apps{table-layout:fixed}
+.upd-apps .c-app{width:25%}.upd-apps .c-ver{width:12%}.upd-apps .c-mode{width:178px}.upd-apps .c-go{width:98px}
+.upd-apps td:last-child{text-align:right}
+.upd .nb{white-space:nowrap}
 .upd .new{color:var(--accent)}
 .upd-find .chip{font-size:var(--fs-s);padding:5px 12px;border-radius:var(--r-pill);background:transparent;color:var(--ink);border:1px solid var(--line)}
 .upd-find .chip.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}
-.upd-img{word-break:break-all}
 .upd-find{margin-bottom:.6rem}.upd-find .chips{display:flex;gap:.4rem;flex-wrap:wrap}
-.upd-choice{display:flex;gap:.4rem;flex-wrap:wrap;margin:0}.upd-choice select{max-width:14rem}
+.upd-choice{display:flex;gap:.4rem;flex-wrap:wrap;margin:0}.upd-choice select{width:100%;min-width:0;text-overflow:ellipsis}
 .js .upd-save{display:none}
-@media (max-width:820px){
+@media (max-width:900px){
   table.upd thead{display:none}
   table.upd,table.upd tbody,table.upd td{display:block}
   table.upd tr{display:block;border-bottom:1px solid var(--line);padding:.7rem 0}
   table.upd tr[hidden]{display:none}
   table.upd td{border:0;padding:.15rem 0}
   table.upd td:empty{display:none}
+  table.upd colgroup{display:none}
+  .upd-apps td:last-child{text-align:left}
+  .upd-choice select{width:auto;max-width:100%}
   table.upd td[data-h]::before{content:attr(data-h) ": ";color:var(--muted);font-size:.85em}
 }
 </style>
