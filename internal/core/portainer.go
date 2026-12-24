@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -393,6 +394,40 @@ func (p *portainer) look(ctx context.Context, c runningContainer, newest func(co
 	return l, nil
 }
 
+// usedUp: a registry's allowance is spent, as Docker Hub's is for some hours.
+func usedUp(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "pull rate limit")
+}
+
+// registryBusy: the registry turned the request away for a moment. GitHub's
+// does this to a few requests in any burst, and is free again at once.
+func registryBusy(err error) bool {
+	if err == nil || usedUp(err) {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "toomanyrequests") || strings.Contains(s, "too many requests")
+}
+
+var busyWaits = []time.Duration{time.Second, 3 * time.Second, 8 * time.Second} // shorter in tests
+
+// whenFree does fn, and again after a short wait while the registry is busy.
+func whenFree(ctx context.Context, fn func() error) error {
+	err := fn()
+	for _, w := range busyWaits {
+		if !registryBusy(err) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(w + time.Duration(rand.Int64N(int64(w)))): // spread out, so they don't all return together
+		}
+		err = fn()
+	}
+	return err
+}
+
 // newest asks the image's registry, through the server, what a name points to.
 func (p *portainer) newest(ctx context.Context, env int, ref string) (string, error) {
 	var dist struct {
@@ -400,8 +435,14 @@ func (p *portainer) newest(ctx context.Context, env int, ref string) (string, er
 			Digest string `json:"digest"`
 		}
 	}
-	if err := p.call(ctx, 45*time.Second, http.MethodGet, dockerPath(env, "distribution/"+ref+"/json"), nil, &dist); err != nil {
-		return "", errors.New("its newest image couldn't be looked up (a private image, or its registry is busy)")
+	err := whenFree(ctx, func() error {
+		return p.call(ctx, 45*time.Second, http.MethodGet, dockerPath(env, "distribution/"+ref+"/json"), nil, &dist)
+	})
+	switch {
+	case err != nil && (usedUp(err) || registryBusy(err)):
+		return "", errors.New("its image registry has had too many requests for now. It is asked again at the next check")
+	case err != nil:
+		return "", errors.New("its newest image couldn't be looked up. It may be a private image")
 	}
 	if !strings.HasPrefix(dist.Descriptor.Digest, "sha256:") {
 		return "", errors.New("its newest image couldn't be looked up")
@@ -412,7 +453,10 @@ func (p *portainer) newest(ctx context.Context, env int, ref string) (string, er
 // recreate pulls the image and swaps the container for one that uses it, with
 // the same settings. Portainer puts the old one back if the new one won't start.
 func (p *portainer) recreate(ctx context.Context, c runningContainer) error {
-	return p.call(ctx, 20*time.Minute, http.MethodPost, "/api/docker/"+strconv.Itoa(c.Env)+"/containers/"+url.PathEscape(c.ID)+"/recreate", map[string]bool{"PullImage": true}, nil)
+	// The image is fetched before anything is stopped, so a busy registry can be asked again.
+	return whenFree(ctx, func() error {
+		return p.call(ctx, 20*time.Minute, http.MethodPost, "/api/docker/"+strconv.Itoa(c.Env)+"/containers/"+url.PathEscape(c.ID)+"/recreate", map[string]bool{"PullImage": true}, nil)
+	})
 }
 
 func (e *Engine) testPortainer(t *connRun, b, k string) {

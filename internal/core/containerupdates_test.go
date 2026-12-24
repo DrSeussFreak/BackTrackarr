@@ -40,6 +40,49 @@ type dock struct {
 	noSwap    bool // says it worked, and changed nothing
 	after     string
 	server    string
+	busy      int // refusals left from a busy registry
+	why       string
+}
+
+// A registry that is busy for a moment is asked again; one whose allowance is spent isn't.
+func TestBusyRegistry(t *testing.T) {
+	old := busyWaits
+	busyWaits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { busyWaits = old })
+	for _, c := range []struct {
+		busy    int
+		why     string
+		problem string
+		left    int
+	}{
+		{busy: 3},
+		{busy: 9, problem: "too many requests", left: 5},
+		{busy: 9, why: "toomanyrequests: You have reached your unauthenticated pull rate limit.", problem: "too many requests", left: 8},
+	} {
+		d, e := newDock(t, map[string]*box{"tool": {image: "ghcr.io/example/tool:latest", state: "running", old: true}})
+		d.set(func() { d.busy, d.why = c.busy, c.why })
+		look(t, e)
+		u := e.AppUpdates(context.Background())
+		if len(u) != 1 {
+			t.Fatalf("%d rows", len(u))
+		}
+		if c.problem == "" && (u[0].Problem != "" || u[0].Digest == "") || c.problem != "" && !strings.Contains(u[0].Problem, c.problem) {
+			t.Errorf("busy %d: %q, newest %q", c.busy, u[0].Problem, u[0].Digest)
+		}
+		d.set(func() {
+			if d.busy != c.left {
+				t.Errorf("busy %d: %d refusals left, want %d", c.busy, d.busy, c.left)
+			}
+		})
+		if c.problem == "" { // the update itself waits too
+			approve(e, "2/tool")
+			d.set(func() { d.busy = 2 })
+			e.runAppUpdates(context.Background())
+			if n := named(t, e, "2/tool"); d.swaps() != "tool" || n.LastBad {
+				t.Errorf("updated %q: %s", d.swaps(), n.LastText)
+			}
+		}
+	}
 }
 
 func (d *dock) set(fn func()) { d.mu.Lock(); fn(); d.mu.Unlock() }
@@ -84,6 +127,10 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 				digest, version = "sha256:old", "1.0"
 			}
 			io.WriteString(w, `{"RepoDigests":["x@`+digest+`"],`+settings(version)[1:])
+		case d.busy > 0 && (strings.Contains(p, "/docker/distribution/") || strings.HasSuffix(p, "/recreate")):
+			d.busy--
+			w.WriteHeader(500)
+			io.WriteString(w, `{"message":"`+firstNonEmpty(d.why, "toomanyrequests: retry-after: 471.055µs, allowed: 44000/minute")+`"}`)
 		case strings.Contains(p, "/docker/distribution/"):
 			io.WriteString(w, `{"Descriptor":{"digest":"sha256:new"}}`)
 		case strings.HasSuffix(p, "/recreate"):

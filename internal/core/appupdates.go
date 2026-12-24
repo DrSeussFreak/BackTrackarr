@@ -798,7 +798,8 @@ func (e *Engine) lookAt(ctx context.Context, p *portainer, c runningContainer, a
 		u.Latest, u.LBuilt = k.Latest, k.LBuilt
 	case u.Digest != "":
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if im, err := registryImage(cctx, l.Ref, u.Digest, l.like); err == nil {
+		var im imageConfig
+		if err := whenFree(cctx, func() (err error) { im, err = registryImage(cctx, l.Ref, u.Digest, l.like); return }); err == nil {
 			u.Latest, u.LBuilt = im.version(l.Ref), im.built()
 		} else {
 			e.log.Debug("newest version not read", "image", l.Ref, "err", err)
