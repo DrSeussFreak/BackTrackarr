@@ -496,7 +496,9 @@ class MainActivity : Activity() {
             content.removeAllViews()
             render()
             Alerts.schedule(this)
-            askForNotifications()
+            // Opened from a notice or a widget: what they tapped comes first, the card next time.
+            if (openShow != null || openTo != null) askForNotifications()
+            else WhatsNew.afterUpdate(this) { askForNotifications() }
             openShow?.let {
                 openShow = null
                 tab = 0
@@ -841,6 +843,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        WhatsNew.drop()
         clearAll()
         modal?.destroy()
         modal = null

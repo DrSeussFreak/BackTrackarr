@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let state = AppState.shared
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        WhatsNew.shared.check() // before the window saves its place, which tells an update from a new install
         buildMenu()
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
@@ -251,6 +252,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func reloadPage(_ sender: Any?) { state.reload() }
     @objc func goBackPage(_ sender: Any?) { state.back() }
     @objc func goForwardPage(_ sender: Any?) { if state.showingWeb { Web.shared.webView.goForward() } }
+    @objc func showWhatsNew(_ sender: Any?) {
+        showWindow()
+        WhatsNew.shared.showAll()
+    }
     @objc func toggleNotifications(_ sender: NSMenuItem) { state.notifyEnabled.toggle() }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -275,6 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         _ = add("BackTrackarr", [
             item("About BackTrackarr", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            item("What's New", #selector(showWhatsNew(_:)), ""),
             .separator(),
             item("Change Server…", #selector(changeServer(_:)), ","),
             item("Notify When a New Episode Is Ready", #selector(toggleNotifications(_:)), ""),

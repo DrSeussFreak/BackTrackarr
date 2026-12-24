@@ -988,6 +988,7 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         page.addView(ui.list(listOf(
             ui.row("Now playing", "What is playing right now, and stop it", null) { app.push(NowPlayingScreen(app)) },
             ui.row("Year in review", "Hours, top titles and more, by year", null) { app.openLink("/year" + Api.query("user" to app.userAll())) },
+            ui.row("What's new", "What changed in each app update", null) { WhatsNew.showAll(app) },
             ui.row("Change server", app.server().ifEmpty { "Not set" }, null) { app.askForServer() },
             ui.row("Sign out", null, null) { app.signOut() })))
         val version = app.me?.optString("version") ?: ""

@@ -25,6 +25,15 @@ if [ ! -x "$KOTLINC" ] || [ ! -f "$STDLIB" ]; then
 fi
 TOOLS="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 PLATFORM="$SDK/platforms/$(ls "$SDK/platforms" | grep '^android-36' | sort -V | tail -1)/android.jar"
+
+# The "What's new" card must describe this version.
+VERSION="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)"
+NEWS="$(sed -n 's/.*Release("\([^"]*\)".*/\1/p' src/com/drseussfreak/backtrackarr/WhatsNew.kt | head -1)"
+if [ "$VERSION" != "$NEWS" ]; then
+  echo "WhatsNew.kt starts at ${NEWS:-nothing}, but this is $VERSION: say what's new in it first" >&2
+  exit 1
+fi
+
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 OUT="${OUT:-$PWD/build/BackTrackarr.apk}"

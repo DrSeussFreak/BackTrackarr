@@ -11,6 +11,15 @@ cd "$(dirname "$0")"
 
 OUT="${OUT:-$PWD/build/BackTrackarr.app}"
 case "$OUT" in *.app) ;; *) echo "OUT must end in .app" >&2; exit 1 ;; esac
+
+# The "What's new" card must describe this version.
+VERSIONS="$(sed -n 's/.*CFBundleShortVersionString<\/key><string>\([^<]*\)<.*/\1/p' build.sh | sort -u)"
+NEWS="$(sed -n 's/.*Release(version: "\([^"]*\)".*/\1/p' WhatsNew.swift | head -1)"
+if [ "$VERSIONS" != "$NEWS" ]; then
+  echo "WhatsNew.swift starts at ${NEWS:-nothing}, but this is $VERSIONS: say what's new in it first" >&2
+  exit 1
+fi
+
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 APP="$WORK/BackTrackarr.app"
@@ -51,8 +60,8 @@ if [ -z "${NO_WIDGETS:-}" ]; then
   <key>CFBundleIdentifier</key><string>com.drseussfreak.backtrackarr.widgets</string>
   <key>CFBundleExecutable</key><string>BackTrackarrWidgets</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
-  <key>CFBundleShortVersionString</key><string>2.2</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>2.3</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
@@ -92,8 +101,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>BackTrackarr</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.2</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>2.3</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>com.drseussfreak.backtrackarr</string>
     <key>CFBundleURLSchemes</key><array><string>backtrackarr</string></array>

@@ -28,6 +28,7 @@ struct RootView: View {
                 .animation(.easeOut(duration: 0.2), value: state.notice)
         }
         .background(Theme.bg)
+        .overlay { if !state.needsSignIn && state.me != nil { WhatsNewLayer() } }
         .foregroundColor(Theme.ink)
         .tint(Theme.accent)
     }
@@ -243,6 +244,9 @@ struct AdminButton: View {
         notify.target = MenuActions.shared
         notify.state = state.notifyEnabled ? .on : .off
         menu.addItem(notify)
+        let news = NSMenuItem(title: "What's New", action: #selector(MenuActions.whatsNew(_:)), keyEquivalent: "")
+        news.target = MenuActions.shared
+        menu.addItem(news)
         let server = NSMenuItem(title: "Change Server… (\(state.serverHost))", action: #selector(MenuActions.changeServer(_:)), keyEquivalent: "")
         server.target = MenuActions.shared
         menu.addItem(server)
@@ -253,6 +257,7 @@ struct AdminButton: View {
 @MainActor
 final class MenuActions: NSObject {
     static let shared = MenuActions()
+    @objc func whatsNew(_ sender: NSMenuItem) { WhatsNew.shared.showAll() }
     @objc func openWeb(_ sender: NSMenuItem) {
         if let path = sender.representedObject as? String { AppState.shared.select(.page(path)) }
     }
