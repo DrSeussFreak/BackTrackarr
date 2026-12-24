@@ -142,23 +142,33 @@ func (e *Engine) moreCalendar(ctx context.Context, from, to time.Time) (items []
 		return out, nil
 	})
 	run("Mylar3", m.MylarURL, m.MylarKey, func(ctx context.Context) ([]ComingSoon, error) {
-		var res struct {
-			Success bool `json:"success"`
-			Data    []struct {
-				Comic  string `json:"ComicName"`
-				Issue  string `json:"IssueNumber"`
-				Date   string `json:"IssueDate"`
-				Status string `json:"Status"`
-			} `json:"data"`
+		type issue struct {
+			Comic   string `json:"ComicName"`
+			Display string `json:"DisplayComicName"`
+			Issue   string `json:"IssueNumber"`
+			Date    string `json:"IssueDate"`
+			Status  string `json:"Status"`
 		}
-		if err := moreGet(ctx, m.MylarURL, "/api", url.Values{"cmd": {"getUpcoming"}}, "", m.MylarKey, &res); err != nil {
+		// Mylar3 answers this one with a bare list (other commands wrap
+		// theirs in success and data); a refusal is an object.
+		var raw json.RawMessage
+		if err := moreGet(ctx, m.MylarURL, "/api", url.Values{"cmd": {"getUpcoming"}, "include_downloaded_issues": {"Y"}}, "", m.MylarKey, &raw); err != nil {
 			return nil, err
 		}
-		if !res.Success {
-			return nil, errors.New("refused")
+		var res struct {
+			Success *bool   `json:"success"`
+			Data    []issue `json:"data"`
+		}
+		if json.Unmarshal(raw, &res.Data) != nil {
+			if err := json.Unmarshal(raw, &res); err != nil || res.Success == nil || !*res.Success {
+				return nil, errors.New("refused")
+			}
 		}
 		var out []ComingSoon
 		for _, c := range res.Data {
+			if c.Display != "" {
+				c.Comic = c.Display
+			}
 			if t, ok := in(c.Date); ok && c.Comic != "" {
 				out = append(out, ComingSoon{Kind: "comic", Title: c.Comic, Detail: "#" + strings.TrimPrefix(c.Issue, "#"), What: "new issue", At: t.Unix(),
 					Here: strings.EqualFold(c.Status, "Downloaded"), From: "Mylar3", DateOnly: true})

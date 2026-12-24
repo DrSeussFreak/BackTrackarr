@@ -164,6 +164,7 @@ func (s *Server) frontarrArr(w http.ResponseWriter, r *http.Request) {
 	}
 	if app.Kind == "mylar" {
 		q.Set("apikey", app.Key)
+		title = "Mylar3" // its name everywhere else
 	}
 	u := app.URL + arrAPIBase[app.Kind]
 	if path != "" {

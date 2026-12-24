@@ -24,7 +24,10 @@ func fakeMoreArrs(t *testing.T, day string) string {
 		case r.URL.Path == "/readarr/api/v1/calendar" && key == "rk":
 			send([]M{{"title": "A Novel", "releaseDate": day + "T00:00:00Z", "author": M{"authorName": "An Author"}}})
 		case r.URL.Path == "/mylar/api" && key == "mk" && r.URL.Query().Get("cmd") == "getUpcoming":
-			send(M{"success": true, "data": []M{{"ComicName": "Saga", "IssueNumber": "67", "IssueDate": day, "Status": "Wanted"}}})
+			// As the real Mylar3 answers: a bare list, not wrapped in success and data.
+			send([]M{{"ComicName": "SAGA", "DisplayComicName": "Saga", "IssueNumber": "67", "ComicID": "1", "IssueID": "2", "IssueDate": day, "Status": "Wanted"}})
+		case r.URL.Path == "/mylar/api": // and its answer to a wrong key: 200, success false
+			send(M{"success": false, "error": M{"code": 460, "message": "Incorrect API key"}})
 		case r.URL.Path == "/prowlarr/api/v1/health" && key == "pk":
 			send([]M{{"type": "warning", "message": "Indexers unavailable due to failures: Example"}})
 		case r.URL.Path == "/bazarr/api/badges" && key == "bk":
@@ -86,6 +89,22 @@ func TestMoreCalendarSaysWhichAppFailed(t *testing.T) {
 	cal := e.Calendar(context.Background(), time.Now(), time.Now().AddDate(0, 0, 10))
 	if cal.NoArr || !strings.Contains(cal.Problem, "Lidarr") {
 		t.Errorf("%+v", cal)
+	}
+}
+
+func TestMylarOnCalendar(t *testing.T) {
+	when := time.Now().UTC().AddDate(0, 0, 3)
+	base := fakeMoreArrs(t, when.Format("2006-01-02"))
+	for key, want := range map[string]string{"mk": "", "wrong": "Mylar3"} {
+		cfg := &config.Config{More: config.MoreArrs{MylarURL: base + "/mylar", MylarKey: key}}
+		e, _, _ := testEngine(t, newFakePlex("m1"), cfg)
+		cal := e.Calendar(context.Background(), time.Now(), time.Now().AddDate(0, 0, 10))
+		if want == "" && (cal.Problem != "" || len(cal.Items) != 1 || cal.Items[0].Title != "Saga") {
+			t.Errorf("a bare list from Mylar3: %+v", cal)
+		}
+		if want != "" && (!strings.Contains(cal.Problem, want) || len(cal.Items) != 0) {
+			t.Errorf("a refused key: %+v", cal)
+		}
 	}
 }
 
