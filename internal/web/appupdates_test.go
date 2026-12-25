@@ -188,3 +188,65 @@ func TestUpdatesSwitchAndBackups(t *testing.T) {
 		t.Error("still asks, or wasn't switched")
 	}
 }
+
+// Update pressed while Portainer is still being looked at says so, instead of
+// that nothing is ready; once the look is done, the usual answer is back.
+func TestUpdateWhileChecking(t *testing.T) {
+	looking, done := make(chan struct{}), make(chan struct{})
+	port := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/api/endpoints":
+			io.WriteString(w, `[{"Id":1,"Name":"media","Type":1,"URL":"unix:///x"}]`)
+		case strings.HasSuffix(p, "/containers/json"):
+			io.WriteString(w, `[{"Id":"abc","Names":["/tool"],"Image":"localhost:1/x/tool"}]`)
+		case strings.HasSuffix(p, "/containers/abc/json"):
+			io.WriteString(w, `{"Image":"sha256:x","Config":{"Image":"localhost:1/x/tool"}}`)
+		case strings.Contains(p, "/images/"):
+			io.WriteString(w, `{"RepoDigests":["x/tool@sha256:same"]}`)
+		case strings.Contains(p, "/distribution/"):
+			select {
+			case looking <- struct{}{}:
+				<-done
+			default:
+			}
+			io.WriteString(w, `{"Descriptor":{"digest":"sha256:same"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer port.Close()
+	t.Setenv("PORTAINER_URL", port.URL)
+	t.Setenv("PORTAINER_API_KEY", "token")
+	ctx := context.Background()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := &config.Config{WebhookToken: "hook"}
+	eng := core.New(ctx, cfg, st, nil, nil, log)
+	c := newClient(t, New(cfg, st, eng, log).Handler(), "10.0.0.9")
+	says := func(form url.Values, want string) {
+		t.Helper()
+		c.form("/updates/go", form)
+		if page := c.get("/updates").Body.String(); !strings.Contains(page, want) {
+			t.Errorf("%v: missing %q", form, want)
+		}
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- eng.CheckAppUpdates(ctx) }()
+	select {
+	case <-looking:
+	case err := <-ended:
+		t.Fatalf("the check ended early: %v", err)
+	}
+	says(url.Values{"slot": {"1/tool"}}, "Still checking for updates")
+	says(url.Values{"all": {"1"}}, "Still checking for updates")
+	close(done)
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	says(url.Values{"slot": {"1/tool"}}, "there is no update ready for")
+	says(url.Values{"all": {"1"}}, "Nothing is ready to update.")
+}

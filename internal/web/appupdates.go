@@ -291,6 +291,10 @@ func (s *Server) updatesApp(w http.ResponseWriter, r *http.Request) {
 	s.flash(w, r, "/updates", msg)
 }
 
+// stillChecking answers Update when the look at Portainer isn't done, so
+// what is ready isn't known yet.
+const stillChecking = "Still checking for updates, so nothing was updated. Press Update again when the check is done."
+
 func (s *Server) updatesGo(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if r.FormValue("all") == "1" {
@@ -301,6 +305,10 @@ func (s *Server) updatesGo(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if n == 0 {
+			if s.eng.UpdateCheckState().Running {
+				s.flash(w, r, "/updates", stillChecking)
+				return
+			}
 			s.flash(w, r, "/updates", "Nothing is ready to update.")
 			return
 		}
@@ -309,6 +317,10 @@ func (s *Server) updatesGo(w http.ResponseWriter, r *http.Request) {
 	}
 	yes := r.FormValue("cancel") != "1"
 	if err := s.eng.ApproveUpdate(ctx, r.FormValue("slot"), yes); err != nil {
+		if yes && s.eng.UpdateCheckState().Running {
+			s.flash(w, r, "/updates", stillChecking)
+			return
+		}
 		s.flash(w, r, "/updates", "Not updated: "+err.Error()+".")
 		return
 	}
