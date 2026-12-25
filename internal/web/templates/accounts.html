@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="head"><h1>People</h1><a class="btn ghost" href="/requests">Requests</a></div>
+<div class="head"><h1>People</h1>{{template "guide" "People-roles-and-requests"}}<a class="btn ghost" href="/requests">Requests</a></div>
 
 {{if not .AuthEnabled}}
 <p class="warn">Sign-in is off, so anyone who can reach BackTrackarr can use it. Set <code>ADMIN_PASSWORD</code> (or add a passkey on <a href="/security">Security</a>) before inviting people.</p>
@@ -22,7 +22,7 @@
     <label>Link works for <select name="days"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
     <button>Make invite link</button>
   </form>
-  <p class="muted small">They open the link, pick a username and password, and can then add a passkey or an authenticator app. “Their plays in Plex” is whose history counts as theirs.</p>
+  <p class="muted small">They open the link and pick a username and password. “Their plays in Plex” is whose history counts as theirs.</p>
   {{if .Invites}}
   <h3>Links not used yet</h3>
   <table>
@@ -53,7 +53,7 @@
         <label>Their plays in Plex <select name="plex_user"><option value="">Not linked</option>{{$pu := .PlexUser}}{{range $.PlexUsers}}<option value="{{.Name}}" {{if eq .Name $pu}}selected{{end}}>{{person .Name}}</option>{{end}}</select></label>
       </div>
       {{if eq .Role "admin"}}<p class="muted small">Admins can do everything, so the list below only matters if you change their role.</p>{{end}}
-      <p class="muted small">Each line follows the role unless you pick <b>Allow</b> or <b>Don't allow</b> for this person.</p>
+      <details class="fold"><summary>What {{.Shown}} may do <span class="muted small">follows the role unless changed here</span></summary>
       <div class="permgrid">
       {{range .Groups}}
         <fieldset><legend>{{.Name}}</legend>
@@ -68,6 +68,7 @@
         </fieldset>
       {{end}}
       </div>
+      </details>
       <p><label class="check"><input type="checkbox" name="auto_approve" value="1" {{if .Auto}}checked{{end}}> Auto-approve {{.Shown}}'s requests for titles and downloads. Requests for more access always wait for you.</label></p>
       <p><button>Save {{.Shown}}</button></p>
     </form>
@@ -83,8 +84,8 @@
   {{if eq (len .People) 1}}<p class="muted">Nobody else yet. Make an invite link above.</p>{{end}}
 </section>
 
-<section class="panel" id="roles">
-  <h2>Roles</h2>
+<details class="panel" id="roles">
+  <summary><b>Roles</b> <span class="muted small">{{range $i, $r := .Roles}}{{if $i}}, {{end}}{{$r.Name}}{{end}}</span></summary>
   <p class="muted small">A role is a set of things people may do. Change a role and everyone with it changes too.</p>
   {{range .Roles}}
   <details class="person" id="role-{{.ID}}">
@@ -114,5 +115,5 @@
       <p><button>Make role</button></p>
     </form>
   </details>
-</section>
+</details>
 {{end}}

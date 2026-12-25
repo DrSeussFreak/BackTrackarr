@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="head"><h1>Health</h1></div>
+<div class="head"><h1>Health</h1>{{template "guide" "Backups-encryption-and-restore"}}</div>
 
 <section class="panel">
   <h2>Database</h2>
@@ -31,8 +31,8 @@
     {{if .Did}}<h3>Done by the last check</h3><ul class="small">{{range .Did}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{with .Skipped}}<p class="muted small">{{.}}</p>{{end}}
   {{end}}
-  <form method="post" action="/health/check" class="row"><button>Check now</button>
-    <span class="muted small">Runs every night around 4 a.m. A thorough check, with a test of every backup, runs weekly.</span></form>
+  <form method="post" action="/health/check" class="row"><button class="ghost">Check now</button>
+    <span class="muted small">Runs every night, and a thorough check weekly.</span></form>
 </section>
 
 {{with .Others}}
@@ -42,7 +42,7 @@
   <p><b>{{.App}}</b> <span class="{{if .OK}}ok{{else}}warn{{end}}">{{if .OK}}●{{else}}▲{{end}} {{.Headline}}</span></p>
   {{with .Details}}<ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{end}}
-  <p class="muted small">Read from Prowlarr and Bazarr, at most every five minutes. Fix anything listed in that app.</p>
+  <p class="muted small">Fix anything listed in that app.</p>
 </section>
 {{end}}
 
@@ -62,7 +62,7 @@
     <tr><td>Frontarr last called here</td><td>{{if .Heard}}{{ts .Heard}}{{else}}Not since it was paired{{end}}</td></tr>
   </table>
   {{with .Moved}}<p class="muted small">{{.}}</p>{{end}}
-  <p class="muted small">Checked every 15 minutes, and found again by itself if it moves. <a href="/frontarr/pair">Pair and addresses</a></p>
+  <p class="muted small"><a href="/frontarr/pair">Pair and addresses</a></p>
 </section>
 {{end}}
 
@@ -91,8 +91,8 @@
     {{if .OldBackups}}<form method="post" action="/health/backups/compress"><button class="ghost">Compress {{.OldBackups}} older backup{{if gt .OldBackups 1}}s{{end}}</button></form>{{end}}
     <span class="muted small">Every {{.Cfg.BackupEvery}}, keeps {{.Cfg.BackupKeep}}. <a href="/settings">Change</a></span>
   </div>
-  <details{{if not .Everything}} open{{end}}>
-    <summary>What to back up: <b>{{.ChoiceText}}</b></summary>
+  <details class="fold"{{if not .Everything}} open{{end}}>
+    <summary>What to back up <span class="muted small">{{.ChoiceText}}</span></summary>
     <form method="post" action="/health/backups/parts" style="display:grid;gap:.4em">
       <label><input type="radio" name="what" value="all" {{if .Everything}}checked{{end}}> Everything <span class="muted small">(recommended)</span></label>
       <label><input type="radio" name="what" value="some" {{if not .Everything}}checked{{end}}> Only these parts:</label>
@@ -103,11 +103,11 @@
         <span class="muted small">Used by scheduled backups and Back up now. A backup of only some parts says so in the list above, and putting it back replaces only those parts. The newest backup of everything is always kept.</span></div>
     </form>
   </details>
-  <p class="muted small">Each new backup is opened and checked before it is kept: it decrypts, the database passes SQLite's own check, and its row counts match. One that fails is thrown away and never replaces a good one.</p>
+  <details class="help"><summary>How backups are checked</summary><p>Each new backup is opened and checked before it is kept: it decrypts, the database passes SQLite's own check, and its row counts match. One that fails is thrown away and never replaces a good one.</p></details>
 </section>
 
-<section class="panel">
-  <h2>Standard backups</h2>
+<details class="panel"{{if and .Encrypted (not .Standard)}} open{{end}}>
+  <summary><b>Backup format</b> <span class="muted small">{{if not .Encrypted}}not encrypted{{else if .Standard}}standard 7z, encrypted{{else}}BackTrackarr's own{{end}}</span></summary>
   {{if not .Encrypted}}
   <p>Encryption is off, so backups are ordinary SQLite files, compressed with zstd, that any SQLite tool can open after <code>zstd -d</code>. <a href="/encryption">Turn on encryption</a> to get encrypted backups.</p>
   {{else if .Standard}}
@@ -123,7 +123,7 @@
     <button>Turn on standard backups</button>
   </form>
   {{end}}
-</section>
+</details>
 
 {{template "jobs" .Jobs}}
 {{end}}

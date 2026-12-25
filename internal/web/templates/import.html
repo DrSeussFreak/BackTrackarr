@@ -1,8 +1,8 @@
 {{define "content"}}
-<div class="head"><h1>Import</h1></div>
+<div class="head"><h1>Import</h1>{{template "guide" "Importing-history"}}</div>
 <p class="muted">Drop in any export. BackTrackarr works out what it is. Importing twice is safe.</p>
 
-<section class="panel step">
+<section class="panel">
   <h2>Import a file</h2>
   <form method="post" action="/import" enctype="multipart/form-data" class="row">
     <input type="file" name="file" accept=".zip,.rar,.tar,.tgz,.gz,.json,.csv,.tsv,.txt,.xml" multiple required aria-label="Export files">
@@ -10,7 +10,8 @@
     <datalist id="import-users">{{range .Users}}<option value="{{.Name}}">{{person .Name}}</option>{{end}}</datalist>
     <button>Import</button>
   </form>
-  <table>
+  <details class="fold"><summary>Where to get your file <span class="muted small">Trakt, Simkl, Letterboxd, IMDb, Netflix and more</span></summary>
+  <table class="stack">
     <thead><tr><th>From</th><th>Brings in</th><th>Get your file</th></tr></thead>
     <tbody>
       <tr><td><b>Trakt</b></td><td>History, ratings, watchlist, lists, comments</td><td><a href="https://trakt.tv/settings/data" target="_blank" rel="noopener noreferrer">Data export ↗</a></td></tr>
@@ -26,33 +27,34 @@
       <tr><td><b>Anything else</b></td><td>Any list with a title, plus a date or rating</td><td class="muted">CSV, JSON, ZIP, RAR or TAR</td></tr>
     </tbody>
   </table>
+  </details>
 </section>
 
-<section class="panel step">
+<section class="panel">
   <h2>Import from your connected apps</h2>
-  <form method="post" action="/import/everything" class="row"><button>Import everything</button>
-    <span class="muted small">Plays, rewatches and ratings from Plex and every connected app. It only reads from them, and running it again is safe.</span></form>
+  <form method="post" action="/import/everything" class="row"><button class="ghost">Import everything</button>
+    <span class="muted small">Plays and ratings from Plex and every connected app. It only reads from them.</span></form>
   {{if .Sources}}
   <table>{{range .Sources}}<tr><td><b>{{.Label}}</b></td><td>{{if .Err}}<span class="bad small">{{.Err}}</span>{{else if .Last}}<span class="ok small">imported {{ts .Last}}</span>{{else}}<span class="muted small">not imported yet</span>{{end}}</td>
     <td><form method="post" action="/import/source/{{.Name}}"><button class="ghost">Import now</button></form></td></tr>{{end}}</table>
-  <p class="muted small">Refreshes daily. Importing twice is safe. Stopped using one? <a href="/settings#apps">Remove it under Connected apps</a> on Settings.</p>
+  <p class="muted small">Refreshes daily. Stopped using one? <a href="/settings#apps">Remove it on Settings</a>.</p>
   {{else}}<p class="muted small">Connect Tautulli, Floppy, CrossWatch or Plekt on <a href="/setup">Setup</a> to pull in their history directly.</p>{{end}}
 </section>
 
 {{template "jobs" .Jobs}}
 
-<section class="panel step">
-  <h2>Netflix from your signed-in browser</h2>
+<details class="panel">
+  <summary><b>Netflix from your signed-in browser</b> <span class="muted small">needs a browser extension</span></summary>
   <ol class="small">
     <li><a href="/streaming/backtrackarr.user.js">Install the BackTrackarr scrobbler</a> (needs the <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a> extension).</li>
     <li>Open <a href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer">Viewing activity</a> and pick your profile.</li>
     <li>Click <b>Send all to BackTrackarr</b> at the bottom right.</li>
   </ol>
   <p class="muted small">Your password stays with Netflix. Live plays are recorded automatically once the scrobbler is installed.</p>
-</section>
+</details>
 
-<section class="panel step">
-  <h2>Live webhooks</h2>
+<details class="panel">
+  <summary><b>Live webhooks</b> <span class="muted small">addresses for Plex, Jellyfin, Emby and scripts</span></summary>
   <table>
     <tr><td><b>Plex</b><div class="muted small">Settings, Webhooks (Plex Pass)</div></td><td><code class="copy">{{.PlexURL}}</code></td></tr>
     <tr><td><b>Jellyfin</b><div class="muted small">Webhook plugin</div></td><td><code class="copy">{{.JellyfinURL}}</code></td></tr>
@@ -60,12 +62,12 @@
     <tr><td><b>Anything else</b><div class="muted small">POST JSON: action, title or show, season, episode</div></td><td><code class="copy">{{.ScrobbleURL}}</code></td></tr>
   </table>
   <p class="muted small">These addresses contain your private token, so treat them like a password.</p>
-</section>
+</details>
 
 {{if .Extras}}
-<section class="panel">
-  <h2>Also kept from your imports</h2>
+<details class="panel">
+  <summary><b>Also kept from your imports</b> <span class="muted small">{{len .Extras}} kinds</span></summary>
   <ol class="rank">{{range .Extras}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}</span></li>{{end}}</ol>
-</section>
+</details>
 {{end}}
 {{end}}

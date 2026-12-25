@@ -1,11 +1,11 @@
 {{define "content"}}
-<div class="head"><h1>Library archive</h1>
+<div class="head"><h1>Library archive</h1>{{template "guide" "Library-archive-and-playlists"}}
   <div class="row">
     <a class="btn ghost" href="/library/restore">Restore…</a>
     <a class="btn ghost" href="/api/library/export">Export archive (NDJSON)</a>
   </div>
 </div>
-<p class="muted">A read-only copy of your Plex server: every item with its hand-edited fields (sort title, original title, edition, labels, collections, locks), every user's playlists, and every collection. Earlier versions are kept, and deleted items are marked, never removed.</p>
+<p class="muted">A read-only copy of what is in Plex, your edits, playlists and collections. Nothing is ever dropped from it.</p>
 
 <section class="panel">
   <h2>Plex</h2>
@@ -20,14 +20,15 @@
   </div>
   {{if .PlexLibs}}
   <form method="post" action="/library/refresh" id="refresh-libs">
-    <h3>Refresh chosen libraries</h3>
+    <details class="fold"><summary>Refresh chosen libraries</summary>
     <div class="row">{{range .PlexLibs}}<label class="check"><input type="checkbox" name="lib" value="{{.Key}}"> {{.Title}}</label>{{end}}
       <button type="button" class="link small" onclick="var b=this.form.querySelectorAll('[name=lib]'),on=[].some.call(b,function(x){return !x.checked});[].forEach.call(b,function(x){x.checked=on})">All or none</button></div>
     <div class="row">
-      <button name="do" value="read">Read them again here</button>
+      <button name="do" value="read" class="ghost">Read them again here</button>
       <button name="do" value="scan" class="ghost" onclick="return confirm('Ask Plex to scan the ticked libraries for new and removed files? Plex does this itself, in the background. Nobody\'s watch history changes.')">Have Plex scan them</button>
     </div>
     <p class="muted small"><b>Read them again here</b> only reads Plex: BackTrackarr goes through every item in the ticked libraries. <b>Have Plex scan them</b> makes Plex look through those libraries' folders, as Scan Library Files does in Plex; do that first when files changed on disk, then read them again here.</p>
+    </details>
   </form>
   {{end}}
   {{end}}

@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="head"><h1>Requests</h1></div>
+<div class="head"><h1>Requests</h1>{{template "guide" "People-roles-and-requests"}}</div>
 
 {{if .Manage}}
 <form method="post" action="/requests/auto" class="panel">

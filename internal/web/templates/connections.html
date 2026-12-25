@@ -1,14 +1,22 @@
 {{define "content"}}
 <div class="head">
-  <h1>Connections</h1>
+  <h1>Connections</h1>{{template "guide" "Troubleshooting"}}
   <div class="row"><span class="muted small" id="conn-summary" role="status"></span><button type="button" id="conn-all">Test all</button></div>
 </div>
-<p class="muted small">Tests only read. They never send a play, a webhook event or an AI prompt, and results never show your keys. <a href="/settings">Change settings</a> · <a href="/settings#apps">Remove an app</a></p>
+<p class="muted small">Checks that each app answers. Tests only read, and never show your keys. <a href="/settings#apps">Change or remove an app</a></p>
 {{range .Groups}}
 <section class="panel">
   <h2>{{.Name}}</h2>
   <div class="conn-list">
-  {{range .Rows}}
+  {{$off := false}}{{range .Rows}}{{if eq .Status "off"}}{{$off = true}}{{else}}{{template "connrow" .}}{{end}}{{end}}
+  </div>
+  {{if $off}}<details class="fold"><summary>Not set up <span class="muted small">{{$n := 0}}{{range .Rows}}{{if eq .Status "off"}}{{if $n}}, {{end}}{{$n = 1}}{{.Name}}{{end}}{{end}}</span></summary>
+  <div class="conn-list">{{range .Rows}}{{if eq .Status "off"}}{{template "connrow" .}}{{end}}{{end}}</div></details>{{end}}
+</section>
+{{end}}
+<script src="{{asset "connections.js"}}" defer></script>
+{{end}}
+{{define "connrow"}}
     <div class="conn" data-id="{{.ID}}" data-status="{{.Status}}">
       <span class="conn-dot" aria-hidden="true"></span>
       <div class="conn-body">
@@ -20,9 +28,4 @@
       <button type="button" class="ghost conn-test" {{if eq .Status "off"}}hidden{{end}} aria-label="Test {{.Name}}">Test</button>
       {{if eq .ID "frontarr"}}<a class="btn ghost" href="/frontarr/pair">Pair and addresses</a>{{else if eq .Status "off"}}<a class="btn ghost conn-setup" href="/settings">Set up</a>{{end}}
     </div>
-  {{end}}
-  </div>
-</section>
-{{end}}
-<script src="{{asset "connections.js"}}" defer></script>
 {{end}}

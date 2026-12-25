@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>{{.Title}}</h1></div>
-<p class="muted">{{if .Everyone}}Films and episodes people downloaded in Frontarr's apps to watch with no connection: who, on which device, and how much room it takes. Remove anything here and the device deletes it the next time it checks in. Nothing is ever removed from Plex.{{else}}What you downloaded in Frontarr's apps to watch with no connection, on every device. Remove something here and the device deletes it the next time it checks in. Nothing is ever removed from Plex.{{end}}</p>
+<p class="muted">{{if .Everyone}}What people downloaded in Frontarr's apps to watch offline.{{else}}What you downloaded in Frontarr's apps to watch offline.{{end}} Removing something here deletes it from the device, never from Plex.</p>
 <div id="dl" data-everyone="{{if .Everyone}}1{{end}}">
   <form class="row" id="dl-filters" onsubmit="return false">
     <input type="search" id="dl-q" placeholder="Search titles, people, devices" aria-label="Search titles, people and devices" style="min-width:240px">

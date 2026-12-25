@@ -15,7 +15,7 @@ func TestBackupPartsOnHealthPage(t *testing.T) {
 	h, st := newTestServer(t, "")
 	c := newClient(t, h, "10.0.0.9")
 	ctx := context.Background()
-	if body := c.get("/health").Body.String(); !strings.Contains(body, "What to back up: <b>Everything</b>") {
+	if body := c.get("/health").Body.String(); !strings.Contains(body, `What to back up <span class="muted small">Everything</span>`) {
 		t.Fatal("everything should be the default choice")
 	}
 	c.form("/health/backups/parts", url.Values{"what": {"some"}, "part": {"ratings", "history"}})
@@ -26,7 +26,7 @@ func TestBackupPartsOnHealthPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := c.get("/health").Body.String()
-	for _, want := range []string{"What to back up: <b>History, ratings</b>", "<b>Only:</b> History, ratings", "Put back these parts", `value="history" checked`} {
+	for _, want := range []string{`What to back up <span class="muted small">History, ratings</span>`, "<b>Only:</b> History, ratings", "Put back these parts", `value="history" checked`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("health page is missing %q", want)
 		}

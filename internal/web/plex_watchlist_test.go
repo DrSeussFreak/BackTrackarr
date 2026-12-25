@@ -33,7 +33,7 @@ func TestWatchlistPageShowsPlexPush(t *testing.T) {
 	st, c := plexPushServer(t, &config.Config{WebhookToken: "hook", WatchedPercent: 80, PlexAllowWrites: true, PlexWatchlist: true})
 	st.SetKV(ctx, "plexwl|last", `{"at":1700000000,"added":3,"already":7,"not_found":2,"missing":["Odd Film (1999)","Rare Show"]}`)
 	body := c.get("/watchlist").Body.String()
-	for _, want := range []string{"Also on your Plex watchlist", "It only adds", "added 3, already there 7, not found 2",
+	for _, want := range []string{"Also added to your Plex watchlist", "Removing a title here leaves it on Plex", "added 3, already there 7, not found 2",
 		"Not found on Plex (2)", "Odd Film (1999)", "Rare Show", `action="/watchlist/plex"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("watchlist page should show %q", want)
