@@ -20,7 +20,7 @@
     <fieldset>
       <legend>What to erase</legend>
       <label><input type="checkbox" name="all" value="1" {{if .All}}checked{{end}}> <b>Everything below, all at once</b></label>
-      <table class="danger-sections">{{range .Sections}}
+      <table class="danger-sections stack">{{range .Sections}}
         <tr><td><label class="nowrap"><input type="checkbox" name="section" value="{{.Key}}" {{if inlist .Key $chosen}}checked{{end}}> <b>{{.Name}}</b></label></td>
         <td class="small muted">{{.What}}{{if not .PerUser}} <span class="tag">everyone only</span>{{end}}</td></tr>{{end}}
       </table>

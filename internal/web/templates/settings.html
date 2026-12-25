@@ -70,12 +70,12 @@
       <label class="small">Also show anyone who watched in the last <input type="number" name="recent_days" min="0" value="{{.Set.RecentDays}}" style="width:5em"> days (0 turns this off)</label>
       <label class="check"><input type="checkbox" name="show_everyone" value="1" {{if .Set.ShowEveryone}}checked{{end}}> Show everyone with history</label>
     </div>
-    <div class="scroll"><table>
+    <div class="scroll"><table class="stack">
       <thead><tr><th>Person</th><th>Name to show</th><th>Plays</th><th>In lists</th></tr></thead>
       <tbody>{{range .List}}<tr>
         <td><input type="hidden" name="name" value="{{.Name}}"><b>{{.Name}}</b>{{if .Main}} <span class="tag">main</span>{{end}}</td>
         <td><input name="alias" value="{{.Display}}" maxlength="40" size="14" placeholder="{{.Name}}" aria-label="Name to show for {{.Name}}"></td>
-        <td class="small">{{num .Plays}}<div class="muted">{{if .LastPlay}}last {{ts .LastPlay}}{{else}}never watched{{end}}</div></td>
+        <td class="small" data-h="Plays:">{{num .Plays}}<div class="muted">{{if .LastPlay}}last {{ts .LastPlay}}{{else}}never watched{{end}}</div></td>
         <td><select name="choice" aria-label="Show {{.Name}} in lists">
           <option value="auto" {{if eq .Choice "auto"}}selected{{end}}>Automatic</option>
           <option value="show" {{if eq .Choice "show"}}selected{{end}}>Always show</option>

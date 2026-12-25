@@ -67,7 +67,7 @@
   <button>Filter</button>
 </form>
 <section class="panel">
-  <table>
+  <table class="stack">
     <thead><tr><th>Title</th><th>{{if .IsGames}}Platform{{else}}Author{{end}}</th><th>Status</th><th>{{if .IsGames}}Played{{else}}Progress{{end}}</th><th>{{if .IsGames}}Completions{{else}}Reads{{end}}</th><th>Last activity</th><th>Source</th></tr></thead>
     <tbody>
     {{range .Items}}
@@ -75,10 +75,10 @@
         <td>{{if not $games}}<span class="tag {{.MediaType}}">{{.MediaType}}</span> {{end}}<a class="title" href="/item/{{.ID}}"><b>{{.Title}}</b></a>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</td>
         <td>{{if $games}}{{.Platform}}{{else}}{{.Creator}}{{end}}</td>
         <td class="small">{{.Status}}{{if .Rating}} <span>★{{.Rating}}</span>{{end}}</td>
-        <td class="mono small">{{if $games}}{{hm .PlaytimeS}}{{else}}{{percent .Progress}}{{end}}</td>
-        <td class="mono small">{{if .Finishes}}{{.Finishes}}{{end}}</td>
-        <td class="mono small">{{ts .LastActivity}}</td>
-        <td class="muted small">{{.Source}}</td>
+        <td class="mono small" data-h="{{if $games}}Played{{else}}Progress{{end}}:">{{if $games}}{{hm .PlaytimeS}}{{else}}{{percent .Progress}}{{end}}</td>
+        <td class="mono small" data-h="{{if $games}}Completions{{else}}Reads{{end}}:">{{if .Finishes}}{{.Finishes}}{{end}}</td>
+        <td class="mono small" data-h="Last activity:">{{ts .LastActivity}}</td>
+        <td class="muted small" data-h="From:">{{.Source}}</td>
       </tr>
     {{else}}<tr><td colspan="7" class="muted">Nothing here yet. Connect a source on the Settings page, or import an export above.</td></tr>{{end}}
     </tbody>

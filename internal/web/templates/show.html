@@ -74,15 +74,15 @@
 {{if .IsSeason}}
 <section class="panel">
   <h2>Episodes</h2>
-  <div class="scroll"><table class="plays">
+  <div class="scroll"><table class="plays stack eps">
     <thead><tr><th>#</th><th>Episode</th><th>Released</th><th>Watched</th><th>Last watched</th><th></th></tr></thead>
     <tbody>
     {{range .Episodes}}
     <tr>
       <td class="mono">{{.Number}}</td>
       <td>{{if .MediaID}}<a class="title" href="/title/{{.MediaID}}">{{if .Title}}{{.Title}}{{else}}Episode {{.Number}}{{end}}</a>{{else}}{{if .Title}}{{.Title}}{{else}}Episode {{.Number}}{{end}}{{end}}</td>
-      <td class="mono small nowrap">{{.Released}}</td>
-      <td>{{if .Plays}}<span class="ok">✓</span> {{.Plays}}×{{else}}<span class="muted">No</span>{{end}}</td>
+      <td class="mono small nowrap" data-h="Released">{{.Released}}</td>
+      <td data-h="Watched">{{if .Plays}}<span class="ok">✓</span> {{.Plays}}×{{else}}<span class="muted">No</span>{{end}}</td>
       <td class="mono small nowrap">{{if .Last}}{{ts .Last}}{{end}}</td>
       <td>{{if .Plays}}{{if $.User}}<a class="small" href="/unmark?kind=season&show={{$.Show}}&season={{.Season}}&episode={{.Number}}&user={{$.User}}&back={{$.Back}}">Mark unwatched</a>{{end}}{{else}}{{if .Aired}}<a class="small" href="/mark?kind=season&show={{$.Show}}&season={{.Season}}&episode={{.Number}}&user={{$.User}}&back={{$.Back}}">Mark watched</a>{{else}}<span class="muted small">Not out yet</span>{{end}}{{end}}{{if $.CanSearch}} <form method="post" action="/arr/search" class="inline"><input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{$.Show}}"><input type="hidden" name="season" value="{{$.Season}}"><input type="hidden" name="episode" value="{{.Number}}"><input type="hidden" name="back" value="{{$.Back}}"><button class="link small" title="Asks Sonarr to search for this episode now">Search</button></form>{{end}}</td>
     </tr>

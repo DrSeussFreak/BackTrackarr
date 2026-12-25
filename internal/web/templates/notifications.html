@@ -17,10 +17,10 @@
 <section class="panel" id="recent">
   <h2>Latest notices <a class="more" href="/notices">notification center →</a></h2>
   <p class="muted small">Whether each one was sent, and why not if it wasn't.</p>
-  <div class="scroll" style="max-height:22rem"><table>
+  <div class="scroll" style="max-height:22rem"><table class="stack">
     <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th><th></th></tr></thead>
     <tbody>{{range .Recent}}<tr>
-      <td class="nowrap small">{{ts .At}}</td><td>{{.Title}}</td><td class="small">{{.From}}</td><td class="small">{{.Channel}}{{range .Also}}<div>{{.Name}}{{if eq .Status "not sent"}} <span class="bad">not sent{{with .Why}}: {{.}}{{end}}</span>{{else if eq .Status "waiting"}} <span class="warn">waiting</span>{{end}}</div>{{end}}</td>
+      <td class="nowrap small">{{ts .At}}</td><td>{{.Title}}</td><td class="small" data-h="From:">{{.From}}</td><td class="small" data-h="To:">{{.Channel}}{{range .Also}}<div>{{.Name}}{{if eq .Status "not sent"}} <span class="bad">not sent{{with .Why}}: {{.}}{{end}}</span>{{else if eq .Status "waiting"}} <span class="warn">waiting</span>{{end}}</div>{{end}}</td>
       <td class="small">{{if eq .Status "sent"}}<span class="ok">Sent{{if gt .Took 5}}, after {{.Took}} seconds{{end}}</span>{{else if eq .Status "waiting"}}<span class="warn">Waiting to go{{with .Why}}: {{.}}{{end}}</span>{{else}}<span class="bad">Not sent</span>{{with .Why}}: {{.}}{{end}}{{end}}</td>
       <td class="nowrap">{{if .Ok}}<form method="post" action="/notifications/mute" class="inline"><input type="hidden" name="mute" value="{{.Mute}}">{{if .Muted}}<input type="hidden" name="off" value="0"><button class="ghost small" title="{{.Kind}} is muted">Turn back on</button>{{else}}<input type="hidden" name="off" value="1"><button class="ghost small" title="Stop sending &ldquo;{{.Kind}}&rdquo; from {{.From}}">Mute this kind</button>{{end}}</form>{{end}}</td>
     </tr>{{end}}</tbody>

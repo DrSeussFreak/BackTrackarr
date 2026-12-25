@@ -116,7 +116,7 @@ func TestEveryAdminPageAnswersAsBlocks(t *testing.T) {
 // A fold keeps everything the page shows in it, buttons that work through
 // scripts included, and its title says what it is set to now.
 func TestFoldsKeepTheirButtonsAndState(t *testing.T) {
-	doc := `<main><details class="panel step" id="plex"><summary><span class="num done">✓</span> <b>Connect Plex</b> <span class="muted small">connected</span></summary>
+	doc := `<main><nav class="jump"><a href="#plex">Jump</a></nav><details class="panel step" id="plex"><summary><span class="num done">✓</span> <b>Connect Plex</b> <span class="muted small">connected</span></summary>
 <p>Fine</p> <button id="find-apps">Find my apps</button> loose <b>words</b></details>
 <details><summary><b>Portainer</b> <span class="tag">2 to upgrade</span></summary><p>x</p></details></main>`
 	b, err := pageBlocks([]byte(doc))
@@ -129,6 +129,9 @@ func TestFoldsKeepTheirButtonsAndState(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s\nin %s", want, s)
 		}
+	}
+	if strings.Contains(s, "Jump") {
+		t.Error("links down the page do nothing in an app, so they are left out")
 	}
 	if strings.Count(s, "Connect Plex") != 1 {
 		t.Errorf("the title belongs in the summary only: %s", s)

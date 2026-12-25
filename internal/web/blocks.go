@@ -219,7 +219,7 @@ func skipped(n *html.Node) bool {
 	case atom.Script, atom.Style, atom.Template, atom.Noscript, atom.Svg, atom.Canvas, atom.Link, atom.Meta, atom.Iframe, atom.Dialog:
 		return true
 	}
-	if hasAttr(n, "hidden") || attr(n, "aria-hidden") == "true" {
+	if hasAttr(n, "hidden") || attr(n, "aria-hidden") == "true" || hasClass(n, "jump") { // links down the same page do nothing in an app
 		return true
 	}
 	st := strings.ReplaceAll(attr(n, "style"), " ", "")

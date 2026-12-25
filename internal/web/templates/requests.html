@@ -28,7 +28,7 @@
 <section class="panel">
   <h2>{{if .Manage}}Everyone's requests{{else}}Your requests{{end}}</h2>
   {{if .Requests}}
-  <table class="requests">
+  <table class="requests stack">
     <thead><tr><th>What</th>{{if .Manage}}<th>Who</th>{{end}}<th>Asked</th><th>Answer</th><th></th></tr></thead>
     <tbody>
     {{range .Requests}}

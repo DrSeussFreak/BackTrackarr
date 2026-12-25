@@ -104,7 +104,7 @@
   <p class="muted small">Each link opens the page with your key.</p>
   <form method="post" action="/settings" autocomplete="off">
     <input type="hidden" name="next" value="/setup">
-    <table>
+    <table class="stack">
       {{range .Keys}}
       <tr>
         <td><b>{{.Label}}</b><div class="muted small">{{.Why}}</div></td>
