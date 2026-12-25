@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
@@ -99,25 +99,35 @@ func TestSearchFindsUnplayedPlexTitles(t *testing.T) {
 	}
 }
 
-// Every key pressed searches, so a large library must answer quickly.
-func TestSearchPlexIsQuick(t *testing.T) {
+// Every key pressed searches, so a large library must answer quickly. It does
+// as long as the index alone is read, never the items' whole Plex records.
+// That is what is checked: a time limit fails on a slow computer.
+func TestSearchPlexReadsOnlyTheIndex(t *testing.T) {
 	st, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if _, err := st.DB.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<60000)
-		INSERT INTO plex_items (server_id, rating_key, section_id, type, guid, title, year, grandparent_title, parent_idx, idx, data, seen_at)
-		SELECT 's', i, '1', CASE WHEN i%10=0 THEN 'movie' ELSE 'episode' END, 'g'||i, 'The title '||i, 2000, 'Show '||(i%500), 1, i, zeroblob(1500), 1 FROM n`); err != nil {
+	rows, err := st.DB.Query("EXPLAIN QUERY PLAN "+plexSearchSQL, "movie", "%the%", "the", hiddenJSON([]string{"1"}))
+	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	if got := searchWords(t, st, "the", 16); len(got) != 32 {
-		t.Errorf("%d results", len(got))
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var id, parent, unused int
+		var step string
+		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(step, "plex_items") {
+			found = true
+			if !strings.Contains(step, "USING COVERING INDEX plex_items_report") {
+				t.Errorf("reads whole records: %s", step)
+			}
+		}
 	}
-	took := time.Since(start)
-	t.Log("60,000 items:", took)
-	if took > 3*time.Second {
-		t.Errorf("took %s", took)
+	if err := rows.Err(); err != nil || !found {
+		t.Errorf("no plan for plex_items: %v", err)
 	}
 }
