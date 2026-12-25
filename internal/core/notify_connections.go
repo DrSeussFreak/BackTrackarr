@@ -58,6 +58,8 @@ type NotifyConnection struct {
 	TopicID  int    `json:"topic_id,omitempty"`
 	Silent   bool   `json:"silent,omitempty"`
 	AppName  bool   `json:"app_name,omitempty"` // "BackTrackarr - " before the title
+
+	Fields map[string]string `json:"fields,omitempty"` // for the kinds in ConnServices; some are secrets
 }
 
 var (
@@ -113,6 +115,9 @@ func (c NotifyConnection) Check() error {
 			return errors.New("the topic ID must be greater than 1, or empty")
 		}
 	default:
+		if s := connService(c.Kind); s != nil {
+			return s.Check(c)
+		}
 		return errors.New("that kind of connection is unknown")
 	}
 	return nil
@@ -128,6 +133,9 @@ func (c NotifyConnection) Label() string {
 	case ConnHere:
 		return "BackTrackarr"
 	}
+	if s := connService(c.Kind); s != nil {
+		return s.Label
+	}
 	return "The webhook"
 }
 
@@ -141,6 +149,17 @@ func kindOff(set NotifySettings, key string, app bool) bool {
 	}
 	t, saved := set.Arr[from].Triggers[id]
 	return t.Off || !saved && QuietUnlessTicked(from, id) || app && !set.Arr[from].On
+}
+
+func (c NotifyConnection) library() bool {
+	s := connService(c.Kind)
+	return s != nil && s.Library
+}
+
+// Sends says whether a kind goes there now, for the ticks on its page.
+func (c NotifyConnection) Sends(set NotifySettings, key string) bool {
+	c.On = true
+	return !set.Muted[key] && c.wants(set, key)
 }
 
 func (c NotifyConnection) wants(set NotifySettings, key string) bool {
@@ -169,6 +188,9 @@ func (e *Engine) connectionsFor(set NotifySettings, n Notice) []NotifyConnection
 	}
 	var out []NotifyConnection
 	for _, c := range set.Connections {
+		if c.library() && readFileChange(n.raw) == nil {
+			continue // nothing for it to do
+		}
 		if c.wants(set, key) {
 			out = append(out, c)
 		}
@@ -189,6 +211,12 @@ func (e *Engine) alsoSend(ctx context.Context, n Notice, conns []NotifyConnectio
 			if logID == 0 {
 				logID = e.logNotice(ctx, n, "BackTrackarr", "sent", "")
 			}
+			continue
+		}
+		if c.library() && logID == 0 {
+			// A scan isn't news: it gets no line of its own.
+			n.ownLine = false
+			e.queueFor(c.ID, n)
 			continue
 		}
 		if logID == 0 {
@@ -306,6 +334,9 @@ func (e *Engine) sendTo(ctx context.Context, c NotifyConnection, n Notice) error
 	case ConnTelegram:
 		return e.sendTelegram(ctx, c, n)
 	}
+	if s := connService(c.Kind); s != nil {
+		return s.send(e, ctx, c, e.message(n))
+	}
 	return nil
 }
 
@@ -340,6 +371,11 @@ func noticeText(n Notice) string {
 // events goes on exactly as they sent it; anything else has the same first
 // fields. "notice" is BackTrackarr's reading of it.
 func (e *Engine) sendWebhook(ctx context.Context, c NotifyConnection, n Notice) error {
+	code, _, err := e.post(ctx, c, c.Method, c.URL, webhookBody(e, n))
+	return answerError("The webhook", code, "", err)
+}
+
+func webhookBody(e *Engine, n Notice) map[string]any {
 	body := map[string]any{}
 	if len(n.raw) == 0 || json.Unmarshal(n.raw, &body) != nil || body == nil {
 		event := n.Event
@@ -356,8 +392,7 @@ func (e *Engine) sendWebhook(ctx context.Context, c NotifyConnection, n Notice) 
 	}
 	body["notice"] = map[string]any{"title": n.Title, "message": n.Description, "from": firstNonEmpty(n.From, "BackTrackarr"), "link": e.noticeLink(n),
 		"fields": fields, "at": n.At.UTC().Format(time.RFC3339)}
-	code, _, err := e.post(ctx, c, c.Method, c.URL, body)
-	return answerError("The webhook", code, "", err)
+	return body
 }
 
 // sendApprise asks an Apprise API server to pass a notice on.

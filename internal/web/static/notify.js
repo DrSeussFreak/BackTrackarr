@@ -6,7 +6,7 @@
   const show = (id, keep) => {
     const sec = secs.find((s) => s.id === id) || secs[0];
     secs.forEach((s) => { s.hidden = s !== sec; });
-    links.forEach((a) => { const on = a.hash === "#" + sec.id; a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); });
+    links.forEach((a) => { const on = a.hash === "#" + (links.some((l) => l.hash === "#" + sec.id) ? sec.id : "add"); a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"); });
     if (keep) try { sessionStorage.setItem("notify-section", sec.id); } catch { /* optional */ }
   };
   // An address can point at a section, or at something inside one.
@@ -27,9 +27,25 @@
     show(last);
   }
   document.querySelectorAll(".nconn-form").forEach((f) => {
-    const send = f.elements.send, kinds = f.querySelector(".nconn-kinds");
-    const apply = () => { kinds.hidden = send.value !== "pick"; };
-    send.addEventListener("change", apply);
-    apply();
+    // Every app's ticks always show what is sent. Changing one means picking.
+    const send = f.elements.send, ticks = [...f.querySelectorAll('input[name="kinds"]')];
+    const count = () => f.querySelectorAll(".napp").forEach((a) => { a.querySelector(".napp-n").textContent = a.querySelectorAll("input:checked").length; });
+    ticks.forEach((t) => t.addEventListener("change", () => { send.value = "pick"; count(); }));
+    send.addEventListener("change", () => {
+      if (send.value !== "pick") ticks.forEach((t) => { t.checked = send.value === "all" || "same" in t.dataset; });
+      count();
+    });
+    f.querySelectorAll(".napp-all").forEach((p) => {
+      p.hidden = false;
+      p.addEventListener("click", (e) => {
+        if (!("all" in e.target.dataset)) return;
+        p.parentElement.querySelectorAll("input").forEach((t) => { t.checked = !!e.target.dataset.all; });
+        send.value = "pick";
+        count();
+      });
+    });
+    f.addEventListener("submit", (e) => { if (f.dataset.warn && f.elements.on.checked && !confirm(f.dataset.warn)) e.preventDefault(); });
   });
+  // A service without a button at the top is opened from Add connection.
+  document.querySelectorAll('.nadd a, .nconn-kinds a[href="#discord"]').forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", a.hash); show(a.hash.slice(1), true); scrollTo(0, 0); }));
 })();

@@ -4,7 +4,7 @@
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
 <nav id="nsec-nav" class="nsec-nav" aria-label="Where notifications go">
-  <a href="#backtrackarr">BackTrackarr</a><a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{range .Sections}}<a href="#{{.ID}}">{{.Title}}{{with len .Rows}} <span>{{.}}</span>{{end}}</a>{{end}}
+  <a href="#backtrackarr">BackTrackarr</a><a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{range .Sections}}{{if or .Common .Rows}}<a href="#{{.ID}}">{{.Title}}{{with len .Rows}} <span>{{.}}</span>{{end}}</a>{{end}}{{end}}<a href="#add">+ Add connection</a>
 </nav>
 
 <div class="nsec" id="backtrackarr">
@@ -135,6 +135,7 @@
   <h2>{{.Title}}</h2>
   {{if eq .Kind "webhook"}}<p class="muted">Posts JSON to any address, as Sonarr's and Radarr's own webhook does. Events from those apps keep every field they sent, so whatever reads their webhooks can read these.</p>
   {{else if eq .Kind "apprise"}}<p class="muted">Hands notices to your own <a href="https://github.com/caronc/apprise-api" target="_blank" rel="noopener noreferrer">Apprise API ↗</a> server, which can pass them on to over a hundred services, such as email, Slack, Pushover and ntfy.</p>
+  {{else if .About}}<p class="muted">{{.About}}{{with .Link}} <a href="{{.}}" target="_blank" rel="noopener noreferrer">Website ↗</a>{{end}}</p>
   {{else}}<ol class="muted">
     <li>In Telegram, write to <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather ↗</a>, send <code>/newbot</code>, and copy the token it gives you.</li>
     <li>Send your new bot any message, or add it to a group and write something there.</li>
@@ -147,30 +148,39 @@
       {{if ge .Failing 6}}<div class="bad small">Paused: {{.Failing}} failed in a row. Fix its settings, then press Test. It is also tried again by itself every 10 minutes.</div>{{else if .Failing}}<div class="warn small">The last {{.Failing}} failed.</div>{{end}}</div>
       {{if $.CanSet}}<div class="nowrap"><form method="post" action="/notifications/connection/test" class="inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="section" value="{{$sec}}"><button class="ghost">Test</button></form>
       <form method="post" action="/notifications/connection/remove" class="inline" onsubmit="return confirm(this.dataset.ask)" data-ask="Remove {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="section" value="{{$sec}}"><button class="ghost">Remove</button></form></div>{{end}}</div>
-    {{if $.CanSet}}<details><summary>Change</summary>{{template "conn-form" .}}</details>{{end}}
+    {{if $.CanSet}}{{template "conn-form" .}}{{end}}
   </div>{{end}}
-  {{if $.CanSet}}<details class="nconn-add"{{if not .Rows}} open{{end}}><summary>Add {{if eq .Kind "webhook"}}a webhook{{else if eq .Kind "apprise"}}an Apprise server{{else}}a Telegram bot{{end}}</summary>{{template "conn-form" .Blank}}</details>{{else if not .Rows}}<p class="muted">None yet. Adding one takes the Settings permission.</p>{{end}}
+  {{if $.CanSet}}<details class="nconn-add"{{if not .Rows}} open{{end}}><summary>Add {{if eq .Kind "webhook"}}a webhook{{else if eq .Kind "apprise"}}an Apprise server{{else if eq .Kind "telegram"}}a Telegram bot{{else}}{{.Title}}{{end}}</summary>{{template "conn-form" .Blank}}</details>{{else if not .Rows}}<p class="muted">None yet. Adding one takes the Settings permission.</p>{{end}}
 </section>
 </div>
 {{end}}
+<div class="nsec" id="add">
+<section class="panel">
+  <h2>Add connection</h2>
+  <p class="muted">Pick where notices should go. Each one has its own switches for every app.</p>
+  <div class="nadd"><a href="#discord">Discord</a>{{range .Sections}}<a href="#{{.ID}}">{{if eq .Kind "webhook"}}Webhook{{else}}{{.Title}}{{end}}{{with len .Rows}} <span class="ok small">{{.}} added</span>{{end}}</a>{{end}}</div>
+</section>
+</div>
 <style>
+.nadd{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.5rem}
+.nadd a{padding:.8rem 1rem;border:1px solid var(--line);border-radius:var(--r-s);color:var(--ink);text-decoration:none}.nadd a:hover{border-color:var(--accent)}
 .nsec-nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
 .nsec-nav a{padding:.45rem 1rem;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--ink);text-decoration:none}
 .nsec-nav a.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}.nsec-nav span{opacity:.7;font-size:.85em}
 .nconn{border-top:1px solid var(--line);padding:.8rem 0}.nconn-top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
 .nconn>details,.nconn-add{margin-top:.5rem}.nconn-add{border-top:1px solid var(--line);padding-top:.8rem}
-.nconn-form{max-width:640px;margin:.6rem 0 0}.nconn-form>label:not(.check){display:block;margin:0 0 .8rem}
-.nconn-form>label:not(.check)>input,.nconn-form>label:not(.check)>textarea,.nconn-form>label:not(.check)>select{display:block;width:100%;margin-top:.25rem;box-sizing:border-box}
-.nconn-form>label.check{display:flex;margin:0 0 .8rem}.nconn-form .muted{font-weight:400}
+.nconn-form{max-width:640px;margin:.6rem 0 0}:is(.nconn-form,.nconn-form>div:not(.nconn-kinds),.nconn-form>details)>label:not(.check){display:block;margin:0 0 .8rem}
+:is(.nconn-form,.nconn-form>div:not(.nconn-kinds),.nconn-form>details)>label:not(.check)>input,:is(.nconn-form,.nconn-form>div:not(.nconn-kinds),.nconn-form>details)>label:not(.check)>textarea,:is(.nconn-form,.nconn-form>div:not(.nconn-kinds),.nconn-form>details)>label:not(.check)>select{display:block;width:100%;margin-top:.25rem;box-sizing:border-box}
+:is(.nconn-form,.nconn-form>div:not(.nconn-kinds),.nconn-form>details)>label.check{display:flex;margin:0 0 .8rem}.nconn-form .muted{font-weight:400}
 .nconn-kinds{margin:0 0 .9rem}.nconn-kinds details{border-top:1px solid var(--line);padding:.4rem 0}.nconn-kinds .check{display:flex;margin:.3rem 0 .3rem 1rem}
 </style>
 <script src="{{asset "notify.js"}}" defer></script>
 {{end}}
 
 {{define "conn-form"}}
-<form method="post" action="/notifications/connection" class="nconn-form" autocomplete="off">
+<form method="post" action="/notifications/connection" class="nconn-form" autocomplete="off"{{if .Service}}{{with .Service.Warn}} data-warn="{{.}}"{{end}}{{end}}>
   <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-  {{if ne .Kind "backtrackarr"}}<label>Name <input name="name" value="{{.Name}}" placeholder="{{if eq .Kind "webhook"}}Webhook{{else if eq .Kind "apprise"}}Apprise{{else}}Telegram{{end}}"></label>{{end}}
+  {{if ne .Kind "backtrackarr"}}{{if .New}}<div>{{else}}<details><summary>Settings</summary>{{end}}<label>Name <input name="name" value="{{.Name}}" placeholder="{{if eq .Kind "webhook"}}Webhook{{else if .Service}}{{.Service.Label}}{{else if eq .Kind "apprise"}}Apprise{{else}}Telegram{{end}}"></label>{{end}}
   <label class="check"><input type="checkbox" name="on" value="1" {{if .On}}checked{{end}}> <span>{{if eq .Kind "backtrackarr"}}Show notices here even when they go nowhere else{{else}}On{{end}}</span></label>
   {{if eq .Kind "webhook"}}
   <label>Webhook URL <input name="url" type="password" autocomplete="new-password" placeholder="{{if .New}}https://example.com/webhook{{else}}Saved. Leave empty to keep it{{end}}" {{if .New}}required{{end}}></label>
@@ -193,8 +203,19 @@
   <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{if .Password}}Saved. Leave empty to keep it{{end}}"></label>
   {{end}}
   {{if eq .Kind "webhook"}}<label>Headers <span class="muted small">One per line, like <code>X-Name: value</code>.</span><textarea name="headers" rows="2" spellcheck="false">{{.Headers}}</textarea></label>{{end}}
-  <label>What to send <select name="send"><option value="same">The same as Discord</option><option value="all" {{if eq .Send "all"}}selected{{end}}>Everything</option><option value="pick" {{if eq .Send "pick"}}selected{{end}}>Only what I pick</option></select></label>
-  <div class="nconn-kinds">{{range .Apps}}<details><summary>{{.App}}{{if .On}} <span class="ok small">{{.On}} picked</span>{{end}}</summary>{{range .Kinds}}<label class="check"><input type="checkbox" name="kinds" value="{{.Key}}" {{if .On}}checked{{end}}> <span>{{.Label}}</span></label>{{end}}</details>{{end}}</div>
+  {{range .Boxes}}{{if eq .Type "check"}}<label class="check"><input type="checkbox" name="f_{{.Key}}" value="1" {{if .Value}}checked{{end}}> <span>{{.Label}}{{with .Help}} <span class="muted small">{{.}}</span>{{end}}</span></label>
+  {{else if eq .Type "select"}}{{$v := .Value}}<label>{{.Label}} <select name="f_{{.Key}}">{{range .Options}}<option value="{{index . 0}}" {{if eq (index . 0) $v}}selected{{end}}>{{index . 1}}</option>{{end}}</select></label>
+  {{else if eq .Type "secret"}}<label>{{.Label}}{{with .Help}} <span class="muted small">{{.}}</span>{{end}}<input name="f_{{.Key}}" type="password" autocomplete="new-password" {{if .Saved}}placeholder="Saved. Leave empty to keep it"{{else if .Need}}required{{end}}></label>
+  {{if and .Saved (not .Need)}}<label class="check"><input type="checkbox" name="forget_{{.Key}}" value="1"> <span>Remove the saved {{.Label}}</span></label>{{end}}
+  {{else}}<label>{{.Label}}{{with .Help}} <span class="muted small">{{.}}</span>{{end}}<input name="f_{{.Key}}" value="{{.Value}}" {{if eq .Type "number"}}inputmode="numeric"{{end}} autocapitalize="off" spellcheck="false" {{if .Need}}required{{end}}></label>
+  {{end}}{{end}}
+  {{if ne .Kind "backtrackarr"}}{{if .New}}</div>{{else}}</details>{{end}}{{end}}
+  <label>What it sends <select name="send">{{if not (and .Service .Service.Library)}}<option value="same">The same as Discord</option>{{end}}<option value="all" {{if eq .Send "all"}}selected{{end}}>Everything{{if and .Service .Service.Library}} (every file change){{end}}</option>{{if .Apps}}<option value="pick" {{if eq .Send "pick"}}selected{{end}}>Only what is ticked below</option>{{end}}</select></label>
+  {{if .Apps}}<div class="nconn-kinds">{{range .Apps}}<details class="napp"><summary>{{.App}} <span class="muted small"><span class="napp-n">{{.On}}</span> of {{len .Kinds}} on</span></summary>
+    <p class="napp-all" hidden><button type="button" class="ghost" data-all="1">All</button> <button type="button" class="ghost" data-all="">None</button></p>
+    {{range .Kinds}}<label class="check"><input type="checkbox" name="kinds" value="{{.Key}}" {{if .Same}}data-same{{end}} {{if .On}}checked{{end}}> <span>{{.Label}}</span></label>{{end}}</details>{{end}}
+    <p class="muted small">An app that isn't sending BackTrackarr anything yet is connected under <a href="#discord">Discord</a>, in From your other apps.</p></div>
+  {{else}}<p class="muted small">Once it is saved, you can switch each app's notices on or off here.</p>{{end}}
   <button>Save</button>
 </form>
 {{end}}

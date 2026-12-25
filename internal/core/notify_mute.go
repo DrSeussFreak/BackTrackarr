@@ -50,7 +50,7 @@ func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
 
 // elsewhere: some connection sends this kind.
 func (s NotifySettings) elsewhere(key string) bool {
-	return slices.ContainsFunc(s.Connections, func(c NotifyConnection) bool { return c.wants(s, key) })
+	return slices.ContainsFunc(s.Connections, func(c NotifyConnection) bool { return !c.library() && c.wants(s, key) })
 }
 
 func setMutedIn(set *NotifySettings, mute string, muted bool) {

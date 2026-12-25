@@ -434,8 +434,26 @@ episode, an alert, a failed job. It has a section for each place they can go:
   or with stateless URLs.
 - **Telegram**: a bot of your own, to a chat, group or topic.
 
-Webhooks, Apprise and Telegram each send the same as Discord, everything, or
-only the kinds you pick, and each has a **Test** button.
+**Add connection** has the rest of the list Sonarr offers: Custom Script,
+Email, Emby / Jellyfin, Gotify, Join, Kodi, Mailgun, Notifiarr, ntfy.sh, Plex
+Media Server, Prowl, Pushbullet, Pushcut, Pushover, SendGrid, Signal,
+Simplepush, Slack, Synology Indexer, Trakt and Twitter.
+
+Every connection has its own switches for every app: it sends the same as
+Discord, everything, or only what you tick. Each has a **Test** button.
+
+A few do more than pass a message on:
+
+- **Plex Media Server** asks Plex to scan a show's or film's folder when
+  Sonarr, Radarr or Whisparr changes its files. It changes nothing else in
+  Plex. Emby / Jellyfin and Kodi can update their libraries the same way.
+- **Trakt** keeps your Trakt collection in step with files added and deleted.
+- **Custom Script** runs a program from the `scripts` folder in the data
+  folder, with the notice in `BackTrackarr_EventType`, `_Title`, `_Message`,
+  `_From` and `_Link`, and as JSON on its standard input. The Docker image has
+  no shell, so there it has to be a self-contained program.
+- **Synology Indexer** works only when BackTrackarr runs on the NAS itself,
+  without Docker.
 
 Sonarr, Radarr and Whisparr can also report through BackTrackarr rather than
 each having its own Discord connection. They send their events to

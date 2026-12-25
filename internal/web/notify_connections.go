@@ -19,8 +19,18 @@ const headerKept = "(saved)" // stands for a header's value
 
 type connKind struct {
 	Key, Label string
-	On         bool
+	On, Same   bool // Same: what "the same as Discord" would give
 }
+
+// connBox is one field of a service. Saved: a secret that is kept and not shown.
+type connBox struct {
+	core.ConnField
+	Value string
+	Saved bool
+}
+
+// connLibrary are the kinds that say files changed.
+var connLibrary = map[string]bool{"import": true, "upgrade": true, "rename": true, "deleted": true, "file_deleted": true, "file_replaced": true}
 
 type connApp struct {
 	App   string
@@ -36,12 +46,17 @@ type connRow struct {
 	Headers string
 	Topic   string
 	Apps    []connApp
+	Service *core.ConnService
+	Boxes   []connBox
 }
 
 // Sends says what it sends, in a few words.
 func (c connRow) Sends() string {
 	switch c.Send {
 	case core.SendAll:
+		if c.Service != nil && c.Service.Library {
+			return "Follows every file change"
+		}
 		return "Sends everything"
 	case core.SendPick:
 		n := 0
@@ -55,6 +70,8 @@ func (c connRow) Sends() string {
 
 type connSection struct {
 	Kind, ID, Title string
+	About, Link     string
+	Common          bool // always has a button at the top
 	Rows            []connRow
 	Blank           connRow
 }
@@ -82,14 +99,40 @@ func (s *Server) connSections(ctx context.Context, set core.NotifySettings) (her
 		if c.TopicID > 0 {
 			r.Topic = strconv.Itoa(c.TopicID)
 		}
+		all := all
+		if r.New && c.Kind != core.ConnHere {
+			all = nil // its switches come once it is saved
+		}
+		for i := range core.ConnServices {
+			if core.ConnServices[i].Kind == c.Kind {
+				r.Service = &core.ConnServices[i]
+				for _, f := range r.Service.Fields {
+					b := connBox{ConnField: f, Value: c.Fields[f.Key]}
+					if r.New {
+						b.Value = f.Default
+					}
+					if f.Type == "secret" {
+						b.Saved, b.Value = b.Value != "", ""
+					}
+					r.Boxes = append(r.Boxes, b)
+				}
+			}
+		}
+		same := core.NotifyConnection{Send: core.SendSame}
 		for _, a := range all {
+			if r.Service != nil && r.Service.Library && (a.Key == "event" || strings.HasPrefix(a.Key, core.AppKeyPrefix)) {
+				continue
+			}
 			app := connApp{App: a.App}
 			for _, k := range a.Kinds {
-				on := c.Kinds[k.Key]
+				if _, id, _ := strings.Cut(k.Key, "|"); r.Service != nil && r.Service.Library && !connLibrary[id] {
+					continue
+				}
+				on := c.Sends(set, k.Key)
 				if on {
 					app.On++
 				}
-				app.Kinds = append(app.Kinds, connKind{k.Key, k.Label, on})
+				app.Kinds = append(app.Kinds, connKind{k.Key, k.Label, on, same.Sends(set, k.Key)})
 			}
 			r.Apps = append(r.Apps, app)
 		}
@@ -98,6 +141,20 @@ func (s *Server) connSections(ctx context.Context, set core.NotifySettings) (her
 	here = row(core.NotifyConnection{ID: core.ConnHere, Kind: core.ConnHere, Name: "BackTrackarr", Send: core.SendAll})
 	for _, k := range []connSection{{Kind: core.ConnWebhook, ID: "webhooks", Title: "Webhooks"}, {Kind: core.ConnApprise, ID: "apprise", Title: "Apprise"}, {Kind: core.ConnTelegram, ID: "telegram", Title: "Telegram"}} {
 		k.Blank = row(core.NotifyConnection{Kind: k.Kind, On: true, Send: core.SendSame, Method: http.MethodPost})
+		for _, c := range set.Connections {
+			if c.Kind == k.Kind {
+				k.Rows = append(k.Rows, row(c))
+			}
+		}
+		k.Common = true
+		out = append(out, k)
+	}
+	for i := range core.ConnServices {
+		sv := &core.ConnServices[i]
+		k := connSection{Kind: sv.Kind, ID: sv.Kind, Title: sv.Label, About: sv.About, Link: sv.Link, Blank: row(core.NotifyConnection{Kind: sv.Kind, On: true, Send: core.SendSame})}
+		if sv.Library {
+			k.Blank.Send = core.SendAll
+		}
 		for _, c := range set.Connections {
 			if c.Kind == k.Kind {
 				k.Rows = append(k.Rows, row(c))
@@ -133,6 +190,27 @@ func (s *Server) notifyConnSave(w http.ResponseWriter, r *http.Request) {
 	back := "/notifications#" + map[string]string{core.ConnWebhook: "webhooks", core.ConnApprise: "apprise", core.ConnTelegram: "telegram"}[c.Kind]
 	if c.Kind == core.ConnHere {
 		back = "/notifications#backtrackarr"
+	}
+	for _, sv := range core.ConnServices {
+		if sv.Kind != c.Kind {
+			continue
+		}
+		back = "/notifications#" + sv.Kind
+		c.Fields = map[string]string{}
+		for _, fd := range sv.Fields {
+			v := f("f_" + fd.Key)
+			switch {
+			case fd.Type == "secret":
+				if v == "" && r.PostForm.Get("forget_"+fd.Key) != "1" {
+					v = old.Fields[fd.Key]
+				}
+			case fd.Type == "number" && v == "":
+				v = fd.Default
+			case fd.Type == "check" && v != "1":
+				v = ""
+			}
+			c.Fields[fd.Key] = v
+		}
 	}
 	for _, k := range r.PostForm["kinds"] {
 		c.Kinds[k] = true

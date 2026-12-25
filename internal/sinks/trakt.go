@@ -363,3 +363,42 @@ func sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// Collect adds a film's or some episodes' files to the collection, or takes
+// them out.
+func (t *Trakt) Collect(ctx context.Context, add, movie bool, title string, year int, ids model.IDs, episodes [][2]int) error {
+	h, err := t.headers(ctx)
+	if err != nil {
+		return err
+	}
+	item := M{"title": title, "year": year, "ids": ids}
+	kind := "movies"
+	if movie {
+		if add {
+			item["media_type"] = "digital"
+		}
+	} else {
+		kind = "shows"
+		var seasons []M
+		at := map[int]int{}
+		for _, ep := range episodes {
+			i, ok := at[ep[0]]
+			if !ok {
+				i = len(seasons)
+				at[ep[0]] = i
+				seasons = append(seasons, M{"number": ep[0], "episodes": []M{}})
+			}
+			e := M{"number": ep[1]}
+			if add {
+				e["media_type"] = "digital"
+			}
+			seasons[i]["episodes"] = append(seasons[i]["episodes"].([]M), e)
+		}
+		item["seasons"] = seasons
+	}
+	to := "/sync/collection"
+	if !add {
+		to += "/remove"
+	}
+	return doJSON(ctx, "POST", traktAPI+to, h, M{kind: []M{item}}, nil)
+}
