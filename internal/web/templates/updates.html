@@ -1,6 +1,6 @@
 {{define "content"}}
-<div class="head"><h1>App updates</h1></div>
-<p class="muted">Everything Portainer runs: the version you have, the newest one, and what happens when there is an update. A stack is updated as one: all its images are downloaded, then Portainer redeploys the stack.</p>
+<div class="head"><h1>App updates</h1>{{template "guide" "App-updates-with-Portainer"}}</div>
+<p class="muted">Everything Portainer runs, and what has a newer version. A stack is updated as one.</p>
 {{if .Look.Cert}}
 <section class="panel">
   <h2>Portainer uses its own certificate</h2>
@@ -32,8 +32,9 @@
 </div>
 
 {{if .Parts}}
-<section class="panel">
-  <h2>Portainer {{if .PartsReady}}<span class="tag">{{.PartsReady}} to upgrade</span>{{end}}</h2>
+{{$look := .PartsReady}}{{range .Parts}}{{if .Note}}{{$look = 1}}{{end}}{{end}}
+<details class="panel"{{if $look}} open{{end}}>
+  <summary><b>Portainer itself</b> {{if .PartsReady}}<span class="tag">{{.PartsReady}} to upgrade</span>{{else if $look}}<span class="muted small">look below</span>{{else}}<span class="muted small">up to date</span>{{end}}</summary>
   <table class="upd">
     <thead><tr><th>Part</th><th>You have</th><th>Newest</th><th>Status</th></tr></thead>
     <tbody>{{range .Parts}}<tr>
@@ -43,8 +44,9 @@
       <td>{{if .Ready}}<b class="new">Ready to upgrade</b>{{else if and .Version .Latest}}<span class="ok">● Up to date</span>{{end}}{{with .Note}} <span class="muted small">{{.}}</span>{{end}}</td>
     </tr>{{end}}</tbody>
   </table>
-  <p class="muted small"><b>You have</b> and <b>Newest</b> are what Portainer itself reports, for the version that is running now. A newer image that is only downloaded doesn't count until the container is replaced. Portainer can't swap itself from here. Upgrade the server first, then each agent, the way you installed them: <a href="https://docs.portainer.io/start/upgrade" target="_blank" rel="noopener">Portainer's upgrade steps ↗</a></p>
-</section>
+  <p class="muted small">Portainer can't swap itself from here. Upgrade the server first, then each agent, the way you installed them: <a href="https://docs.portainer.io/start/upgrade" target="_blank" rel="noopener">Portainer's upgrade steps ↗</a></p>
+  <details class="help"><summary>Where these versions come from</summary><p>Portainer itself reports them, for the version that is running now. A newer image that is only downloaded doesn't count until the container is replaced.</p></details>
+</details>
 {{end}}
 
 {{if .Rows}}
@@ -70,7 +72,7 @@
       <span class="muted small">{{if .Stacks}}{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}{{end}}{{if and .Stacks .Alone}}, {{end}}{{if .Alone}}{{.Alone}} {{if .Stacks}}not in a stack{{else if eq .Alone 1}}app{{else}}apps{{end}}{{end}}</span>{{if .Ready}} <span class="tag">{{.Ready}} ready</span>{{end}}</th></tr>{{range .Rows}}{{$a := .}}
     <tr id="{{.Slot}}" class="{{if .IsStack}}upd-stack{{end}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Title}} {{.Image}} {{.Server}} {{.Stack}}{{range .Parts}} {{.Name}} {{.Image}}{{end}}">
       <td><b>{{.Title}}</b>{{if .IsStack}} <span class="tag upd-tag">Stack</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Title}} in Portainer" aria-label="Open {{.Title}} in Portainer">↗</a>{{end}}
-        {{if .Many}}<div class="muted small">{{len .AppNames}} apps, updated together</div>{{else}}{{with .AppLine}}<div class="small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}{{end}}</td>
+        {{if .Many}}<div class="muted small">{{len .AppNames}} apps, updated together</div><button type="button" class="link small upd-more" data-of="{{.Slot}}" aria-expanded="false" hidden>Show its apps</button>{{else}}{{with .AppLine}}<div class="small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}{{end}}</td>
       <td{{if not .Many}} data-h="You have"{{end}}>{{if .Many}}{{else if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td{{if not .Many}} data-h="Newest"{{end}}>{{if .Many}}{{else if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td class="upd-state">
@@ -110,20 +112,22 @@
           {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel</button>{{else if .CanRedeploy}}<button class="ghost">Redeploy</button>{{else}}<button>Update</button>{{end}}
         </form>{{end}}</td>
     </tr>{{range .Parts}}
-    <tr class="upd-part" data-of="{{$a.Slot}}">
+    <tr class="upd-part" data-of="{{$a.Slot}}"{{if or .Problem .Ready (and .State (ne .State "running"))}} data-look="1"{{end}}>
       <td>{{.Name}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Name}} in Portainer" aria-label="Open {{.Name}} in Portainer">↗</a>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}</td>
       <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td colspan="3" class="small">{{if .Problem}}<span class="warn">▲ {{.Problem}}</span>{{else if and .State (ne .State "running")}}<span class="muted">Stopped</span>{{else if .Ready}}<span class="new">Newer image</span>{{else if .Checked}}<span class="ok">● Up to date</span>{{end}}</td>
     </tr>{{end}}{{if .Many}}{{range .Missing}}
-    <tr class="upd-part"><td>{{.}}</td><td></td><td></td><td colspan="3" class="small"><span class="warn">▲ Not on the server</span></td></tr>{{end}}{{end}}{{end}}</tbody>{{end}}
+    <tr class="upd-part" data-of="{{$a.Slot}}" data-look="1"><td>{{.}}</td><td></td><td></td><td colspan="3" class="small"><span class="warn">▲ Not on the server</span></td></tr>{{end}}{{end}}{{end}}</tbody>{{end}}
   </table>
   <p class="muted" id="upd-none" hidden>Nothing matches.</p>
 </section>
 {{else if .Look.Running}}<p class="muted">Looking at every container. The first time can take a few minutes.</p>
 {{else}}<p class="muted">Nothing to show yet. Press <b>Check now</b>.</p>{{end}}
-<p class="muted small"><b>Newest</b> is the newest build of the tag each app follows, such as <code>latest</code>. An app on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
-<p class="muted small">Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. Every update downloads the new images first and checks that they arrived; only then does anything restart. A stack is redeployed from its own file and settings in Portainer. A container that isn't in one of Portainer's stacks is swapped alone. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
+<details class="help"><summary>How versions are found, and how updates run</summary>
+<p><b>Newest</b> is the newest build of the tag each app follows, such as <code>latest</code>. An app on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
+<p>Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. Every update downloads the new images first and checks that they arrived; only then does anything restart. A stack is redeployed from its own file and settings in Portainer. A container that isn't in one of Portainer's stacks is swapped alone. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
+</details>
 {{end}}
 <style>
 table.upd{width:100%;table-layout:auto}
@@ -133,14 +137,14 @@ table.upd-apps{table-layout:fixed}
 .upd-apps td:last-child{text-align:right}
 .upd .nb{white-space:nowrap}
 .upd-part td{border-top:0;padding-top:2px}.upd-part td:first-child{padding-left:26px}table.upd .upd-part td:last-child{text-align:left}
-table.upd tr:has(+.upd-part) td{border-bottom:0}
+table.upd tr:has(+.upd-part):not(.last,.alone) td{border-bottom:0}
 .upd-part td:first-child{position:relative}.upd-part td:first-child::before{content:"";position:absolute;left:8px;top:0;height:1.1em;width:10px;border-left:1px solid var(--muted);border-bottom:1px solid var(--muted);opacity:.6}
-.upd-part:has(+.upd-part) td:first-child::after{content:"";position:absolute;left:8px;top:0;bottom:0;border-left:1px solid var(--muted);opacity:.6}
+.upd-part:has(+.upd-part):not(.last) td:first-child::after{content:"";position:absolute;left:8px;top:0;bottom:0;border-left:1px solid var(--muted);opacity:.6}
 .upd-host th{text-align:left;font-size:1.05rem;color:var(--ink);padding:1.4rem 8px .5rem;border-bottom:2px solid var(--line);text-transform:none;letter-spacing:0}
 .upd-tag{font-size:.7rem;vertical-align:middle}
 .upd .new{color:var(--accent)}
 .upd-find .chip{font-size:var(--fs-s);padding:5px 12px;border-radius:var(--r-pill);background:transparent;color:var(--ink);border:1px solid var(--line)}
-.upd-find .chip.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}
+.upd-find .chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .upd-find{margin-bottom:.6rem}.upd-find .chips{display:flex;gap:.4rem;flex-wrap:wrap}
 .upd-choice{display:flex;gap:.4rem;flex-wrap:wrap;margin:0}.upd-choice select{width:100%;min-width:0;text-overflow:ellipsis}
 .js .upd-save{display:none}
@@ -152,8 +156,10 @@ table.upd tr:has(+.upd-part) td{border-bottom:0}
   table.upd .upd-host{padding:1rem 0 .2rem;border:0}.upd-host th{display:block;padding:0 0 .4rem}
   table.upd td{border:0;padding:.15rem 0}
   table.upd td:empty{display:none}
-  table.upd .upd-part{padding:.4rem 0 .4rem 1rem}.upd-part td:first-child{padding-left:0}.upd-part td:first-child::before,.upd-part:has(+.upd-part) td:first-child::after{display:none}table.upd .upd-part{border-left:2px solid var(--line);margin-left:.2rem}
-  table.upd tr:has(+.upd-part){border-bottom:0}
+  table.upd .upd-part{padding:.4rem 0 .4rem 1rem}.upd-part td:first-child{padding-left:0}.upd-part td:first-child::before,.upd-part:has(+.upd-part):not(.last) td:first-child::after{display:none}table.upd .upd-part{border-left:2px solid var(--line);margin-left:.2rem}
+  table.upd tr:has(+.upd-part):not(.last,.alone){border-bottom:0}
+  table.upd td[data-h="You have"],table.upd td[data-h="Newest"]{display:inline-block;margin-right:14px}
+  table.upd td[data-h="When there is an update"],.upd-apps td:last-child{display:inline-block;vertical-align:bottom;margin-right:8px}
   table.upd colgroup{display:none}
   .upd-apps td:last-child{text-align:left}
   .upd-choice select{width:auto;max-width:100%}
