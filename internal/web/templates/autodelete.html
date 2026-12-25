@@ -169,7 +169,7 @@
         <td class="small nowrap">{{if eq .Kind "series"}}<span class="showopts"><label class="check"><input type="checkbox" class="whole" name="whole|{{$k}}" value="1" {{if .Whole}}checked{{end}} aria-label="Remove all of {{.Title}} once every episode is watched"> whole show</label>
           <label>keep newest <input type="number" name="keep|{{$k}}" min="0" max="500" value="{{.KeepLast}}" style="width:4em" aria-label="Newest episodes of {{.Title}} to always keep"></label></span>{{end}}</td>
         <td data-h="Watched by"><input name="people|{{$k}}" class="people" value="{{.People}}" size="22" placeholder="nobody yet" aria-label="People who must watch {{.Title}}"></td>
-        <td class="small nowrap" data-h="Then wait"><input type="number" name="grace|{{$k}}" min="0" value="{{.GraceMinutes}}" style="width:4.5em" aria-label="Minutes to wait for {{.Title}}"> min</td>
+        <td class="small nowrap" data-h="Then wait"><input type="number" name="grace|{{$k}}" min="0" value="{{.GraceMinutes}}" style="width:6em" aria-label="Minutes to wait for {{.Title}}"> min</td>
       </tr>
       {{end}}
       </tbody>
