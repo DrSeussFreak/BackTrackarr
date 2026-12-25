@@ -150,8 +150,8 @@ var ConnServices = []ConnService{
 		{Key: "key", Label: "API key", Type: "secret", Need: true}, {Key: "eu", Label: "Use the EU servers", Type: "check"}, {Key: "from", Label: "From address", Need: true},
 		{Key: "domain", Label: "Sender domain", Need: true}, {Key: "to", Label: "Recipients", Type: "list", Help: "Separate several with commas.", Need: true}},
 		check: func(c NotifyConnection) error { return emailList(c, "from", "to") }, send: sendMailgun},
-	{Kind: "notifiarr", Label: "Notifiarr", About: "Passes *arr events to Notifiarr as those apps do. Other notices go through its Passthrough integration, which needs a Discord channel ID.", Link: "https://notifiarr.com", Fields: []ConnField{
-		{Key: "key", Label: "API key", Type: "secret", Need: true}, {Key: "channel", Label: "Discord channel ID", Help: "For notices from anything but the *arr apps. Empty leaves those out."}}, send: sendNotifiarr},
+	{Kind: "notifiarr", Label: "Notifiarr", About: "Passes what Sonarr, Radarr, Lidarr and Readarr do to Notifiarr, as those apps would. Everything else needs a Discord channel ID, and Passthrough switched on at Notifiarr.", Link: "https://notifiarr.com", Fields: []ConnField{
+		{Key: "key", Label: "API key", Type: "secret", Need: true}, {Key: "channel", Label: "Discord channel ID", Help: "For BackTrackarr's own notices, Plex, Tautulli and the other apps. Left empty, only Sonarr, Radarr, Lidarr and Readarr are sent."}}, send: sendNotifiarr},
 	{Kind: "ntfy", Label: "ntfy.sh", About: "Pushes to ntfy.sh or your own ntfy server.", Link: "https://ntfy.sh", Fields: []ConnField{
 		{Key: "server", Label: "Server URL", Help: "Empty means https://ntfy.sh."}, {Key: "token", Label: "Access token", Help: "Used instead of a user name and password.", Type: "secret"},
 		{Key: "username", Label: "User name"}, {Key: "password", Label: "Password", Type: "secret"},
@@ -572,20 +572,37 @@ func sendSlack(e *Engine, ctx context.Context, c NotifyConnection, m connMessage
 	return e.tell(ctx, "Slack", ask{url: c.f("server"), json: body})
 }
 
-// sendNotifiarr posts *arr events where those apps would, and anything else to
-// its Passthrough integration.
-func sendNotifiarr(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
-	app, body := "", any(nil)
-	var raw map[string]any
-	if json.Unmarshal(m.n.raw, &raw) == nil {
+// notifiarrApp says which of the apps Notifiarr knows an event came from, "" for
+// none of them.
+func notifiarrApp(b []byte) (app string, raw map[string]any) {
+	if json.Unmarshal(b, &raw) == nil {
 		for _, k := range [][2]string{{"series", "sonarr"}, {"movie", "radarr"}, {"artist", "lidarr"}, {"author", "readarr"}} {
 			if raw[k[0]] != nil {
-				app, body = k[1], raw
+				app = k[1]
 			}
 		}
 	}
+	return app, raw
+}
+
+// cantTake says a notice is one this connection has no way to pass on, as it
+// is set up now. It is left out then: a failure would count against the
+// connection and in the end pause it for everything else too.
+func (c NotifyConnection) cantTake(n Notice) bool {
+	if c.Kind != "notifiarr" || c.f("channel") != "" {
+		return false
+	}
+	app, _ := notifiarrApp(n.raw)
+	return app == ""
+}
+
+// sendNotifiarr posts *arr events where those apps would, and anything else to
+// its Passthrough integration.
+func sendNotifiarr(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
+	app, raw := notifiarrApp(m.n.raw)
+	body := any(raw)
 	h := map[string]string{"X-API-Key": c.f("key")}
-	if m.n.Event == "Test" {
+	if m.n.Event == "Test" && c.f("channel") == "" { // it has no test of its own
 		app, body = "sonarr", map[string]any{"eventType": "Test", "instanceName": "BackTrackarr", "series": map[string]any{"id": 1, "title": "Test Title", "path": "C:\\testpath", "tvdbId": 1234}, "episodes": []any{map[string]any{"id": 123, "episodeNumber": 1, "seasonNumber": 1, "title": "Test title"}}}
 	}
 	if app != "" {

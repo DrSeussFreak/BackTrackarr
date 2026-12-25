@@ -17,6 +17,20 @@ struct Me: Decodable {
     let version: String?
     let hidden: [String]? // sections hidden on Appearance
     let names: [Person]? // every name chosen on Settings, People: name is the own name in lower case
+    let can: [String]? // what the person may do; null is nothing
+    let saysCan: Bool // false from an older server, which doesn't send it
+
+    private enum Key: String, CodingKey { case people, `default`, version, hidden, names, can }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: Key.self)
+        people = try c.decodeIfPresent([Person].self, forKey: .people)
+        `default` = try c.decodeIfPresent(String.self, forKey: .default)
+        version = try c.decodeIfPresent(String.self, forKey: .version)
+        hidden = try c.decodeIfPresent([String].self, forKey: .hidden)
+        names = try c.decodeIfPresent([Person].self, forKey: .names)
+        can = try c.decodeIfPresent([String].self, forKey: .can)
+        saysCan = c.contains(.can)
+    }
 }
 
 /// GET /api/sections and POST /sections.

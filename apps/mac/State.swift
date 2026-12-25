@@ -34,25 +34,34 @@ struct WebPlace: Hashable {
     let title: String
     let path: String
     let note: String
+    var perm: String? = nil // what someone must be allowed to do to see it
 }
 
 /// The Admin menu, grouped as on the website.
 let adminGroups: [(String, [WebPlace])] = [
     ("Connect", [
-        WebPlace(title: "Setup", path: "/setup", note: "connect Plex and more"),
-        WebPlace(title: "Sync", path: "/sync", note: "send plays out"),
-        WebPlace(title: "Import", path: "/import", note: "files and services"),
-        WebPlace(title: "Connections", path: "/connections", note: "test each service"),
+        WebPlace(title: "Setup", path: "/setup", note: "connect Plex and more", perm: "settings"),
+        WebPlace(title: "Sync", path: "/sync", note: "send plays out", perm: "sync"),
+        WebPlace(title: "Import", path: "/import", note: "files and services", perm: "import"),
+        WebPlace(title: "Connections", path: "/connections", note: "test each service", perm: "settings"),
+        WebPlace(title: "Frontarr", path: "/frontarr/pair", note: "pair and addresses", perm: "frontarr"),
     ]),
     ("Upkeep", [
-        WebPlace(title: "Auto-delete", path: "/autodelete", note: ""),
-        WebPlace(title: "Jobs", path: "/jobs", note: ""),
-        WebPlace(title: "Health", path: "/health", note: ""),
+        WebPlace(title: "Auto-delete", path: "/autodelete", note: "", perm: "autodelete"),
+        WebPlace(title: "Jobs", path: "/jobs", note: "", perm: "jobs"),
+        WebPlace(title: "Health", path: "/health", note: "", perm: "health"),
+        WebPlace(title: "App updates", path: "/updates", note: "everything in Portainer", perm: "appupdates"),
+    ]),
+    ("People", [
+        WebPlace(title: "People", path: "/people", note: "invites, roles and access", perm: "people"),
+        WebPlace(title: "Downloads", path: "/downloads", note: "who has what, on which device"),
+        WebPlace(title: "Requests", path: "/requests", note: "what people ask for", perm: "requests"),
     ]),
     ("Preferences", [
-        WebPlace(title: "Settings", path: "/settings", note: ""),
-        WebPlace(title: "Appearance", path: "/appearance", note: ""),
-        WebPlace(title: "Notifications", path: "/notifications", note: ""),
+        WebPlace(title: "Settings", path: "/settings", note: "", perm: "settings"),
+        WebPlace(title: "Appearance", path: "/appearance", note: "", perm: "appearance"),
+        WebPlace(title: "Notifications", path: "/notifications", note: "", perm: "notifications"),
+        WebPlace(title: "Notification center", path: "/notices", note: "", perm: "notifications"),
         WebPlace(title: "Security", path: "/security", note: ""),
     ]),
 ]
@@ -95,6 +104,13 @@ final class AppState: ObservableObject {
     @Published private(set) var hidden: Set<String> = []
 
     func isHidden(_ key: String) -> Bool { hidden.contains(key) }
+
+    /// Whether the server lets this person use `perm`. An older server that
+    /// doesn't say allows it.
+    func allowed(_ perm: String?) -> Bool {
+        guard let perm, let me, me.saysCan else { return true }
+        return me.can?.contains(perm) ?? false
+    }
 
     /// The tabs to show: the website's, less the hidden sections.
     var visibleTabs: [NavTab] { navTabs.filter { $0.key.map { !hidden.contains($0) } ?? true } }

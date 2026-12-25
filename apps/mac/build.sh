@@ -29,11 +29,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 mkdir -p "$WORK/src"
 cp ./*.swift "$WORK/src/"
 SOURCES=("$WORK"/src/*.swift)
-for arch in arm64 x86_64; do
+PIDS=()
+for arch in arm64 x86_64; do # both at once
   swiftc -O -swift-version 5 -target "$arch-apple-macos12" \
     -framework Cocoa -framework WebKit -framework SwiftUI -framework UserNotifications -framework WidgetKit \
-    "${SOURCES[@]}" -o "$WORK/app-$arch"
+    "${SOURCES[@]}" -o "$WORK/app-$arch" &
+  PIDS+=($!)
 done
+for pid in "${PIDS[@]}"; do wait "$pid"; done # a failed one stops the build
 lipo -create "$WORK/app-arm64" "$WORK/app-x86_64" -output "$APP/Contents/MacOS/BackTrackarr"
 
 # The desktop and Notification Center widgets: a WidgetKit app extension in
@@ -45,8 +48,12 @@ if [ -z "${NO_WIDGETS:-}" ]; then
   APPEX="$APP/Contents/PlugIns/BackTrackarrWidgets.appex"
   mkdir -p "$APPEX/Contents/MacOS" "$WORK/widget"
   cp ./widget/*.swift ./Shared.swift "$WORK/widget/"
+  # An extension starts at NSExtensionMain, which sets it up and then runs the
+  # widgets. Xcode sees to that by itself; without it macOS 27.3 stops the
+  # widget the moment it starts.
   for arch in arm64 x86_64; do
     swiftc -O -swift-version 5 -parse-as-library -application-extension -target "$arch-apple-macos14" \
+      -Xlinker -e -Xlinker _NSExtensionMain \
       -framework SwiftUI -framework WidgetKit \
       "$WORK"/widget/*.swift -o "$WORK/widget-$arch"
   done
@@ -60,8 +67,8 @@ if [ -z "${NO_WIDGETS:-}" ]; then
   <key>CFBundleIdentifier</key><string>com.drseussfreak.backtrackarr.widgets</string>
   <key>CFBundleExecutable</key><string>BackTrackarrWidgets</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
-  <key>CFBundleShortVersionString</key><string>2.3</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>2.4</string>
+  <key>CFBundleVersion</key><string>6</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
@@ -101,8 +108,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>BackTrackarr</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.3</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>2.4</string>
+  <key>CFBundleVersion</key><string>6</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>com.drseussfreak.backtrackarr</string>
     <key>CFBundleURLSchemes</key><array><string>backtrackarr</string></array>

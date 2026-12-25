@@ -362,3 +362,59 @@ func TestEmailConnection(t *testing.T) {
 		t.Error("a header was let in, or the bcc was shown")
 	}
 }
+
+// Without a channel ID Notifiarr only takes what Sonarr and the like do. The
+// rest is left out, and never counts as a failure that pauses the connection.
+func TestNotifiarrWithoutChannel(t *testing.T) {
+	_, got := serviceServer(t, func(string) (int, string) { return 200, `{}` })
+	e := noticeEngine(t)
+	ctx := context.Background()
+	c, err := e.SaveConnection(ctx, withDefaults("notifiarr", map[string]string{"key": "k"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Send = SendAll
+	if c, err = e.SaveConnection(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	goes := func(n Notice) bool {
+		for _, o := range e.connectionsFor(e.NotifySettings(ctx), n) {
+			if o.ID == c.ID {
+				return true
+			}
+		}
+		return false
+	}
+	own := Notice{Event: "playing", Title: "x"}
+	arr := Notice{Event: "playing", Title: "x", raw: []byte(importEvent)}
+	if goes(own) || !goes(arr) {
+		t.Errorf("without a channel: own %v, Sonarr's %v", goes(own), goes(arr))
+	}
+	if !e.TestsAsSonarr(ctx, c.ID) {
+		t.Error("the test doesn't say it looks like Sonarr's")
+	}
+	c.Fields["channel"] = "123"
+	if _, err := e.SaveConnection(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if !goes(own) || !goes(arr) || e.TestsAsSonarr(ctx, c.ID) {
+		t.Error("with a channel everything should go")
+	}
+	if err := e.TestNotifyConnection(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	r := got()
+	last := r[len(r)-1]
+	if last.Path != "/api/v1/notification/passthrough" || !strings.Contains(string(asJSON(t, last.JSON)), "test message from BackTrackarr") {
+		t.Errorf("test with a channel sent %+v", last)
+	}
+}
+
+func asJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

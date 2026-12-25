@@ -193,7 +193,9 @@ struct AdminButton: View {
     private func popUp() {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for (heading, places) in adminGroups {
+        for (heading, all) in adminGroups {
+            let places = all.filter { state.allowed($0.perm) }
+            if places.isEmpty { continue }
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             let h = NSMenuItem(title: heading.uppercased(), action: nil, keyEquivalent: "")
             h.isEnabled = false

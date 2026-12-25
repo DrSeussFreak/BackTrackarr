@@ -40,6 +40,8 @@ func (s *Server) routesOffline(admin *routeMux) {
 	admin.HandleFunc("POST /api/offline/keep", s.apiOfflineKeep)
 	admin.HandleFunc("POST /api/offline/stop", s.apiOfflineStop)
 	admin.HandleFunc("GET /downloads", s.downloadsPage)
+	admin.HandleFunc("POST /downloads/remove", s.downloadsAct)
+	admin.HandleFunc("POST /downloads/keep", s.downloadsAct)
 }
 
 // downloadsPage shows who has downloaded what, from the JSON above: the
@@ -50,7 +52,95 @@ func (s *Server) downloadsPage(w http.ResponseWriter, r *http.Request) {
 	if v.everyone {
 		title = "Who has downloaded what"
 	}
-	s.render(w, "downloads", M{"Title": title, "Nav": "downloads", "Everyone": v.everyone})
+	data := M{"Title": title, "Nav": "downloads", "Everyone": v.everyone}
+	if wantsBlocks(r) { // the Mac app runs no scripts: the list comes with the page
+		files, devs, err := s.offlineShown(r.Context(), v, false)
+		if err != nil {
+			jsonError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		data["Plain"], data["Devices"] = true, downloadsByDevice(files, devs)
+	}
+	s.render(w, "downloads", data)
+}
+
+// plainDevice is a device and what is on it, for the page without its script.
+type plainDevice struct {
+	store.OfflineDevice
+	Person, Size string
+	Bytes        int64
+	Files        []plainDownload
+}
+
+type plainDownload struct {
+	ID                 int64
+	Title, State, Size string
+	Removing           bool
+}
+
+// downloadsByDevice sorts downloads under the device they are on, the one
+// using the most space first.
+func downloadsByDevice(files []store.OfflineFile, devs map[string]store.OfflineDevice) []*plainDevice {
+	by := map[string]*plainDevice{}
+	var out []*plainDevice
+	for _, f := range files {
+		d := by[f.Device]
+		if d == nil {
+			d = &plainDevice{OfflineDevice: devs[f.Device], Person: personName(f.Plex)}
+			d.ID, d.Name = f.Device, cmpOr(d.Name, "A device")
+			by[f.Device] = d
+			out = append(out, d)
+		}
+		p := plainDownload{ID: f.ID, Title: cmpOr(f.Title, "A title"), Removing: f.RemoveAt > 0, State: "Downloading"}
+		if f.Size > 0 {
+			p.Size = size(f.Size)
+		}
+		switch {
+		case p.Removing:
+			p.State = "Waiting for the device"
+		case f.Status == store.OfflineDone:
+			p.State = "Downloaded"
+		case f.Status == store.OfflineFailed:
+			p.State = "Failed"
+		}
+		d.Bytes += f.Size
+		d.Files = append(d.Files, p)
+	}
+	for _, d := range out {
+		if d.Bytes > 0 {
+			d.Size = size(d.Bytes)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Bytes > out[j].Bytes })
+	return out
+}
+
+// downloadsAct is Remove and Keep pressed on the page without its script.
+func (s *Server) downloadsAct(w http.ResponseWriter, r *http.Request) {
+	ctx, v := r.Context(), s.viewerOf(r)
+	id, _ := strconv.ParseInt(r.FormValue("id"), 10, 64)
+	in := offlinePick{ID: id, Device: strings.TrimSpace(r.FormValue("device"))}
+	if in.ID <= 0 && in.Device == "" {
+		s.flash(w, r, "/downloads", "Say which downloads.")
+		return
+	}
+	ids, err := s.offlineIDs(ctx, v, in)
+	if err == nil && len(ids) == 0 {
+		s.flash(w, r, "/downloads", "That download isn't there any more.")
+		return
+	}
+	msg := "Kept: it won't be deleted."
+	if err == nil && strings.HasSuffix(r.URL.Path, "/keep") {
+		_, err = s.st.KeepOffline(ctx, ids)
+	} else if err == nil {
+		var n int
+		n, err = s.st.AskOfflineRemove(ctx, ids, v.by)
+		msg = offlineRemoveMessage(n)
+	}
+	if err != nil {
+		msg = "Not changed: " + err.Error()
+	}
+	s.flash(w, r, "/downloads", msg)
 }
 
 // offlineViewer is who is looking, and so what they see.
@@ -381,6 +471,25 @@ type offlinePick struct {
 	All    bool   `json:"all"`
 }
 
+// offlineIDs are the downloads picked, of those the viewer may see.
+func (s *Server) offlineIDs(ctx context.Context, v offlineViewer, in offlinePick) ([]int64, error) {
+	files, _, err := s.offlineShown(ctx, v, false)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, f := range files {
+		switch {
+		case in.ID > 0 && f.ID != in.ID:
+		case in.Person != "" && !store.SamePlex(in.Person, f.Plex):
+		case in.Device != "" && in.Device != f.Device:
+		default:
+			ids = append(ids, f.ID)
+		}
+	}
+	return ids, nil
+}
+
 func (s *Server) offlinePicked(w http.ResponseWriter, r *http.Request) (offlineViewer, []int64, bool) {
 	ctx := r.Context()
 	var in offlinePick
@@ -392,20 +501,10 @@ func (s *Server) offlinePicked(w http.ResponseWriter, r *http.Request) (offlineV
 		return offlineViewer{}, nil, false
 	}
 	v := s.viewerOf(r)
-	files, _, err := s.offlineShown(ctx, v, false)
+	ids, err := s.offlineIDs(ctx, v, in)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, err.Error())
 		return v, nil, false
-	}
-	var ids []int64
-	for _, f := range files {
-		switch {
-		case in.ID > 0 && f.ID != in.ID:
-		case in.Person != "" && !store.SamePlex(in.Person, f.Plex):
-		case in.Device != "" && in.Device != f.Device:
-		default:
-			ids = append(ids, f.ID)
-		}
 	}
 	if in.ID > 0 && len(ids) == 0 {
 		jsonError(w, http.StatusNotFound, "That download isn't there any more.")
@@ -424,14 +523,17 @@ func (s *Server) apiOfflineRemove(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "Not asked: "+err.Error())
 		return
 	}
-	msg := "Nothing to remove."
+	writeJSON(w, M{"ok": true, "count": n, "message": offlineRemoveMessage(n)})
+}
+
+func offlineRemoveMessage(n int) string {
 	switch {
 	case n == 1:
-		msg = "It will be deleted the next time that device checks in."
+		return "It will be deleted the next time that device checks in."
 	case n > 1:
-		msg = strconv.Itoa(n) + " downloads" + " will be deleted the next time each device checks in."
+		return strconv.Itoa(n) + " downloads will be deleted the next time each device checks in."
 	}
-	writeJSON(w, M{"ok": true, "count": n, "message": msg})
+	return "Nothing to remove."
 }
 
 func (s *Server) apiOfflineKeep(w http.ResponseWriter, r *http.Request) {

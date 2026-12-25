@@ -869,6 +869,9 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         if (built) draw()
     }
 
+    /** A website page in the Admin menu, and what someone must be allowed to do to see it. */
+    private class Place(val label: String, val sub: String, val path: String, val perm: String?)
+
     private fun draw() {
         box.removeAllViews()
         val (scroll, page) = ui.page()
@@ -876,14 +879,21 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         page.addView(ui.text("Settings, imports and upkeep.", 14f, C.MUTED).apply { setPadding(ui.dp(2), 0, ui.dp(2), 0) })
         // The same groups as the site's Admin menu (layout.html).
         val groups = listOf(
-            "Connect" to listOf(Triple("Setup", "connect Plex and more", "/setup"), Triple("Sync", "send plays out", "/sync"),
-                Triple("Import", "files and services", "/import"), Triple("Connections", "test each service", "/connections")),
-            "Upkeep" to listOf(Triple("Auto-delete", "", "/autodelete"), Triple("Jobs", "", "/jobs"), Triple("Health", "", "/health")),
-            "Preferences" to listOf(Triple("Settings", "", "/settings"), Triple("Appearance", "", "/appearance"),
-                Triple("Notifications", "", "/notifications"), Triple("Security", "", "/security")))
-        for ((group, pages) in groups) {
+            "Connect" to listOf(Place("Setup", "connect Plex and more", "/setup", "settings"), Place("Sync", "send plays out", "/sync", "sync"),
+                Place("Import", "files and services", "/import", "import"), Place("Connections", "test each service", "/connections", "settings"),
+                Place("Frontarr", "pair and addresses", "/frontarr/pair", "frontarr")),
+            "Upkeep" to listOf(Place("Auto-delete", "", "/autodelete", "autodelete"), Place("Jobs", "", "/jobs", "jobs"), Place("Health", "", "/health", "health"),
+                Place("App updates", "everything in Portainer", "/updates", "appupdates")),
+            "People" to listOf(Place("People", "invites, roles and access", "/people", "people"),
+                Place("Downloads", "who has what, on which device", "/downloads", null), Place("Requests", "what people ask for", "/requests", "requests")),
+            "Preferences" to listOf(Place("Settings", "", "/settings", "settings"), Place("Appearance", "", "/appearance", "appearance"),
+                Place("Notifications", "", "/notifications", "notifications"), Place("Notification center", "", "/notices", "notifications"),
+                Place("Security", "", "/security", null)))
+        for ((group, all) in groups) {
+            val pages = all.filter { it.perm == null || app.allowed(it.perm) }
+            if (pages.isEmpty()) continue
             page.addView(ui.heading(group))
-            page.addView(ui.list(pages.map { (label, sub, path) -> ui.row(label, sub.ifEmpty { null }, null) { app.openLink(path) } }))
+            page.addView(ui.list(pages.map { ui.row(it.label, it.sub.ifEmpty { null }, null) { app.openLink(it.path) } }))
         }
 
         // Sections: the same switches as the website's Appearance page, saved to your sign-in.

@@ -16,7 +16,7 @@
   <div class="row">
     <form method="post" action="/library/archive" class="inline"><button>Archive changes now</button></form>
     <form method="post" action="/library/archive" class="inline"><input type="hidden" name="full" value="1"><button class="ghost">Full sweep</button></form>
-    <span class="muted small">Automatic every {{.Cfg.PlexArchiveEvery}}, full sweep daily. Plex is only read{{if .Cfg.PlexAllowWrites}}; writes are enabled for restore and copy{{end}}.</span>
+    <span class="muted small">Automatic {{everydur .Cfg.PlexArchiveEvery}}, full sweep daily. Plex is only read{{if .Cfg.PlexAllowWrites}}; writes are enabled for restore and copy{{end}}.</span>
   </div>
   {{if .PlexLibs}}
   <form method="post" action="/library/refresh" id="refresh-libs">

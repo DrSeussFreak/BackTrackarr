@@ -222,6 +222,9 @@ func (e *Engine) connectionsFor(set NotifySettings, n Notice) []NotifyConnection
 		if c.library() && readFileChange(n.raw) == nil {
 			continue // nothing for it to do
 		}
+		if c.cantTake(n) {
+			continue
+		}
 		if c.wants(set, key) {
 			out = append(out, c)
 		}
@@ -359,6 +362,13 @@ func (e *Engine) TestNotifyConnection(ctx context.Context, id string) error {
 	}
 	n := Notice{Event: "Test", Title: "Test notification", Description: "This is a test message from BackTrackarr.", At: time.Now()}
 	return e.sent(ctx, c.ID, c.Name, n, e.sendTo(ctx, c, n))
+}
+
+// TestsAsSonarr says a connection's test message looks like one from Sonarr:
+// Notifiarr without a channel takes nothing else.
+func (e *Engine) TestsAsSonarr(ctx context.Context, id string) bool {
+	c, ok := e.connection(ctx, id)
+	return ok && c.cantTake(Notice{})
 }
 
 func (e *Engine) sendTo(ctx context.Context, c NotifyConnection, n Notice) error {

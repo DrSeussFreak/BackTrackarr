@@ -80,6 +80,7 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%d h", h)
 	},
+	"everydur":    everyDur,
 	"num":         num,
 	"person":      personName,
 	"aiName":      core.AIName,

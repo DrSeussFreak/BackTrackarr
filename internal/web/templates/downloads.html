@@ -1,6 +1,16 @@
 {{define "content"}}
 <div class="head"><h1>{{.Title}}</h1></div>
 <p class="muted">{{if .Everyone}}What people downloaded in Frontarr's apps to watch offline.{{else}}What you downloaded in Frontarr's apps to watch offline.{{end}} Removing something here deletes it from the device, never from Plex.</p>
+{{if .Plain}}
+{{range .Devices}}{{$dev := .Name}}<section class="panel">
+  <h2>{{.Name}}</h2>
+  <p class="muted small">{{if $.Everyone}}{{.Person}} · {{end}}{{len .Files}} download{{if ne (len .Files) 1}}s{{end}}{{with .Size}} · {{.}}{{end}} · last checked in {{ts .LastSeen}}</p>
+  {{range .Files}}<p><b>{{.Title}}</b> <span class="muted small">{{.State}}{{with .Size}} · {{.}}{{end}}</span></p>
+  {{if .Removing}}<form method="post" action="/downloads/keep"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Keep it after all</button></form>
+  {{else}}<form method="post" action="/downloads/remove" data-q="Remove “{{.Title}}” from {{$dev}}? The file is deleted there the next time it checks in. It stays in Plex." onsubmit="return confirm(this.dataset.q)"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Remove</button></form>{{end}}{{end}}
+  <form method="post" action="/downloads/remove" data-q="Remove everything on {{.Name}}? It deletes its files the next time it checks in. Nothing is removed from Plex." onsubmit="return confirm(this.dataset.q)"><input type="hidden" name="device" value="{{.ID}}"><button class="ghost">Remove everything on it</button></form>
+</section>{{else}}<p class="panel muted">{{if .Everyone}}Nobody has{{else}}You haven't{{end}} downloaded anything{{if not .Everyone}} in Frontarr's apps{{end}} yet.</p>{{end}}
+{{else}}
 <div id="dl" data-everyone="{{if .Everyone}}1{{end}}">
   <form class="row" id="dl-filters" onsubmit="return false">
     <input type="search" id="dl-q" placeholder="Search titles, people, devices" aria-label="Search titles, people and devices" style="min-width:240px">
@@ -15,6 +25,7 @@
   <div id="dl-body"><p class="muted">Loading…</p></div>
   <p class="flash" id="dl-msg" role="status" hidden></p>
 </div>
+{{end}}
 <p class="muted small">Titles in libraries hidden from you never show here. A device hears about a removal when Frontarr is next opened on it, and every 15 minutes while it's open.</p>
 <style>
 .dl-list{list-style:none;margin:0;padding:0}
@@ -24,5 +35,5 @@
 .dl-list .dl-state{font-size:.85em;font-weight:600}
 .dl-list li.on{box-shadow:inset 3px 0 0 var(--accent);padding-left:8px}
 </style>
-<script src="{{asset "downloads.js"}}" defer></script>
+{{if not .Plain}}<script src="{{asset "downloads.js"}}" defer></script>{{end}}
 {{end}}

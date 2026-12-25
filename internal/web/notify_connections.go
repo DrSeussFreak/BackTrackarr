@@ -309,7 +309,11 @@ func (s *Server) notifyConnTest(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, back, "Not sent: "+err.Error()+".")
 		return
 	}
-	s.flash(w, r, back, "Sent. Check that it arrived.")
+	msg := "Sent. Check that it arrived."
+	if s.eng.TestsAsSonarr(r.Context(), r.FormValue("id")) {
+		msg = "Sent. It arrives as a Sonarr test. Add a Discord channel ID to get everything else too."
+	}
+	s.flash(w, r, back, msg)
 }
 
 func (s *Server) notifyConnRemove(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,9 @@ final class WhatsNew: ObservableObject {
     }
 
     private let releases = [
+        Release(version: "2.4", items: [
+            "Admin now has every page the website has: App updates, People, Downloads, Requests, Frontarr and the Notification center", "The desktop widgets start again on macOS 27.3",
+        ]),
         Release(version: "2.3", items: [
             "This card, so you can see what changed after each update",
             "What's New in the BackTrackarr menu shows it again, with earlier updates",

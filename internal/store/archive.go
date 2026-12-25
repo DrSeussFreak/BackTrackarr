@@ -607,6 +607,14 @@ func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// What Plex handed over without a library, once it is gone, is no library.
+	sum.Sections = slices.DeleteFunc(sum.Sections, func(a *ArchiveSection) bool {
+		live := int64(0)
+		for _, n := range a.Counts {
+			live += n
+		}
+		return a.SectionID == "" && live == 0
+	})
 	sort.SliceStable(sum.Sections, func(a, b int) bool {
 		if sum.Sections[a].Title != sum.Sections[b].Title {
 			return sum.Sections[a].Title < sum.Sections[b].Title

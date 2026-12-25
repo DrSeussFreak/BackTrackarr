@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>Notification center</h1>
-  <span><a class="btn ghost" href="/notices/kinds">Notices by app</a> <a class="btn ghost" href="/notifications">Discord settings</a></span>
+  <span><a class="btn ghost" href="/notices/kinds">Notices by app</a> <a class="btn ghost" href="/notifications">Notification settings</a></span>
 </div>
 <p class="muted">Newest first. Open one to pause or mute that kind.</p>
 {{with .Undo}}<form method="post" action="/notices/{{.ID}}/dismiss" class="flash"><input type="hidden" name="undo" value="1">Dismissed &ldquo;{{.Title}}&rdquo;. <button class="link">Undo</button></form>{{end}}

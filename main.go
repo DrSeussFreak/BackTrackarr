@@ -1,4 +1,4 @@
-// BackTrackarr: a self-hosted, Trakt-style watch history that scrobbles from Plex
+// BackTrackarr: a self-hosted watch history that scrobbles from Plex
 // and forwards to Trakt, Simkl, Floppy and anything that accepts Plex webhooks.
 package main
 
