@@ -545,7 +545,12 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 				}
 			}
 		}
-		e.editUpdate(ctx, slot, func(s *AppUpdate) { s.Digest, s.Approved = d, "" })
+		e.editUpdate(ctx, slot, func(s *AppUpdate) {
+			s.Digest, s.Approved = d, ""
+			if d != "" && u.Approved != "" && u.Mode != UpdateAuto {
+				s.askAgain()
+			}
+		})
 		return
 	}
 

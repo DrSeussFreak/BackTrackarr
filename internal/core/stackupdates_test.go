@@ -266,3 +266,39 @@ func TestStackChoice(t *testing.T) {
 		t.Errorf("%v %v", l, err)
 	}
 }
+
+// A yes counts only for the build it was given for. When a newer one came out
+// since the last check, the page says so, and the next yes gets that one.
+func TestNewerBuildAsksAgain(t *testing.T) {
+	ctx := context.Background()
+	stale := func(u *AppUpdate) { u.Digest = "sha256:older" }
+	s := &dockStack{}
+	d, e := newNotes(t, s)
+	look(t, e)
+	e.editUpdate(ctx, "2/app", stale)
+	e.editUpdate(ctx, "2/solo", stale)
+	yes := func() {
+		digest := notes(t, e).Digest
+		e.editUpdate(ctx, "2/stack:7", func(u *AppUpdate) { u.Approved = digest })
+		approve(e, "2/solo")
+		e.runAppUpdates(ctx)
+	}
+	yes()
+	if len(s.deploys) != 0 || d.swaps() != "" {
+		t.Fatalf("updated to a build nobody agreed to: %q %q", s.deploys, d.swaps())
+	}
+	for _, u := range []AppUpdate{notes(t, e).AppUpdate, named(t, e, "2/solo")} {
+		if u.Approved != "" || !u.CanUpdate() || !u.LastBad || !strings.Contains(u.LastText, "Press Update again") {
+			t.Errorf("%s: %+v", u.Slot, u)
+		}
+	}
+	yes()
+	if len(s.deploys) != 1 || d.swaps() != "solo" {
+		t.Fatalf("second yes: %q %q", s.deploys, d.swaps())
+	}
+	for _, u := range []AppUpdate{notes(t, e).AppUpdate, named(t, e, "2/solo")} {
+		if u.LastBad || !strings.HasPrefix(u.LastText, "Updated") {
+			t.Errorf("%s: %+v", u.Slot, u)
+		}
+	}
+}

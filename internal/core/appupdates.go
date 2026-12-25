@@ -101,6 +101,13 @@ func (u AppUpdate) Ready() bool { return u.Digest != "" }
 // Backup reports whether the app can back itself up before an update.
 func (u AppUpdate) Backup() bool { return updAPI[u.Kind] != "" }
 
+// askAgain: the yes was for an older build than the newest there is now, so
+// it doesn't count for that one, and the page says so.
+func (u *AppUpdate) askAgain() {
+	u.LastAt, u.LastBad = time.Now().Unix(), true
+	u.LastText = "Not updated yet: an even newer build came out since the last check. Press Update again to get it."
+}
+
 // CanUpdate: there is a newer image, and nothing in the way of using it.
 func (u AppUpdate) CanUpdate() bool {
 	return u.Ready() && u.Problem == "" && u.ByHand == "" && u.Mode != UpdateOff && (u.State == "" || u.State == "running")
@@ -1162,6 +1169,8 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 			u.Digest, u.Approved, u.Latest, u.LBuilt, u.Checked = l.Newer, "", "", 0, time.Now().Unix()
 			if l.Newer == "" {
 				u.Version, u.Latest = firstNonEmpty(l.Version, u.Version), l.Version
+			} else if st.Approved != "" && st.Mode != UpdateAuto {
+				u.askAgain()
 			}
 		})
 		return
