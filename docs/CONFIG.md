@@ -120,7 +120,10 @@ but never sent anywhere? Use exact library names, comma-separated, e.g.
 you tick "include adult".
 
 **`WATCHED_PERCENT`**: At what percent does a movie or episode count as
-watched? Default `90`. Music, books, audiobooks and comics have their own settings in Settings, under Counts as finished.
+watched? Default `90`. Music, books, audiobooks and comics have
+their own, also `90` by default:
+`MUSIC_FINISHED_PERCENT`, `BOOK_FINISHED_PERCENT`,
+`AUDIOBOOK_FINISHED_PERCENT` and `COMIC_FINISHED_PERCENT`.
 
 Optional:
 - **`PLEX_ARCHIVE_MINUTES`**: How often should BackTrackarr back up your
@@ -134,6 +137,10 @@ Optional:
   playlists between users? These only run when you press a button. Default
   `false`, meaning BackTrackarr never changes your Plex data. Pressing **End
   session** on a live stream doesn't need this setting.
+- **`PLEX_WATCHLIST_PUSH`**: Add your watchlist's movies and shows to your Plex
+  watchlist? It only adds, and needs `PLEX_ALLOW_WRITES=true`. Default `false`.
+- **`PLEZY_BUTTONS`**: Show a **Play in Plezy** button on title pages? Default
+  `false`.
 
 ---
 
@@ -274,6 +281,16 @@ BackTrackarr only reads these. Setup's **Find my apps** finds them, and with
 
 Frontarr uses the same connections through BackTrackarr.
 
+### Jellyseerr or Overseerr, Frontarr, and history imports (optional)
+
+| Setting | What it does |
+|---|---|
+| `SEERR_URL`, `SEERR_API_KEY` | The **Request** button on recommendations, through Jellyseerr or Overseerr. The key is under its Settings, General. |
+| `FRONTARR_URL`, `FRONTARR_AWAY_URL`, `FRONTARR_API_KEY` | Frontarr's home and away addresses and its key. Pairing on **Admin → Frontarr** fills these in. |
+| `TAUTULLI_URL`, `TAUTULLI_API_KEY` | Imports Plex history from Tautulli. The key is under Settings, Web Interface, API. |
+| `CROSSWATCH_URL`, `CROSSWATCH_TOKEN` | Imports history and ratings from CrossWatch. |
+| `PLEKT_URL`, `PLEKT_API_KEY` | Imports watch history from Plekt. |
+
 ---
 
 ## 8. AI recommendations (optional)
@@ -291,14 +308,24 @@ Your titles and ratings are sent to whichever AI provider you use.
 - **`GEMINI_MODEL`**: Default `auto` ("Recommended"), which uses the newest
   stable Pro model your key can use, or the newest Pro preview when there is no
   stable one. If a model fails, the next one is tried.
+
+**`OPENAI_API_KEY`**: Want OpenAI recommendations? Create a key at
+<https://platform.openai.com/api-keys>.
+- **`OPENAI_MODEL`**: Default `auto` ("Recommended"), which uses the newest
+  full-size model your key can use.
+
+For all three:
+- **`AI_ORDER`**: Which service is asked first, and which next if it fails.
+  Default `gemini,openai,claude`.
 - The model dropdowns are filled from each service's own list, checked daily
   and when a key changes. **Refresh list** checks right away. A saved model
   that's no longer listed counts as Recommended.
 - **`REC_REFRESH_HOURS`**: How often recommendations refresh on their own.
-  Default `24`, `0` = off. Each refresh adds up to 25 titles with Gemini.
+  Default `24`, `0` = off. Each refresh adds up to 25 titles, with Gemini
+  or OpenAI.
 
-Gemini is asked first. Claude is used only when you tick **Allow Claude** for
-a request, and never by the automatic refresh.
+Claude is used only when you tick **Allow Claude** for a request, and never by
+the automatic refresh.
 
 Recommendations build one running list per person. You can ask for up to 500
 titles at a time: the list is built over several requests, about one for
@@ -386,7 +413,7 @@ Optional:
    and click **Advanced mode**.
 2. Paste the list from
    [deploy/portainer/stack.env.example](../deploy/portainer/stack.env.example).
-   It has every setting, one per line, already in the format Portainer
+   It has the main settings, one per line, already in the format Portainer
    wants.
 3. Replace the values in `<angle brackets>` with your answers. Clear any
    line you don't use, or leave it ending in `=` for the default.

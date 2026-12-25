@@ -96,7 +96,7 @@ downloaded again.
 **Choosing titles.** The Auto-delete page lists everything in Sonarr and
 Radarr under *Your shows and movies*. Tick a show or movie, choose who must
 watch it and how long to wait, and press **Save changes**; each title keeps
-its own rule. Each title's own wait is in hours. A wait of 0 deletes as soon as it has been watched and playback has stopped: a check runs a couple of minutes after each watch, as well as every hour. The search box suggests titles as you type. Filter by shows or movies, one Sonarr or Radarr, ticked or not, or a person, and sort by name, year, ticked first, wait or source. Or
+its own rule. Each title's own wait is in minutes, and starts at 60. A wait of 0 deletes as soon as it has been watched and playback has stopped: a check runs a couple of minutes after each watch, when a wait ends, and every 10 minutes. The search box suggests titles as you type. Filter by shows or movies, one Sonarr or Radarr, ticked or not, or a person, and sort by name, year, ticked first, wait or source. Or
 give a title a tag in Sonarr or Radarr (`autodelete` by default; the name is a
 setting). A tagged title is deleted after the people chosen for tags have
 watched it.
@@ -139,7 +139,7 @@ go and a **Keep** button for each.
 2. Plex itself shows it as watched by each of them (when Plex is connected).
    If Plex disagrees, doesn't list the title, or the person isn't a Plex
    user, the file is held back and the preview says why.
-3. The file waits (24 hours by default). While it waits it is listed with a
+3. The file waits (60 minutes by default). While it waits it is listed with a
    **Keep** button, which takes it off the schedule for good.
 4. Just before deleting, the file is read again. If it was replaced or
    upgraded in the meantime, the wait starts over.
