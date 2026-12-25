@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestAppUpdatesPage(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	page := c.get("/updates").Body.String()
-	for _, want := range []string{"5.2", "radarr", `value="ask" selected`, ">Update</button>", "Portainer server", "2.33.5"} {
+	for _, want := range []string{"5.2", "radarr", `value="auto" selected`, ">Update</button>", "Portainer server", "2.33.5"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("missing %q in %s", want, page)
 		}
@@ -122,5 +123,68 @@ func TestUpdatesByServer(t *testing.T) {
 	}
 	if l[0].Stacks != 1 || l[0].Alone != 1 || l[0].Ready != 1 {
 		t.Errorf("%+v", l[0])
+	}
+}
+
+// The page asks once about what was set to ask or off before automatic was
+// normal, and a database's backup can be downloaded there.
+func TestUpdatesSwitchAndBackups(t *testing.T) {
+	port := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case p == "/api/endpoints":
+			io.WriteString(w, `[{"Id":1,"Name":"media","Type":1,"URL":"unix:///x"}]`)
+		case strings.HasSuffix(p, "/containers/json"):
+			io.WriteString(w, `[{"Id":"abc","Names":["/tool"],"Image":"localhost:1/x/tool"},{"Id":"abc","Names":["/other"],"Image":"localhost:1/x/tool"}]`)
+		case strings.HasSuffix(p, "/containers/abc/json"):
+			io.WriteString(w, `{"Image":"sha256:x","Config":{"Image":"localhost:1/x/tool"}}`)
+		case strings.Contains(p, "/images/"):
+			io.WriteString(w, `{"RepoDigests":["x/tool@sha256:same"]}`)
+		case strings.Contains(p, "/distribution/"):
+			io.WriteString(w, `{"Descriptor":{"digest":"sha256:same"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer port.Close()
+	t.Setenv("PORTAINER_URL", port.URL)
+	t.Setenv("PORTAINER_API_KEY", "token")
+	ctx := context.Background()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if err := st.SetKV(ctx, "appupdates|settings", `{"1/tool":{"mode":"off"}}`); err != nil {
+		t.Fatal(err)
+	}
+	name := "media.notes_db-20260102-030405.sql.gz"
+	if err := st.WritePrivateFile(filepath.Join(st.BackupsDir(), "databases", name), func(w io.Writer) error { _, err := io.WriteString(w, "zipped"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := &config.Config{WebhookToken: "hook"}
+	eng := core.New(ctx, cfg, st, nil, nil, log)
+	if err := eng.CheckAppUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, New(cfg, st, eng, log).Handler(), "10.0.0.9")
+	page := c.get("/updates").Body.String()
+	for _, want := range []string{"Let these update by themselves too?", `name="slot" value="1/tool"`, "media.notes_db", `value="auto" selected`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+	if w := c.get("/updates/backup?file=" + name); w.Body.String() != "zipped" || !strings.Contains(w.Header().Get("Content-Disposition"), name) {
+		t.Errorf("%d %q", w.Code, w.Body.String())
+	}
+	if w := c.get("/updates/backup?file=" + url.QueryEscape("../../backtrackarr.db")); w.Code != 404 {
+		t.Errorf("another file: %d", w.Code)
+	}
+	if w := c.form("/updates/app", url.Values{"slot": {"1/tool"}}); w.Code != 400 {
+		t.Errorf("no choice was taken for one: %d", w.Code)
+	}
+	c.form("/updates/switch", url.Values{"answer": {"auto"}, "slot": {"1/tool"}})
+	if page = c.get("/updates").Body.String(); strings.Contains(page, "Let these update") || strings.Contains(page, `value="off" selected`) {
+		t.Error("still asks, or wasn't switched")
 	}
 }

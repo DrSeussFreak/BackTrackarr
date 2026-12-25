@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="head"><h1>App updates</h1>{{template "guide" "App-updates-with-Portainer"}}</div>
-<p class="muted">Everything Portainer runs, and what has a newer version. A stack is updated as one.</p>
+<p class="muted">Everything Portainer runs, and what has a newer version. Each one updates by itself unless you choose otherwise. A stack is updated as one.</p>
 {{if .Look.Cert}}
 <section class="panel">
   <h2>Portainer uses its own certificate</h2>
@@ -27,9 +27,20 @@
 {{else}}
 <div class="row">
   <form method="post" action="/updates/check"><button class="ghost"{{if .Look.Running}} disabled{{end}}>{{if .Look.Running}}Looking…{{else}}Check now{{end}}</button></form>
-  {{if gt .Offers 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update {{.Offers}} stacks and apps, one at a time? Each one restarts. Databases, Plex, and anything other apps are reached through are left for you to update one by one.')"><input type="hidden" name="all" value="1"><button>Update all {{.Offers}}</button></form>{{end}}
+  {{if gt .Offers 1}}<form method="post" action="/updates/go" onsubmit="return confirm('Update {{.Offers}} stacks and apps, one at a time? Each one restarts. Databases, Plex, BackTrackarr, and anything other apps are reached through are left out.')"><input type="hidden" name="all" value="1"><button>Update all {{.Offers}}</button></form>{{end}}
   <span class="muted small">{{if .Checked}}Last checked {{ts .Checked}}. {{end}}Checks every six hours.</span>
 </div>
+
+{{if .Old}}
+<section class="panel" id="upd-old">
+  <h2>Let these update by themselves too?</h2>
+  <p>Everything else already does. You set these differently before, so they stay as they are until you choose:</p>
+  <form method="post" action="/updates/switch">
+    <ul class="upd-old">{{range .Old}}<li><input type="hidden" name="slot" value="{{.Slot}}"><b>{{if and .IsStack .Stack}}{{.Stack}}{{else}}{{.Name}}{{end}}</b>{{with .Server}} <span class="muted">on {{.}}</span>{{end}}: {{if eq .Mode "off"}}Off{{else}}Ask me first{{end}}{{with .Care}}<div class="muted small">{{.}}</div>{{end}}</li>{{end}}</ul>
+    <div class="row"><button name="answer" value="auto">Update them by themselves</button> <button name="answer" value="leave" class="ghost">Leave them as they are</button></div>
+  </form>
+</section>
+{{end}}
 
 {{if .Parts}}
 {{$look := .PartsReady}}{{range .Parts}}{{if .Note}}{{$look = 1}}{{end}}{{end}}
@@ -83,7 +94,8 @@
           {{if .Waiting}}<div class="small">Waiting {{.Waiting}}.</div>
           {{else if .Approved}}<div class="small">Starting…</div>
           {{else if .ByHand}}<div class="muted small">{{.ByHand}}</div>
-          {{else if eq .Mode "auto"}}<div class="muted small">{{if eq .Failed .Digest}}It didn't work last time, so it waits for you.{{else if not .Wanted}}The same version, rebuilt. It waits for a new one, or for you.{{else}}Updates by itself within a few minutes.{{end}}</div>{{end}}
+          {{else if .Blocked}}<div class="warn small">▲ {{.Blocked}}</div>
+          {{else if eq .Mode "auto"}}<div class="muted small">{{if .DidFail}}It didn't work last time, so it waits for you.{{else if not .Wanted}}The same version, rebuilt. It waits for a new one, or for you.{{else if .Care}}Updates by itself.{{else}}Updates by itself within a few minutes.{{end}}</div>{{end}}
         {{else if .Waiting}}<div class="small">Waiting {{.Waiting}}.</div>
         {{else if .CanRedeploy}}{{if .Approved}}<div class="small">Starting…</div>{{else}}<span class="warn small">▲ Not complete</span>{{end}}
         {{else if .Checked}}<span class="ok">● Up to date</span>{{if .Offered}}<div class="muted small">{{.Offered}} is out, but its container isn't ready yet.</div>{{end}}
@@ -91,15 +103,15 @@
         {{range .Missing}}<div class="small warn">{{.}} is in the stack's file, but isn't on the server. Redeploying brings it back.</div>{{end}}
         {{if .Many}}{{range .Stopped}}<div class="small warn">{{.}} is stopped. Redeploying starts it.</div>{{end}}{{end}}
         {{if and .Git (or .Ready .CanRedeploy)}}<div class="muted small">Its file comes from Git, so changes made there come along.</div>{{end}}
-        {{if and .AskOnly .Ready (not .ByHand)}}<div class="muted small">{{.AskOnly}}</div>{{end}}
+        {{if and .Care .Ready (not .ByHand) (not .Blocked)}}<div class="muted small">{{.Care}}</div>{{end}}
         {{if .LastAt}}<div class="small {{if .LastBad}}bad{{else}}muted{{end}}">{{ts .LastAt}}: {{.LastText}}</div>{{end}}
       </td>
       <td data-h="When there is an update">
         <form method="post" action="/updates/app" class="upd-choice">
           <input type="hidden" name="slot" value="{{.Slot}}">{{if and .IsStack (not .Many)}}{{range .Apps}}<input type="hidden" name="app" value="{{.Slot}}">{{end}}{{end}}
           <select name="mode" aria-label="When {{.Title}} has an update">
+            {{if not .ByHand}}<option value="auto" {{if eq .Mode "auto"}}selected{{end}}>Update by itself</option>{{end}}
             <option value="ask" {{if eq .Mode "ask"}}selected{{end}}>{{if .ByHand}}Tell me{{else}}Ask me first{{end}}</option>
-            {{if and (not .ByHand) (not .AskOnly)}}<option value="auto" {{if eq .Mode "auto"}}selected{{end}}>Update by itself</option>{{end}}
             <option value="off" {{if eq .Mode "off"}}selected{{end}}>Off</option>
           </select>
           {{if or .Chosen (gt (len .Picks) 1)}}<select name="container" aria-label="Container for {{.Name}}"><option value="">Find its container by itself</option>{{range .Picks}}<option value="{{.Ref}}" {{if eq .Ref $a.Chosen}}selected{{end}}>{{.Label}}</option>{{end}}</select>{{end}}
@@ -107,7 +119,7 @@
         </form>
       </td>
       <td>{{if and (or .CanUpdate .CanRedeploy) (not .Doing)}}
-        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="{{if .CanRedeploy}}Redeploy{{else}}Update{{end}} {{if .Many}}the whole stack {{.Title}}{{else}}{{.Title}}{{end}} now? {{if .Many}}All its images are downloaded first, then every app in it restarts: {{range $i, $n := .AppNames}}{{if $i}}, {{end}}{{$n}}{{end}}.{{else}}It restarts.{{end}}{{if .BacksUp}} Your *arr apps in it are backed up first.{{end}} {{with .AskOnly}}{{.}} {{end}}Going back to the old version afterwards can be hard."{{end}}>
+        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="{{if .CanRedeploy}}Redeploy{{else}}Update{{end}} {{if .Many}}the whole stack {{.Title}}{{else}}{{.Title}}{{end}} now? {{if .Many}}All its images are downloaded first, then every app in it restarts: {{range $i, $n := .AppNames}}{{if $i}}, {{end}}{{$n}}{{end}}.{{else}}It restarts.{{end}}{{if .BacksUp}} Your *arr apps in it are backed up first.{{end}} {{if .Hold}}{{.Hold}} {{else}}{{with .Care}}{{.}} {{end}}{{end}}Going back to the old version afterwards can be hard."{{end}}>
           <input type="hidden" name="slot" value="{{.Slot}}">
           {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel</button>{{else if .CanRedeploy}}<button class="ghost">Redeploy</button>{{else}}<button>Update</button>{{end}}
         </form>{{end}}</td>
@@ -122,11 +134,19 @@
   </table>
   <p class="muted" id="upd-none" hidden>Nothing matches.</p>
 </section>
+{{if .Backups}}
+<details class="panel"><summary><b>Database backups</b> <span class="muted small">made before updates; the newest three of each are kept</span></summary>
+  <ul class="upd-old">{{range .Backups}}<li>{{if $.Can.settings}}<a href="/updates/backup?file={{.Name}}" download>{{.Of}}</a>{{else}}{{.Of}}{{end}} <span class="muted small">{{ts .Made}}, {{.Size}}</span></li>{{end}}</ul>
+  <p class="muted small">They are in <code>backups/databases</code> in BackTrackarr's data folder.</p>
+</details>
+{{end}}
 {{else if .Look.Running}}<p class="muted">Looking at every container. The first time can take a few minutes.</p>
 {{else}}<p class="muted">Nothing to show yet. Press <b>Check now</b>.</p>{{end}}
 <details class="help"><summary>How versions are found, and how updates run</summary>
 <p><b>Newest</b> is the newest build of the tag each app follows, such as <code>latest</code>. An app on a fixed tag, such as <code>postgres:16</code>, only hears about new builds of that tag. "Not told" means the image doesn't say its version. For a private image, Portainer downloads the newest one, with the sign-in saved under its Registries, to compare it. The running container stays as it is.</p>
-<p>Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Nothing else is backed up from here. Every update downloads the new images first and checks that they arrived; only then does anything restart. A stack is redeployed from its own file and settings in Portainer. A container that isn't in one of Portainer's stacks is swapped alone. Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
+<p>Your connected *arr apps wait while they download, import or run a task. Sonarr, Radarr, Whisparr, Lidarr, Readarr and Prowlarr also back themselves up first, and stop if that fails. Every update downloads the new images first and checks that they arrived; only then does anything restart. A stack is redeployed from its own file and settings in Portainer. A container that isn't in one of Portainer's stacks is swapped alone. </p>
+<p>A database is backed up before its update, and stays on the same major version. If it can't be backed up, it isn't updated, and the row says why. If the new version doesn't start, the old one is put back. Plex waits until nobody is watching or recording. What other apps are reached through, such as a proxy, a VPN or DNS, updates by itself only between 3 and 5 at night. BackTrackarr goes last.</p>
+<p>Notices about updates are on unless you switch them off in <a href="/notifications">Notifications</a>.</p>
 </details>
 {{end}}
 <style>
@@ -141,6 +161,7 @@ table.upd tr:has(+.upd-part):not(.last,.alone) td{border-bottom:0}
 .upd-part td:first-child{position:relative}.upd-part td:first-child::before{content:"";position:absolute;left:8px;top:0;height:1.1em;width:10px;border-left:1px solid var(--muted);border-bottom:1px solid var(--muted);opacity:.6}
 .upd-part:has(+.upd-part):not(.last) td:first-child::after{content:"";position:absolute;left:8px;top:0;bottom:0;border-left:1px solid var(--muted);opacity:.6}
 .upd-host th{text-align:left;font-size:1.05rem;color:var(--ink);padding:1.4rem 8px .5rem;border-bottom:2px solid var(--line);text-transform:none;letter-spacing:0}
+.upd-old{margin:.2rem 0 .8rem;padding-left:1.2rem}.upd-old li{margin:.3rem 0}
 .upd-tag{font-size:.7rem;vertical-align:middle}
 .upd .new{color:var(--accent)}
 .upd-find .chip{font-size:var(--fs-s);padding:5px 12px;border-radius:var(--r-pill);background:transparent;color:var(--ink);border:1px solid var(--line)}

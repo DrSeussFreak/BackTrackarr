@@ -267,7 +267,7 @@ func (s *Store) UnencryptedCopies() []string {
 	if _, err := os.Stat(p); err == nil {
 		out = append(out, p)
 	}
-	for _, g := range []string{"backtrackarr-*.db", "backtrackarr-*.db.gz", "backtrackarr-*.db.zst"} {
+	for _, g := range []string{"backtrackarr-*.db", "backtrackarr-*.db.gz", "backtrackarr-*.db.zst", "databases/*.gz"} {
 		m, _ := filepath.Glob(filepath.Join(s.dir, "backups", g))
 		out = append(out, m...)
 	}

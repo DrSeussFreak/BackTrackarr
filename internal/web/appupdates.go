@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // App updates: everything Portainer runs, with its versions; each container
@@ -23,6 +25,45 @@ func (s *Server) registerAppUpdates(admin *routeMux) {
 	admin.HandleFunc("POST /updates/check", s.updatesCheck)
 	admin.HandleFunc("POST /updates/trust", s.updatesTrust)
 	admin.HandleFunc("POST /updates/connect", s.updatesConnect)
+	admin.HandleFunc("POST /updates/switch", s.updatesSwitch)
+	admin.HandleFunc("GET /updates/backup", s.updatesBackup)
+}
+
+// updatesSwitch answers the page's one question about what was set to ask or
+// off before automatic was the normal setting.
+func (s *Server) updatesSwitch(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	var slots []string
+	msg := "Left as they are. You can change each one below."
+	if r.PostForm.Get("answer") == "auto" {
+		slots, msg = r.PostForm["slot"], "Saved. They update by themselves from now on."
+	}
+	if err := s.eng.AnswerOldChoices(r.Context(), slots); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.flash(w, r, "/updates", msg)
+}
+
+// updatesBackup downloads a database's backup.
+func (s *Server) updatesBackup(w http.ResponseWriter, r *http.Request) {
+	name, sent := r.FormValue("file"), false
+	err := s.eng.ReadDatabaseBackup(name, func(f io.Reader) error {
+		sent = true
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+strings.TrimSuffix(name, store.SealedExt)+`"`)
+		_, err := io.Copy(w, f)
+		return err
+	})
+	if err != nil && !sent {
+		http.NotFound(w, r)
+	} else if err != nil {
+		s.log.Warn("database backup download", "err", err)
+	}
 }
 
 // updatesConnect tries Portainer's address and token, and saves them when it
@@ -164,7 +205,7 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 		case a.Problem != "" || stopped || a.Checked == 0 || a.CanRedeploy():
 			row.Group = "other"
 		}
-		if a.CanUpdate() && a.Approved == "" && a.Doing == "" && a.AskOnly == "" {
+		if a.CanUpdate() && a.Approved == "" && a.Doing == "" && forAll(a) {
 			offers++
 		}
 		busy = busy || a.Doing != "" || a.Approved != "" && a.Waiting == ""
@@ -187,10 +228,32 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "updates", M{"Title": "App updates", "Nav": "updates", "Flash": takeFlash(w, r), "Rows": rows, "Servers": servers, "Parts": parts,
 		"PartsReady": partsReady, "ReadyCount": ready, "Offers": offers, "Connected": s.eng.PortainerSet(), "Address": config.Value("PORTAINER_URL"),
+		"Old": s.eng.OldChoices(ctx), "Backups": s.databaseBackups(),
 		"Refresh": busy, "Look": look, "Checked": checked})
 }
 
+// forAll: Update all takes it. What needs care is left for its own time, or its own yes.
+func forAll(u core.UpdateUnit) bool { return u.Care() == "" && u.Hold == "" }
+
+type databaseBackup struct {
+	core.DatabaseBackup
+	Size string
+}
+
+func (s *Server) databaseBackups() (out []databaseBackup) {
+	for _, b := range s.eng.DatabaseBackups() {
+		out = append(out, databaseBackup{b, size(b.Size)})
+	}
+	return out
+}
+
 func (s *Server) updatesApp(w http.ResponseWriter, r *http.Request) {
+	switch r.FormValue("mode") {
+	case core.UpdateAuto, core.UpdateAsk, core.UpdateOff:
+	default:
+		http.Error(w, "unknown choice", http.StatusBadRequest)
+		return
+	}
 	slot, moved := r.FormValue("slot"), false
 	app := r.FormValue("app") // whose container it is, when that app is updated with its stack
 	if app == "" {
@@ -216,10 +279,10 @@ func (s *Server) updatesApp(w http.ResponseWriter, r *http.Request) {
 	switch r.FormValue("mode") {
 	case core.UpdateAuto:
 		msg = "Saved. It updates by itself from now on, when it isn't busy."
+	case core.UpdateAsk:
+		msg = "Saved. It waits for you to press Update."
 	case core.UpdateOff:
 		msg = "Saved. It won't be updated, and you won't get notices about it."
-	default:
-		msg = "Saved. It waits for you to press Update."
 	}
 	// Another container was chosen: look again; the page shows it when done.
 	if moved && s.eng.PortainerSet() {
@@ -233,7 +296,7 @@ func (s *Server) updatesGo(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("all") == "1" {
 		n := 0
 		for _, a := range s.eng.UpdateUnits(ctx) {
-			if a.CanUpdate() && a.Approved == "" && a.AskOnly == "" && s.eng.ApproveUpdate(ctx, a.Slot, true) == nil {
+			if a.CanUpdate() && a.Approved == "" && forAll(a) && s.eng.ApproveUpdate(ctx, a.Slot, true) == nil {
 				n++
 			}
 		}

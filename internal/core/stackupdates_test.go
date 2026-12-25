@@ -20,6 +20,7 @@ const (
 type dockStack struct {
 	later   bool   // answers first and deploys afterwards, as newer ones do
 	fails   string // stops the app, then fails with this
+	stops   string // the new database stops, and the redeploy fails with this
 	git     bool
 	status  int
 	looks   int // while deploying
@@ -42,7 +43,7 @@ func (s *dockStack) one() string {
 }
 
 func (s *dockStack) serve(t *testing.T, d *dock, w http.ResponseWriter, r *http.Request) {
-	deploy := func() bool {
+	deploy := func(pull bool) bool {
 		if s.fails != "" {
 			d.boxes["app"].state = "exited"
 			return false
@@ -53,7 +54,15 @@ func (s *dockStack) serve(t *testing.T, d *dock, w http.ResponseWriter, r *http.
 				b = &box{image: "x/app", extra: service(n)}
 				d.boxes[n] = b
 			}
-			b.old, b.state = false, "running"
+			h, repo, tag := splitImage(b.image)
+			if pull {
+				d.pulled[h+repo+tag] = true
+			}
+			b.old, b.state = !d.pulled[h+repo+tag], "running"
+			if s.stops != "" && !b.old && n == "db" { // the new database falls over, and the redeploy with it
+				b.state = "exited"
+				return false
+			}
 		}
 		return true
 	}
@@ -64,7 +73,7 @@ func (s *dockStack) serve(t *testing.T, d *dock, w http.ResponseWriter, r *http.
 		if s.status == 3 {
 			if s.looks++; s.looks > 2 {
 				s.status = 1
-				if !deploy() {
+				if !deploy(true) {
 					s.status = 4
 				}
 			}
@@ -84,9 +93,9 @@ func (s *dockStack) serve(t *testing.T, d *dock, w http.ResponseWriter, r *http.
 		}
 		if s.later {
 			s.status, s.looks = 3, 0
-		} else if !deploy() {
+		} else if !deploy(strings.Contains(string(b), `"PullImage":true`)) {
 			w.WriteHeader(500)
-			io.WriteString(w, `{"message":"failed","details":"`+s.fails+`"}`)
+			io.WriteString(w, `{"message":"failed","details":"`+s.fails+s.stops+`"}`)
 			return
 		}
 		io.WriteString(w, s.one())
@@ -129,8 +138,12 @@ func TestStackIsUpdatedAsOne(t *testing.T) {
 				t.Fatalf("%d on the page", n)
 			}
 			u := notes(t, e)
-			if !u.Many() || !u.CanUpdate() || len(u.ReadyApps()) != 2 || len(u.Missing) != 0 || u.Mode != UpdateAsk {
+			if !u.Many() || !u.CanUpdate() || len(u.ReadyApps()) != 2 || len(u.Missing) != 0 || u.Mode != UpdateAuto {
 				t.Fatalf("%+v", u)
+			}
+			e.SetAppUpdate(ctx, "2/solo", AppUpdateChoice{Mode: UpdateAsk})
+			if err := e.SetAppUpdate(ctx, "2/stack:7", AppUpdateChoice{Mode: UpdateAsk}); err != nil {
+				t.Fatal(err)
 			}
 			e.runAppUpdates(ctx)
 			if len(s.deploys) != 0 {
@@ -231,7 +244,9 @@ func TestStackWithAMissingApp(t *testing.T) {
 
 func TestStackChoice(t *testing.T) {
 	app := func(name, mode, image string) AppUpdate {
-		return AppUpdate{Name: name, Mode: mode, Image: image, AskOnly: askOnly(image), State: "running", Digest: "sha256:x"}
+		u := AppUpdate{Name: name, Image: image, DB: dbKind(image, imageConfig{}), State: "running", Digest: "sha256:x"}
+		u.choose(AppUpdateChoice{Mode: mode})
+		return u
 	}
 	s := AppUpdate{Kind: stackKind, Name: "notes"}
 	for _, c := range []struct {
@@ -243,12 +258,15 @@ func TestStackChoice(t *testing.T) {
 		{apps: []AppUpdate{app("a", UpdateAuto, "x/a"), app("b", UpdateAuto, "x/b")}, want: UpdateAuto},
 		{apps: []AppUpdate{app("a", UpdateAuto, "x/a"), app("b", UpdateAsk, "x/b")}, want: UpdateAsk},
 		{apps: []AppUpdate{app("a", UpdateOff, "x/a")}, want: UpdateOff},
-		{apps: []AppUpdate{app("a", UpdateAuto, "x/a"), app("b_db", UpdateAsk, "postgres:17")}, want: UpdateAsk, says: "It has a database in it (b_db)."},
+		{apps: []AppUpdate{app("a", "", "x/a"), app("b_db", "", "postgres:17")}, want: UpdateAuto, says: "It has a database in it (b_db), which is backed up first."},
+		{apps: []AppUpdate{app("a", UpdateOff, "x/a"), app("b_db", "", "postgres:17")}, want: UpdateOff},
+		{apps: []AppUpdate{app("a", "", "x/a"), app("b_db", UpdateAsk, "postgres:17")}, want: UpdateAsk},
+		{apps: []AppUpdate{app("proxy", "", "x/swag")}, want: UpdateAuto, says: "between 3 and 5 at night"},
 		{apps: []AppUpdate{app("a", UpdateOff, "x/a")}, choice: UpdateAuto, want: UpdateAuto},
 	} {
-		u := stackUnit(s, c.apps, c.choice, c.choice != "")
-		if u.Mode != c.want || !strings.Contains(u.AskOnly, c.says) {
-			t.Errorf("%s, %q: %+v", u.Mode, u.AskOnly, c)
+		u := stackUnit(s, c.apps, AppUpdateChoice{Mode: c.choice}, c.choice != "")
+		if u.Mode != c.want || !strings.Contains(u.Care(), c.says) {
+			t.Errorf("%s, %q: %+v", u.Mode, u.Care(), c)
 		}
 	}
 	// Apps that share a network are fine together, and not across stacks.
@@ -275,6 +293,8 @@ func TestNewerBuildAsksAgain(t *testing.T) {
 	s := &dockStack{}
 	d, e := newNotes(t, s)
 	look(t, e)
+	e.SetAppUpdate(ctx, "2/stack:7", AppUpdateChoice{Mode: UpdateAsk})
+	e.SetAppUpdate(ctx, "2/solo", AppUpdateChoice{Mode: UpdateAsk})
 	e.editUpdate(ctx, "2/app", stale)
 	e.editUpdate(ctx, "2/solo", stale)
 	yes := func() {

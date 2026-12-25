@@ -164,6 +164,10 @@ func check(t *testing.T, e *Engine) AppUpdate {
 func TestUpdateAsksFirst(t *testing.T) {
 	s, e := newUpdStand(t)
 	ctx := context.Background()
+	if u := one(t, e); u.Mode != UpdateAuto {
+		t.Fatalf("not automatic to begin with: %+v", u)
+	}
+	e.SetAppUpdate(ctx, "SONARR", AppUpdateChoice{Mode: UpdateAsk})
 	u := check(t, e)
 	if u.Mode != UpdateAsk || !u.Ready() || u.Offered != "4.0.2" || u.Version != "4.0.1" || u.Where != "sonarr on media-1" || u.Problem != "" {
 		t.Fatalf("%+v", u)
@@ -190,6 +194,7 @@ func TestUpdateApprove(t *testing.T) {
 	if e.ApproveUpdate(ctx, "SONARR", true) == nil {
 		t.Fatal("approved with nothing ready")
 	}
+	e.SetAppUpdate(ctx, "SONARR", AppUpdateChoice{Mode: UpdateAsk})
 	check(t, e)
 	s.set(func() { s.queue = `{"records":[{"status":"downloading","trackedDownloadState":"downloading"}]}` })
 	if err := e.ApproveUpdate(ctx, "SONARR", true); err != nil {

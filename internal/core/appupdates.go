@@ -20,14 +20,15 @@ import (
 )
 
 // Updates for everything Portainer runs. Each stack, or container outside of
-// one, is set to Ask me first, Automatic or Off, and one is updated at a time.
-// This file has the containers; stackupdates.go the stacks. For the connected
+// one, is set to Automatic, Ask me first or Off, and one is updated at a time.
+// This file has the containers; stackupdates.go the stacks; updatecare.go and
+// updatedb.go what some of them need besides. For the connected
 // *arr apps an update also waits while the app downloads, imports or runs a
 // task, and the app's own backup is made first.
 
 const (
-	UpdateAsk  = "ask" // how every app starts
-	UpdateAuto = "auto"
+	UpdateAsk  = "ask"
+	UpdateAuto = "auto" // how every app starts
 	UpdateOff  = "off"
 
 	appUpdateSettingsKV = "appupdates|settings"
@@ -46,6 +47,8 @@ var (
 type AppUpdateChoice struct {
 	Mode      string `json:"mode"`
 	Container string `json:"container,omitempty"` // "2/sonarr" when picked by hand
+	// Seen: chosen since automatic is the normal setting, or asked about it.
+	Seen bool `json:"seen,omitempty"`
 }
 
 // AppUpdate is one app on the App updates page.
@@ -54,6 +57,8 @@ type AppUpdate struct {
 	Kind   string          `json:"kind"`
 	Name   string          `json:"name"`
 	Mode   string          `json:"-"`
+	Own    bool            `json:"-"` // someone chose the mode
+	Old    bool            `json:"-"` // and did so before automatic was the normal setting
 	Chosen string          `json:"-"` // the container picked by hand
 	Picks  []ContainerPick `json:"picks,omitempty"`
 
@@ -66,9 +71,12 @@ type AppUpdate struct {
 	Built   int64  `json:"built,omitempty"` // for images that don't tell their version
 	Latest  string `json:"latest,omitempty"`
 	LBuilt  int64  `json:"lbuilt,omitempty"`
-	ByHand  string `json:"by_hand,omitempty"`  // why it can't be updated from here
-	AskOnly string `json:"ask_only,omitempty"` // why it never updates by itself
-	Swap    string `json:"swap,omitempty"`     // the image being swapped in, kept in case this app restarts
+	ByHand  string `json:"by_hand,omitempty"` // why it can't be updated from here
+	DB      string `json:"db,omitempty"`      // which kind of database it is
+	Major   string `json:"major,omitempty"`   // a database's major version, and the newer image's
+	LMajor  string `json:"lmajor,omitempty"`
+	Blocked string `json:"blocked,omitempty"` // why this newer image can't be used
+	Swap    string `json:"swap,omitempty"`    // the image being swapped in, kept in case this app restarts
 
 	StackSlot string   `json:"stack_slot,omitempty"` // the stack it is updated with
 	Missing   []string `json:"missing,omitempty"`    // for a stack: in its file, but not on the server
@@ -84,6 +92,8 @@ type AppUpdate struct {
 
 	Approved string `json:"approved,omitempty"` // the image someone said yes to
 	Failed   string `json:"failed,omitempty"`   // the image that didn't work: not tried again by itself
+	Hold     string `json:"hold,omitempty"`     // what someone accepts by saying yes after it was left alone
+	Anyway   string `json:"anyway,omitempty"`   // what someone did accept
 	Doing    string `json:"-"`
 	Waiting  string `json:"waiting,omitempty"` // what it waits for
 
@@ -110,7 +120,7 @@ func (u *AppUpdate) askAgain() {
 
 // CanUpdate: there is a newer image, and nothing in the way of using it.
 func (u AppUpdate) CanUpdate() bool {
-	return u.Ready() && u.Problem == "" && u.ByHand == "" && u.Mode != UpdateOff && (u.State == "" || u.State == "running")
+	return u.Ready() && u.Problem == "" && u.ByHand == "" && u.Blocked == "" && u.Mode != UpdateOff && (u.State == "" || u.State == "running")
 }
 
 // wanted: the app has something new, so Automatic may go ahead. Bazarr and
@@ -147,32 +157,6 @@ func byHand(c runningContainer, l imageLook, all []runningContainer) string {
 		return "It deletes itself when it stops, so it can't be swapped."
 	}
 	return sharesNetwork(c, all)
-}
-
-const databaseNote = "A database. Back it up before you update it."
-
-// askOnly says why a container is never updated without a yes.
-func askOnly(image string) string {
-	b := imageBase(image)
-	has := func(names ...string) bool {
-		for _, n := range names {
-			if strings.Contains(b, n) {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case has("backtrackarr"):
-		return "This is BackTrackarr itself. It is away for a minute while it updates."
-	case has("postgres", "mariadb", "mysql", "mongo", "influxdb", "redis", "valkey", "elasticsearch", "timescale", "couchdb"):
-		return databaseNote
-	case b == "plex" || has("pms-docker"):
-		return "Updating Plex stops anything it is recording. It waits while someone is watching."
-	case has("swag", "nginx", "traefik", "caddy", "haproxy", "cloudflared", "tailscale", "wireguard", "gluetun", "socket-proxy", "pihole", "adguard"):
-		return "Other apps are reached through it, so they are cut off while it restarts."
-	}
-	return ""
 }
 
 // PortainerPart is Portainer itself, or its agent on one server.
@@ -515,15 +499,16 @@ func (e *Engine) AppUpdates(ctx context.Context) []AppUpdate {
 	var out []AppUpdate
 	for _, a := range updApps() {
 		u := states[a.slot]
-		u.Slot, u.Kind, u.Name, u.Mode = a.slot, a.kind, a.name, modeOf(choices[a.slot].Mode)
-		u.Chosen = choices[a.slot].Container
+		u.Slot, u.Kind, u.Name, u.Chosen = a.slot, a.kind, a.name, choices[a.slot].Container
+		u.choose(choices[a.slot])
 		out = append(out, u)
 	}
 	// Then every other container, by name.
 	var rest []AppUpdate
 	for k, u := range states {
 		if u.Kind == containerKind && !isAgent(u.Image) {
-			u.Slot, u.Mode = k, modeOf(choices[k].Mode)
+			u.Slot = k
+			u.choose(choices[k])
 			rest = append(rest, u)
 		}
 	}
@@ -535,9 +520,6 @@ func (e *Engine) AppUpdates(ctx context.Context) []AppUpdate {
 	})
 	out = append(out, rest...)
 	for i := range out {
-		if out[i].AskOnly != "" && out[i].Mode == UpdateAuto {
-			out[i].Mode = UpdateAsk
-		}
 		if out[i].Slot == slot {
 			out[i].Doing = doing
 		}
@@ -546,10 +528,18 @@ func (e *Engine) AppUpdates(ctx context.Context) []AppUpdate {
 }
 
 func modeOf(s string) string {
-	if s == UpdateAuto || s == UpdateOff {
+	if s == UpdateAsk || s == UpdateOff {
 		return s
 	}
-	return UpdateAsk
+	return UpdateAuto
+}
+
+func (u *AppUpdate) choose(c AppUpdateChoice) {
+	u.Mode, u.Own = modeOf(c.Mode), c.Mode != ""
+	u.Old = u.Own && !c.Seen
+	if u.ByHand != "" && u.Mode == UpdateAuto { // it can only tell
+		u.Mode = UpdateAsk
+	}
 }
 
 // SetAppUpdate saves an app's choice. An empty container finds it by itself.
@@ -567,9 +557,6 @@ func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoic
 			continue
 		}
 		known = true
-		if c.Mode == UpdateAuto && u.AskOnly != "" {
-			return errors.New(u.Name + " never updates by itself. " + strings.TrimSuffix(u.AskOnly, "."))
-		}
 		if u.Kind == containerKind || u.IsStack() {
 			c.Container = ""
 		}
@@ -579,7 +566,9 @@ func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoic
 	}
 	e.updMu.Lock()
 	m := e.updateChoices(ctx)
-	moved := m[slot].Container != c.Container
+	was := m[slot]
+	moved := was.Container != c.Container
+	c.Seen = was.Seen || was.Mode != c.Mode // picking a container is no answer about the mode
 	m[slot] = c
 	b, _ := json.Marshal(m)
 	err := e.st.SetKV(ctx, appUpdateSettingsKV, string(b))
@@ -588,8 +577,9 @@ func (e *Engine) SetAppUpdate(ctx context.Context, slot string, c AppUpdateChoic
 		return err
 	}
 	e.editUpdate(ctx, slot, func(u *AppUpdate) {
+		u.Waiting = ""
 		if c.Mode == UpdateOff || moved {
-			u.Approved, u.Waiting = "", ""
+			u.Approved, u.Anyway = "", ""
 		}
 		if moved { // what was found belongs to the other container
 			u.Digest, u.Container, u.Where, u.Failed = "", "", "", ""
@@ -608,8 +598,9 @@ func (e *Engine) ApproveUpdate(ctx context.Context, slot string, yes bool) error
 			return errors.New("there is no update ready for " + u.Name)
 		}
 		e.editUpdate(ctx, slot, func(s *AppUpdate) {
-			s.Approved, s.Waiting = "", ""
+			s.Approved, s.Waiting, s.Anyway = "", "", ""
 			if yes {
+				s.Anyway = u.Hold
 				s.Approved = firstNonEmpty(u.Digest, redeployOnly)
 				if u.CanRedeploy() {
 					s.Approved = redeployOnly
@@ -791,7 +782,10 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 		s := cur[k]
 		u.Failed, u.LastAt, u.LastText, u.LastBad, u.Swap = s.Failed, s.LastAt, s.LastText, s.LastBad, s.Swap
 		if u.Digest != "" && s.Approved == u.Digest { // that yes was for this image
-			u.Approved, u.Waiting = s.Approved, s.Waiting
+			u.Approved, u.Waiting, u.Anyway = s.Approved, s.Waiting, s.Anyway
+		}
+		if u.Digest != "" && s.Failed == u.Digest {
+			u.Hold = s.Hold
 		}
 		if s.Approved == redeployOnly && u.Digest == "" {
 			u.Approved, u.Waiting = s.Approved, s.Waiting
@@ -826,27 +820,31 @@ func (e *Engine) lookAt(ctx context.Context, p *portainer, c runningContainer, a
 	u.Image, u.Version, u.Built, u.Digest = l.Ref, l.Version, l.Built, l.Newer
 	named := c
 	named.Image = l.Ref
-	u.ByHand, u.AskOnly = byHand(named, l, all), askOnly(l.Ref)
+	u.ByHand, u.DB = byHand(named, l, all), dbKind(l.Ref, l.like)
+	if u.DB != "" {
+		u.Major = dbMajor(u.DB, l.Ref, l.like)
+	}
 	if err != nil {
 		u.Problem = upperFirst(err.Error()) + "."
 	}
 	switch k, ok := known[u.Image+"@"+u.Digest]; {
 	case u.Digest == "" && err == nil:
 		u.Latest, u.LBuilt = u.Version, u.Built
-	case u.Digest != "" && ok:
-		u.Latest, u.LBuilt = k.Latest, k.LBuilt
+	case u.Digest != "" && ok && (u.DB == "" || k.LMajor != ""):
+		u.Latest, u.LBuilt, u.LMajor = k.Latest, k.LBuilt, k.LMajor
 	case u.Digest != "":
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		var im imageConfig
 		if err := whenFree(cctx, func() (err error) { im, err = registryImage(cctx, l.Ref, u.Digest, l.like); return }); err == nil {
-			u.Latest, u.LBuilt = im.version(l.Ref), im.built()
+			u.Latest, u.LBuilt, u.LMajor = im.version(l.Ref), im.built(), dbMajor(u.DB, l.Ref, im)
 		} else if have, im, lerr := p.localImage(cctx, c.Env, l.Ref); lerr == nil && slices.Contains(have, u.Digest) { // a private one, downloaded just now
-			u.Latest, u.LBuilt = im.version(l.Ref), im.built()
+			u.Latest, u.LBuilt, u.LMajor = im.version(l.Ref), im.built(), dbMajor(u.DB, l.Ref, im)
 		} else {
 			e.log.Debug("newest version not read", "image", l.Ref, "err", err)
 		}
 		cancel()
 	}
+	u.Blocked = u.newMajor()
 	return u
 }
 
@@ -882,7 +880,7 @@ func (e *Engine) announceUpdates(ctx context.Context, apps []UpdateUnit, parts [
 		l = append(l, news{name, name + ": " + to(p.Version, p.Latest), "Version " + p.Latest + " is out. It runs " + p.Version + " now. " + firstNonEmpty(p.Note, "Upgrade it on its server.")})
 	}
 	for _, u := range apps {
-		if isPortainer(u.Image) { // told above, by its own version
+		if isPortainer(u.Image) || u.failed() { // told above, by its own version; or told when it failed
 			continue
 		}
 		if !u.Ready() || u.Problem != "" || u.Mode == UpdateOff || !u.wantedNow() || u.State != "" && u.State != "running" || !fresh("updateready|"+u.Slot+"|"+u.Digest) {
@@ -890,8 +888,8 @@ func (e *Engine) announceUpdates(ctx context.Context, apps []UpdateUnit, parts [
 		}
 		if u.Many() {
 			what, next := "There are updates for "+andList(u.ReadyApps())+".", " Nothing changes until you press Update."
-			if u.ByHand != "" {
-				next = " " + u.ByHand
+			if by := firstNonEmpty(u.ByHand, u.Blocked); by != "" {
+				next = " " + by
 			} else if u.Mode == UpdateAuto {
 				next = " The whole stack updates by itself when it isn't busy."
 			}
@@ -906,8 +904,8 @@ func (e *Engine) announceUpdates(ctx context.Context, apps []UpdateUnit, parts [
 			}
 		}
 		next := " Nothing changes until you press Update."
-		if u.ByHand != "" {
-			next = " " + u.ByHand
+		if by := firstNonEmpty(u.ByHand, u.Blocked); by != "" {
+			next = " " + by
 		} else if u.Mode == UpdateAuto {
 			next = " It updates by itself when it isn't busy."
 		}
@@ -999,8 +997,17 @@ func (e *Engine) runAppUpdates(ctx context.Context) {
 	for {
 		var next *UpdateUnit
 		for _, u := range e.UpdateUnits(ctx) {
-			if u.due() && !e.updTried[u.Slot] {
-				next = &u
+			if !u.due() || e.updTried[u.Slot] {
+				continue
+			}
+			if why := e.notYet(ctx, u); why != "" {
+				if u.Waiting != why {
+					e.editUpdate(ctx, u.Slot, func(s *AppUpdate) { s.Waiting = why })
+				}
+				continue
+			}
+			next = &u
+			if !u.needs(careSelf) { // this app itself goes when nothing else is left
 				break
 			}
 		}
@@ -1026,7 +1033,7 @@ func (e *Engine) updating(slot, what string) {
 	e.updMu.Unlock()
 }
 
-// watching: is anyone playing something from Plex?
+// watching: is anyone playing something from Plex, or is it recording?
 func (e *Engine) watching(ctx context.Context) (string, error) {
 	if e.plex == nil {
 		return "", errors.New("Plex isn't connected")
@@ -1036,6 +1043,13 @@ func (e *Engine) watching(ctx context.Context) (string, error) {
 	l, err := e.plex.Sessions(ctx)
 	if err == nil && len(l) > 0 {
 		return "for " + plural(len(l), "stream") + " to end", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	n, err := e.plex.Recordings(ctx)
+	if n > 0 {
+		return "for " + plural(n, "recording") + " to end", nil
 	}
 	return "", err
 }
@@ -1094,16 +1108,14 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 	}
 	e.updating(slot, "Checking that it isn't busy")
 	wait := func(why string) { e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Waiting = why }) }
-	base := imageBase(st.Image)
-	self := a.kind == containerKind && strings.Contains(base, "backtrackarr")
 	busy := func() bool {
 		why, err := "", error(nil)
 		switch {
 		case a.kind != containerKind:
 			why, err = a.busy(ctx)
-		case base == "plex" || base == "pms-docker":
+		case st.care() == carePlex:
 			why, err = e.watching(ctx)
-		case self && e.Jobs != nil && e.Jobs.BlocksRestart():
+		case st.care() == careSelf && e.Jobs != nil && e.Jobs.BlocksRestart():
 			why = "for a running job to finish"
 		}
 		if err != nil {
@@ -1123,6 +1135,7 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 		e.log.Warn("app update failed", "app", a.name, "why", what)
 		e.editUpdate(bg, slot, func(u *AppUpdate) {
 			u.Failed, u.Approved, u.Swap, u.LastAt, u.LastText, u.LastBad = st.Digest, "", "", time.Now().Unix(), what, true
+			u.Hold, u.Anyway = "", ""
 		})
 		e.Notify(Notice{Event: "update_failed", Title: a.name + " wasn't updated", URL: "/updates", Description: what, At: time.Now()})
 	}
@@ -1194,6 +1207,31 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 		fail(bad + " Nothing was changed.")
 		return
 	}
+	db := &dbGuard{e: e, p: p}
+	if err := db.add(ctx, *c, l); err != nil {
+		wait("for Portainer to answer")
+		return
+	}
+	// hold leaves a database alone, and asks: a yes after this goes ahead anyway.
+	hold := func(why, accept string) bool {
+		if why == "" || strings.Contains(st.Anyway, accept) {
+			return false
+		}
+		_ = db.tagBack(bg, db.dbs)
+		fail(why + " Nothing was changed. Press Update to go ahead anyway.")
+		e.editUpdate(bg, slot, func(u *AppUpdate) { u.Hold = strings.TrimSpace(st.Anyway + " " + accept) })
+		return true
+	}
+	if why, never := db.majors(ctx); never {
+		_ = db.tagBack(bg, db.dbs)
+		fail(why)
+		return
+	} else if hold(why, "It can't go back to the old version afterwards.") {
+		return
+	}
+	if len(db.dbs) > 0 && db.dbs[0].loose && hold("Its data isn't in a volume with a name, so the new container could start empty.", "It could start empty.") {
+		return
+	}
 	if busy() { // the download can take a while
 		return
 	}
@@ -1211,10 +1249,15 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 			return
 		}
 	}
+	if why := db.save(ctx, func(what string) { e.updating(slot, what) }); ctx.Err() != nil {
+		return
+	} else if hold(why, "It isn't backed up first.") {
+		return
+	}
 	e.updating(slot, "Restarting "+a.name+" with the new image")
 	e.log.Info("updating app", "app", a.name, "container", c.Name, "server", c.EnvName)
 	// Kept first: updating BackTrackarr itself ends this very program.
-	e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Swap, u.Approved = st.Digest, "" })
+	e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Swap, u.Approved, u.Anyway = st.Digest, "", "" })
 	// A shutdown of this app mustn't cut Portainer off halfway.
 	var lost *url.Error
 	if err := p.recreate(bg, *c); err != nil && !errors.As(err, &lost) {
@@ -1223,6 +1266,7 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 		if strings.Contains(err.Error(), "error during connect") { // names a long address
 			what = "Portainer lost its connection to " + c.EnvName + " halfway"
 		}
+		_ = db.tagBack(bg, db.dbs)
 		fail(what + ". " + e.stillRuns(bg, p, *c, a.name))
 		return
 	} else if err != nil {
@@ -1245,13 +1289,29 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 			if now, err = a.version(bg); err == nil {
 				good = 2
 			}
-		} else if up && !strings.Contains(c.Status, "health: starting") && !strings.Contains(c.Status, "unhealthy") {
+		} else if up && !strings.Contains(c.Status, "health: starting") && !strings.Contains(c.Status, "unhealthy") && len(db.down(bg, []runningContainer{*c})) == 0 {
 			good++ // twice in a row: not one that keeps falling over
 		} else {
 			good = 0
 		}
 	}
 	note := ""
+	if good < 2 && len(db.dbs) > 0 {
+		list := func(ctx context.Context) ([]runningContainer, error) {
+			now, all, err := find(ctx)
+			if err == nil && now != nil {
+				c = now
+			}
+			return all, err
+		}
+		if _, err := list(bg); err != nil {
+			fail("The database was updated, but Portainer hasn't answered since. Open it there and see that it runs.")
+			return
+		}
+		e.updating(slot, "Putting the old version back")
+		fail(db.putBack(bg, db.dbs, func() error { return p.recreate(bg, *c) }, list))
+		return
+	}
 	if good < 2 {
 		if a.kind != containerKind || !up {
 			fail(a.name + "'s container was updated, but " + a.name + " hasn't answered since. Open Portainer and read its log.")
@@ -1279,9 +1339,12 @@ func (e *Engine) updateApp(ctx context.Context, slot string) {
 			text = "Updated to " + now + "."
 		}
 	}
+	if db.saved() {
+		text += " It was backed up first."
+	}
 	text += note
 	e.editUpdate(bg, slot, func(u *AppUpdate) {
-		u.Digest, u.Approved, u.Failed, u.Offered, u.Swap, u.Version, u.Latest = "", "", "", "", "", now, now
+		u.Digest, u.Approved, u.Failed, u.Offered, u.Swap, u.Version, u.Latest, u.Hold = "", "", "", "", "", now, now, ""
 		u.Built, u.LBuilt = after.Built, after.Built
 		if c != nil {
 			u.Link = p.base + "/#!/" + strconv.Itoa(c.Env) + "/docker/containers/" + c.ID

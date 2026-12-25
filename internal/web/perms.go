@@ -282,6 +282,8 @@ var routePerms = map[string]string{
 	"POST /updates/go":      "appupdates",
 	"POST /updates/check":   "appupdates",
 	"POST /updates/trust":   "appupdates",
+	"POST /updates/switch":  "appupdates",
+	"GET /updates/backup":   "settings", // everything in a database
 	"POST /updates/connect": "settings",
 
 	// Imports and uploads.

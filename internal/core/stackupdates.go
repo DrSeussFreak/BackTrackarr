@@ -114,11 +114,12 @@ func inStacks(all []runningContainer, stacks []portainerStack) {
 // redeploy has Portainer pull every image of a stack and start it again from
 // its file, as "Re-pull image and redeploy" does there. The file and the
 // variables go back exactly as they were read.
-func (p *portainer) redeploy(ctx context.Context, s portainerStack) error {
+// Without pull it uses the images the server has.
+func (p *portainer) redeploy(ctx context.Context, s portainerStack, pull bool) error {
 	if s.Env == nil {
 		return errors.New("Portainer didn't give the stack's variables, so it wasn't redeployed")
 	}
-	in := map[string]any{"Env": s.Env, "RepullImageAndRedeploy": true, "PullImage": true}
+	in := map[string]any{"Env": s.Env, "RepullImageAndRedeploy": pull, "PullImage": pull}
 	if string(s.Env) == "null" {
 		in["Env"] = []any{}
 	}
@@ -184,7 +185,7 @@ func (u UpdateUnit) Many() bool { return len(u.Apps)+len(u.Missing) > 1 }
 
 // CanRedeploy: nothing newer, but an app is missing or stopped.
 func (u UpdateUnit) CanRedeploy() bool {
-	return u.IsStack() && u.ByHand == "" && u.Mode != UpdateOff && !u.CanUpdate() && (len(u.Missing) > 0 || len(u.Stopped()) > 0)
+	return u.IsStack() && u.ByHand == "" && u.Blocked == "" && u.Mode != UpdateOff && !u.CanUpdate() && (len(u.Missing) > 0 || len(u.Stopped()) > 0)
 }
 
 // Stopped names the stack's apps that aren't running.
@@ -238,8 +239,17 @@ func (u UpdateUnit) due() bool {
 	if u.CanRedeploy() {
 		return u.Approved == redeployOnly
 	}
-	return u.CanUpdate() && (u.Approved == u.Digest || u.Mode == UpdateAuto && u.wantedNow() && u.Failed != u.Digest && len(u.Missing)+len(u.Stopped()) == 0)
+	return u.CanUpdate() && (u.Approved == u.Digest || u.Mode == UpdateAuto && u.wantedNow() && !u.failed() && len(u.Missing)+len(u.Stopped()) == 0)
 }
+
+// failed: this update, or a part of it, didn't work before. It isn't tried
+// again by itself.
+func (u UpdateUnit) failed() bool {
+	return u.Ready() && (u.Failed == u.Digest || slices.ContainsFunc(u.Apps, func(a AppUpdate) bool { return a.Ready() && a.Failed == a.Digest }))
+}
+
+// DidFail is for the page.
+func (u UpdateUnit) DidFail() bool { return u.failed() }
 
 // andList is "a, b and c".
 func andList(l []string) string {
@@ -288,7 +298,7 @@ func (e *Engine) UpdateUnits(ctx context.Context) []UpdateUnit {
 		}
 		s.Slot = k
 		ch, chosen := choices[k]
-		u := stackUnit(s, members[k], ch.Mode, chosen)
+		u := stackUnit(s, members[k], ch, chosen)
 		if k == slot {
 			u.Doing = doing
 		}
@@ -303,12 +313,12 @@ func (e *Engine) UpdateUnits(ctx context.Context) []UpdateUnit {
 	return out
 }
 
-func stackUnit(s AppUpdate, apps []AppUpdate, mode string, chosen bool) UpdateUnit {
+func stackUnit(s AppUpdate, apps []AppUpdate, choice AppUpdateChoice, chosen bool) UpdateUnit {
 	sort.SliceStable(apps, func(i, j int) bool { return strings.ToLower(apps[i].Name) < strings.ToLower(apps[j].Name) })
 	u := UpdateUnit{AppUpdate: s, Apps: apps}
 	u.Digest, u.State, u.Stack = stackDigest(apps), "exited", s.Name
 	var ask, auto, off int
-	var dbs []string
+	old := false
 	for _, a := range apps {
 		if a.State == "" || a.State == "running" {
 			u.State = "running"
@@ -319,12 +329,14 @@ func stackUnit(s AppUpdate, apps []AppUpdate, mode string, chosen bool) UpdateUn
 		if u.ByHand == "" {
 			u.ByHand = a.ByHand
 		}
-		switch {
-		case a.AskOnly == databaseNote:
-			dbs = append(dbs, a.Name)
-			continue
-		case a.AskOnly != "":
-			u.AskOnly = firstNonEmpty(u.AskOnly, a.AskOnly)
+		if u.Blocked == "" && a.Blocked != "" {
+			u.Blocked = a.Blocked
+			if len(apps) > 1 {
+				u.Blocked = a.Name + ": " + a.Blocked
+			}
+		}
+		old = old || a.Old
+		if a.DB != "" && !a.Own { // it goes along with the app that uses it
 			continue
 		}
 		switch a.Mode {
@@ -336,24 +348,21 @@ func stackUnit(s AppUpdate, apps []AppUpdate, mode string, chosen bool) UpdateUn
 			ask++
 		}
 	}
-	if len(dbs) > 0 && u.AskOnly == "" {
-		u.AskOnly = databaseNote
-		if u.Many() {
-			u.AskOnly = "It has a database in it (" + andList(dbs) + "). Back that up before you update it."
-		}
-	}
 	// Until a stack gets its own choice, it does what its apps were set to.
 	switch {
 	case chosen:
-		u.Mode = modeOf(mode)
-	case ask == 0 && off == 0 && auto > 0:
+		u.choose(choice)
+	case ask == 0 && off == 0:
 		u.Mode = UpdateAuto
-	case ask == 0 && auto == 0 && off > 0:
+	case ask == 0 && auto == 0:
 		u.Mode = UpdateOff
 	default:
 		u.Mode = UpdateAsk
 	}
-	if u.AskOnly != "" && u.Mode == UpdateAuto {
+	if !chosen {
+		u.Old = old
+	}
+	if u.ByHand != "" && u.Mode == UpdateAuto { // it can only tell
 		u.Mode = UpdateAsk
 	}
 	if len(apps) == 1 && !u.Many() { // reads as the app itself
@@ -420,6 +429,7 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 		e.log.Warn("stack update failed", "stack", name, "why", what)
 		e.editUpdate(bg, slot, func(s *AppUpdate) {
 			s.Failed, s.Approved, s.Swap, s.Waiting, s.LastAt, s.LastText, s.LastBad = u.Digest, "", "", "", time.Now().Unix(), what, true
+			s.Hold, s.Anyway = "", ""
 		})
 		e.Notify(Notice{Event: "update_failed", Title: upperFirst(it) + " wasn't updated", URL: "/updates", Description: what, At: time.Now()})
 	}
@@ -434,12 +444,11 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 	busy := func() bool {
 		for _, m := range u.Apps {
 			why, err := "", error(nil)
-			base := imageBase(m.Image)
 			if a, ok := arrs[m.Slot]; ok {
 				why, err = a.busy(ctx)
-			} else if base == "plex" || base == "pms-docker" {
+			} else if m.care() == carePlex {
 				why, err = e.watching(ctx)
-			} else if strings.Contains(base, "backtrackarr") && e.Jobs != nil && e.Jobs.BlocksRestart() {
+			} else if m.care() == careSelf && e.Jobs != nil && e.Jobs.BlocksRestart() {
 				why = "for a running job to finish"
 			}
 			if err != nil {
@@ -525,7 +534,9 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 		m := AppUpdate{Image: l.Ref}
 		if err == nil {
 			m.Digest = l.Newer
-		} else if slices.ContainsFunc(u.Apps, func(a AppUpdate) bool { return a.Container == c.Ref() && a.Ready() }) {
+		} else if dbKind(named.Image, l.like) != "" && !errors.Is(err, errPinned) && len(l.have) > 0 ||
+			slices.ContainsFunc(u.Apps, func(a AppUpdate) bool { return a.Container == c.Ref() && a.Ready() }) {
+			// A redeploy downloads everything, so what a database would become must be known.
 			wait("for the newest image of " + c.Name + " to be found")
 			return
 		}
@@ -578,6 +589,32 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 			return
 		}
 	}
+	db := &dbGuard{e: e, p: p}
+	if len(done) > 0 { // with nothing newer, a redeploy leaves the databases as they are
+		for _, j := range jobs {
+			if err := db.add(ctx, j.c, j.l); err != nil {
+				wait("for Portainer to answer")
+				return
+			}
+		}
+	}
+	// hold leaves the stack alone, and asks: a yes after this goes ahead anyway.
+	hold := func(why, accept string) bool {
+		if why == "" || strings.Contains(u.Anyway, accept) {
+			return false
+		}
+		_ = db.tagBack(bg, db.dbs)
+		fail(why + " Nothing was changed. Press Update to go ahead anyway.")
+		e.editUpdate(bg, slot, func(s *AppUpdate) { s.Hold = strings.TrimSpace(u.Anyway + " " + accept) })
+		return true
+	}
+	if why, never := db.majors(ctx); never {
+		_ = db.tagBack(bg, db.dbs)
+		fail(why)
+		return
+	} else if hold(why, "The database can't go back to the old version afterwards.") {
+		return
+	}
 	if busy() { // the downloads can take a while
 		return
 	}
@@ -600,10 +637,30 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 		}
 	}
 
+	if why := db.save(ctx, func(what string) { e.updating(slot, what) }); ctx.Err() != nil {
+		return
+	} else if hold(why, "The database isn't backed up first.") {
+		return
+	}
+	// The old database comes back by itself; a new version that failed isn't tried again.
+	list := func(ctx context.Context) ([]runningContainer, error) { _, in, _, err := stack(ctx); return in, err }
+	putBack := func(bad []*guardedDB) {
+		e.updating(slot, "Putting the old database back")
+		fail(db.putBack(bg, bad, func() error { return p.redeploy(bg, *s, false) }, list))
+		for _, d := range bad {
+			for _, m := range u.Apps {
+				if m.Container == d.c.Ref() {
+					e.editUpdate(bg, m.Slot, func(s *AppUpdate) { s.Failed = d.l.Newer })
+				}
+			}
+		}
+		_ = e.CheckAppUpdates(bg) // the other apps in it did change
+	}
+
 	e.updating(slot, "Redeploying "+it)
 	e.log.Info("redeploying stack", "stack", s.Name, "server", u.Server)
 	// Kept first: updating BackTrackarr itself ends this very program.
-	e.editUpdate(ctx, slot, func(s *AppUpdate) { s.Swap, s.Approved = u.Digest, "" })
+	e.editUpdate(ctx, slot, func(s *AppUpdate) { s.Swap, s.Approved, s.Anyway = u.Digest, "", "" })
 	ran := map[string]bool{}
 	for _, c := range before {
 		if c.running() {
@@ -613,7 +670,7 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 	for _, m := range u.Missing {
 		ran[m] = true
 	}
-	err = whenFree(bg, func() error { return p.redeploy(bg, *s) })
+	err = whenFree(bg, func() error { return p.redeploy(bg, *s, true) })
 	var lost *url.Error
 	if errors.As(err, &lost) {
 		// Portainer finishes even when nobody is listening.
@@ -631,6 +688,11 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 		} else {
 			what += "Everything in it still runs."
 		}
+		// A new database that won't start is one reason for a redeploy to fail.
+		if bad := db.settle(bg, list); len(bad) > 0 {
+			putBack(bad)
+			return
+		}
 		fail(what)
 		return
 	}
@@ -638,6 +700,7 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 	e.updating(slot, "Waiting for "+it+" to come back")
 	var after []runningContainer
 	var off, sick []string
+	var badDBs []*guardedDB
 	for good, end := 0, time.Now().Add(appReturnWait); good < 2 && time.Now().Before(end); {
 		if sleepCtx(ctx, appUpdatePoll) != nil {
 			return // Swap is still set, so the next check reports it
@@ -652,9 +715,14 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 				sick = append(sick, a.name)
 			}
 		}
-		if good++; len(off)+len(sick) > 0 {
+		badDBs = db.down(bg, after)
+		if good++; len(off)+len(sick)+len(badDBs) > 0 {
 			good = 0
 		}
+	}
+	if len(badDBs) > 0 && err == nil {
+		putBack(badDBs)
+		return
 	}
 	if len(off) > 0 || err != nil {
 		fail("The stack was redeployed, but " + firstNonEmpty(andList(off), "its server") + " hasn't come back since. Open the stack in Portainer and read its log.")
@@ -711,11 +779,14 @@ func (e *Engine) updateStack(ctx context.Context, u UpdateUnit) {
 			text = "Updated" + strings.TrimPrefix(news[0], name) + "."
 		}
 	}
+	if db.saved() {
+		text += " Its database was backed up first."
+	}
 	if len(sick) > 0 {
 		text += " " + andList(sick) + " isn't healthy yet, so have a look at it."
 	}
 	e.editUpdate(bg, slot, func(s *AppUpdate) {
-		s.Digest, s.Approved, s.Failed, s.Swap, s.Waiting, s.Missing = "", "", "", "", "", nil
+		s.Digest, s.Approved, s.Failed, s.Swap, s.Waiting, s.Hold, s.Missing = "", "", "", "", "", "", nil
 		s.LastAt, s.LastText, s.LastBad = time.Now().Unix(), text, len(sick) > 0
 	})
 	e.Notify(Notice{Event: "update_done", Title: upperFirst(it) + " was updated", URL: "/updates", Description: text, At: time.Now()})

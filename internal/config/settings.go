@@ -354,7 +354,7 @@ func buildSettings() {
 	add(g, "SABNZBD_URL", "SABnzbd address", "url", "", "Its download notices can go to Discord: Notifications shows the address to paste into SABnzbd.")
 	add(g, "SABNZBD_API_KEY", "SABnzbd API key", "secret", "", "From SABnzbd's Config, General, API Key. Only used to test the connection.")
 
-	add(g, "PORTAINER_URL", "Portainer address", "url", "", "Lets App updates show and update your containers. The address you open Portainer at.")
+	add(g, "PORTAINER_URL", "Portainer address", "url", "", "Lets App updates show your containers and keep them up to date. The address you open Portainer at.")
 	add(g, "PORTAINER_API_KEY", "Portainer access token", "secret", "", "In Portainer: your name at the top right, My account, Access tokens, Add access token. It can do whatever that account can.")
 
 	g = "Books and audiobooks"

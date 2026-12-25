@@ -581,6 +581,9 @@ func (s *Store) openBackupCopy(ctx context.Context, path, work string) (string, 
 // BackupsDir is the folder backups are kept in.
 func (s *Store) BackupsDir() string { return filepath.Join(s.dir, "backups") }
 
+// FreeSpace is what is left on the data folder's disk, -1 when the system won't say.
+func (s *Store) FreeSpace() int64 { return diskFree(s.dir) }
+
 // SealedExt ends the name of a private file when encryption is on.
 const SealedExt = ".btseal"
 

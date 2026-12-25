@@ -49,7 +49,59 @@ type dock struct {
 	pulled    map[string]bool
 	stopFails bool // stops the old container, then fails
 	stack     *dockStack
-	agent     string // the version the agent itself gives
+	agent     string            // the version the agent itself gives
+	env       map[string]string // an image's variables, by version
+	inspect   string            // more of a container's settings
+	dump      string            // what a database's backup prints
+	dumpCode  int               // and how it ends
+	cut       bool              // the connection drops during a backup
+	sickNew   bool              // a new database never answers
+	execs     []string
+	execSays  map[string]string
+	tags      []string
+}
+
+// frame is a piece of a container's output as Docker sends it.
+func frame(kind byte, s string) string {
+	return string([]byte{kind, 0, 0, 0, byte(len(s) >> 24), byte(len(s) >> 16), byte(len(s) >> 8), byte(len(s))}) + s
+}
+
+// ran answers for a script run inside a container.
+func (d *dock) ran(w http.ResponseWriter, r *http.Request, part []string) {
+	switch p := r.URL.Path; {
+	case strings.HasSuffix(p, "/exec"):
+		var in struct{ Cmd, Env []string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		kind := "ping"
+		if strings.Contains(in.Cmd[2], "dump") || strings.Contains(in.Cmd[2], "--rdb") {
+			kind = "dump"
+		}
+		d.execs = append(d.execs, strings.TrimSpace(kind+" "+part[6]+" "+strings.Join(in.Env, " ")))
+		io.WriteString(w, `{"Id":"`+kind+"~"+part[6]+`"}`)
+	case strings.HasSuffix(p, "/start"):
+		if strings.HasPrefix(part[6], "ping") {
+			return
+		}
+		if d.cut {
+			io.WriteString(w, frame(1, d.dump)[:12])
+			return
+		}
+		if d.dumpCode != 0 {
+			io.WriteString(w, frame(2, "warming up\npg_dumpall: error: no such role\n"))
+			return
+		}
+		io.WriteString(w, frame(1, d.dump[:len(d.dump)/2])+frame(2, "a note")+frame(1, d.dump[len(d.dump)/2:]))
+	default:
+		kind, name, _ := strings.Cut(part[6], "~")
+		code := d.dumpCode
+		if kind == "ping" {
+			code = 0
+			if d.sickNew && !d.boxes[name].old {
+				code = 2
+			}
+		}
+		fmt.Fprintf(w, `{"Running":false,"ExitCode":%d}`, code)
+	}
 }
 
 // A registry that is busy for a moment is asked again; one whose allowance is spent isn't.
@@ -168,15 +220,22 @@ func (d *dock) swaps() string {
 
 func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 	t.Helper()
-	d := &dock{boxes: boxes, pulled: map[string]bool{}, server: `{"ServerVersion":"2.33.1","UpdateAvailable":true,"LatestVersion":"2.33.5"}`}
+	d := &dock{boxes: boxes, pulled: map[string]bool{}, env: map[string]string{}, dump: "-- PostgreSQL database cluster dump\nCREATE ROLE me;\n-- PostgreSQL database cluster dump complete\n", server: `{"ServerVersion":"2.33.1","UpdateAvailable":true,"LatestVersion":"2.33.5"}`}
 	settings := func(version string) string {
-		return `{"architecture":"amd64","os":"linux","created":"2026-01-02T03:04:05Z","config":{"Labels":{"org.opencontainers.image.version":"` + version + `"}}}`
+		return `{"architecture":"amd64","os":"linux","created":"2026-01-02T03:04:05Z","config":{"Labels":{"org.opencontainers.image.version":"` + version + `"},"Env":[` + d.env[version] + `]}}`
 	}
 	port := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		p := r.URL.Path
 		part := strings.Split(p, "/")
+		if strings.HasSuffix(p, "/exec") || strings.Contains(p, "/docker/exec/") {
+			d.ran(w, r, part)
+			return
+		}
+		if len(part) > 6 && part[5] == "images" { // an image's id is its container's name, and which one it is
+			part[6], _, _ = strings.Cut(part[6], "~")
+		}
 		if d.stack != nil && strings.HasPrefix(p, "/api/stacks") {
 			d.stack.serve(t, d, w, r)
 			return
@@ -202,7 +261,19 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 			w.WriteHeader(204)
 		case strings.HasPrefix(p, "/api/endpoints/2/docker/containers/"):
 			b := d.boxes[part[6]]
-			fmt.Fprintf(w, `{"Image":%q,"Config":{"Image":%q}}`, part[6], b.image)
+			which := "~new"
+			if b.old {
+				which = "~old"
+			}
+			fmt.Fprintf(w, `{"Image":%q,"Config":{"Image":%q}%s}`, part[6]+which, b.image, d.inspect)
+		case strings.HasSuffix(p, "/tag") && r.Method == http.MethodPost:
+			if !strings.HasSuffix(p, "~old/tag") {
+				t.Error("the name was given to the new image")
+			}
+			h, repo, tag := splitImage(r.URL.Query().Get("repo") + ":" + r.URL.Query().Get("tag"))
+			delete(d.pulled, h+repo+tag)
+			d.tags = append(d.tags, repo+":"+tag)
+			w.WriteHeader(201)
 		case p == "/api/endpoints/2/registries":
 			io.WriteString(w, firstNonEmpty(d.private, "[]"))
 		case p == "/api/endpoints/2/docker/images/create":
@@ -246,7 +317,8 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 			n := part[5]
 			var in struct{ PullImage bool }
 			_ = json.NewDecoder(r.Body).Decode(&in)
-			if h, repo, tag := splitImage(d.boxes[n].image); in.PullImage || !d.pulled[h+repo+tag] {
+			h, repo, tag := splitImage(d.boxes[n].image)
+			if in.PullImage || !d.pulled[h+repo+tag] && len(d.tags) == 0 {
 				t.Errorf("%s was swapped without its new image", n)
 			}
 			if d.stopFails {
@@ -257,7 +329,7 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 			}
 			d.recreated = append(d.recreated, n)
 			if !d.noSwap {
-				d.boxes[n].old = false
+				d.boxes[n].old = !d.pulled[h+repo+tag]
 			}
 			if d.after != "" {
 				d.boxes[n].status = d.after
@@ -287,7 +359,9 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 		case strings.HasSuffix(p, "/manifests/sha256:amd"):
 			io.WriteString(w, `{"config":{"digest":"sha256:cfg"}}`)
 		case strings.HasSuffix(p, "/blobs/sha256:cfg"):
+			d.mu.Lock()
 			io.WriteString(w, settings("2.0"))
+			d.mu.Unlock()
 		default:
 			http.NotFound(w, r)
 		}
@@ -344,17 +418,19 @@ func TestEveryContainerIsListed(t *testing.T) {
 		"2/seerr":    {"2.0", "2.0", "", false},
 		"2/spare":    {"1.0", "2.0", "", false}, // stopped
 		"2/pinned":   {"2.0", "", "one exact build", false},
-		"2/db":       {"1.0", "2.0", "Back it up", true},
+		"2/db":       {"1.0", "2.0", "", true},
 		"2/own":      {"1.0", "2.0", "Portainer's own", false},
 		"2/swarmed":  {"1.0", "2.0", "Swarm", false},
 	} {
 		u := named(t, e, slot)
-		if u.Version != want.version || u.Latest != want.latest || u.CanUpdate() != want.can || !strings.Contains(u.Problem+u.ByHand+u.AskOnly, want.says) || u.Server != "media" {
+		if u.Version != want.version || u.Latest != want.latest || u.CanUpdate() != want.can || !strings.Contains(u.Problem+u.ByHand, want.says) || u.Server != "media" {
 			t.Errorf("%s: %+v", slot, u)
 		}
 	}
-	if e.SetAppUpdate(context.Background(), "2/db", AppUpdateChoice{Mode: UpdateAuto}) == nil {
-		t.Error("a database was allowed to update by itself")
+	for slot, want := range map[string]string{"2/db": UpdateAuto, "2/tautulli": UpdateAuto, "2/own": UpdateAsk, "2/swarmed": UpdateAsk} {
+		if u := named(t, e, slot); u.Mode != want {
+			t.Errorf("%s: %s", slot, u.Mode)
+		}
 	}
 }
 
@@ -366,7 +442,7 @@ func TestContainerUpdates(t *testing.T) {
 	})
 	ctx := context.Background()
 	look(t, e)
-	e.SetAppUpdate(ctx, "2/auto", AppUpdateChoice{Mode: UpdateAuto})
+	e.SetAppUpdate(ctx, "2/ask", AppUpdateChoice{Mode: UpdateAsk}) // "auto" is left as it comes
 	e.SetAppUpdate(ctx, "2/off", AppUpdateChoice{Mode: UpdateOff})
 	e.runAppUpdates(ctx)
 	if d.swaps() != "auto" {
@@ -412,7 +488,7 @@ func TestOwnUpdateIsReported(t *testing.T) {
 	d, e := newDock(t, map[string]*box{"backtrackarr": {image: "x/backtrackarr", state: "running", old: true}})
 	ctx := context.Background()
 	look(t, e)
-	if u := named(t, e, "2/backtrackarr"); u.AskOnly == "" || !u.CanUpdate() {
+	if u := named(t, e, "2/backtrackarr"); u.care() != careSelf || !u.CanUpdate() {
 		t.Fatalf("%+v", u)
 	}
 	e.editUpdate(ctx, "2/backtrackarr", func(u *AppUpdate) { u.Swap = u.Digest })
