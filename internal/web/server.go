@@ -173,6 +173,7 @@ func num(n int64) string {
 func New(cfg *config.Config, st *store.Store, eng *core.Engine, log *slog.Logger) *Server {
 	s := &Server{cfg: cfg, st: st, eng: eng, log: log, tmpl: map[string]*template.Template{}, auth: map[string]*authState{}, signin: newAuthState(), setup: setupState{pins: map[int64]*plexSignin{}}, boot: strconv.FormatInt(time.Now().UnixNano(), 36)}
 	s.loadZone()
+	eng.OnPlexRating(s.tellFrontarrRated)
 	fm := template.FuncMap{}
 	for k, v := range funcs {
 		fm[k] = v

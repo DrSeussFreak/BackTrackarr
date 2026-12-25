@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -555,6 +556,39 @@ func (s *Server) frontarrChanged(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// tellFrontarrRated tells a paired Frontarr that the owner's rating of a title
+// changed in Plex, so its open pages show it now and not at its next look, up
+// to two minutes later. Other people's come with that look. An older Frontarr
+// doesn't know the question; nothing is lost by asking.
+func (s *Server) tellFrontarrRated(_ string, owner bool, ratingKey string) {
+	home, away, key := s.frontarrHome(), s.frontarrAway(), s.frontarrKey()
+	if !owner || key == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(s.eng.Context(), 15*time.Second)
+		defer cancel()
+		body, _ := json.Marshal(map[string]string{"key": ratingKey, "what": "rating"})
+		for _, addr := range []string{home, away} {
+			if addr == "" {
+				continue
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr+"/api/changed", bytes.NewReader(body))
+			if err != nil {
+				continue
+			}
+			req.Header.Set("Authorization", "Bearer "+key)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := frontarrClient.Do(req)
+			if err != nil {
+				continue // the other address, then its own next look
+			}
+			resp.Body.Close()
+			return
+		}
+	}()
 }
 
 // frontarrAddrPart shows Frontarr's home and away addresses, which one

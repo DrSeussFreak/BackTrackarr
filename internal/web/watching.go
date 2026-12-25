@@ -108,19 +108,50 @@ func (s *Server) rateTitle(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, backTo(r, "/title/"+strconv.FormatInt(id, 10)), "Couldn't save the rating: "+err.Error()+".")
 		return
 	}
-	msg := ratingMessage(rating, sent)
+	inPlex := ""
+	if s.ownPlex(ctx, user) {
+		inPlex = s.eng.RateInPlex(ctx, id, user, s.st.Rating(ctx, id, user))
+	}
+	msg := ratingMessage(rating, sent, inPlex)
 	if wantsJSON(r) {
-		writeJSON(w, M{"ok": true, "rating": rating, "sent_to": sent, "message": msg})
+		writeJSON(w, M{"ok": true, "rating": rating, "sent_to": sent, "plex": inPlex, "message": msg})
 		return
 	}
 	s.flash(w, r, backTo(r, "/title/"+strconv.FormatInt(id, 10)), msg)
 }
 
-func ratingMessage(rating float64, sent []string) string {
+// ownPlex says whether user is the signed-in person's own Plex account. A
+// rating goes to Plex only then: rating for someone else stays here.
+func (s *Server) ownPlex(ctx context.Context, user string) bool {
+	p := permsIn(ctx)
+	if p.owner && s.eng.IsPlexOwner(ctx, user) {
+		return true
+	}
+	return p.plexUser != "" && strings.EqualFold(p.plexUser, user)
+}
+
+func ratingMessage(rating float64, sent []string, inPlex string) string {
+	later := " Plex isn't answering; it gets this as soon as it does."
 	if rating == 0 {
+		switch inPlex {
+		case core.PlexTook:
+			return "Rating cleared here and in Plex. Other services keep theirs."
+		case core.PlexLater:
+			return "Rating cleared here." + later + " Other services keep theirs."
+		}
 		return "Rating cleared here. Other services keep theirs."
 	}
-	msg := "Rated " + strconv.FormatFloat(rating, 'f', -1, 64) + " of 10."
+	msg := "Rated " + strconv.FormatFloat(rating, 'f', -1, 64) + " of 10"
+	switch inPlex {
+	case core.PlexTook:
+		msg += ", and it's in Plex now."
+	case core.PlexLater:
+		msg += "." + later
+	case core.PlexMissing:
+		msg += ". This title isn't in Plex."
+	default:
+		msg += "."
+	}
 	if len(sent) > 0 {
 		msg += " Also sending it to " + strings.Join(sent, ", ") + "."
 	}

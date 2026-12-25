@@ -58,6 +58,9 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups()),
 		"Parts": store.BackupParts, "Chosen": chosen, "Everything": len(choice) == 0, "ChoiceText": store.PartsText(choice)}
+	if live := s.eng.PlexLive(); live.On {
+		data["PlexLive"] = live
+	}
 	if fl := s.frontarrLinkNow(ctx, false); fl.Paired || fl.Problem != "" {
 		data["Frontarr"] = fl
 	}

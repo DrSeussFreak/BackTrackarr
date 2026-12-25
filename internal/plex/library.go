@@ -612,6 +612,13 @@ func (c *Client) FillRating(ctx context.Context, ratingKey string, rating float6
 	return nil
 }
 
+// SetRating sets this client's user's rating (0-10, -1 clears it) on an item.
+// Like MarkWatched it doesn't need AllowWrites: it runs only when that person
+// has just rated the title in BackTrackarr, on their own account.
+func (c *Client) SetRating(ctx context.Context, ratingKey string, rating float64) error {
+	return c.FillRating(ctx, ratingKey, rating)
+}
+
 // Thumb returns an item's poster (or an episode's still), scaled down by the
 // server. Reading only.
 func (c *Client) Thumb(ctx context.Context, ratingKey string, width, height int) ([]byte, string, error) {

@@ -18,7 +18,8 @@ import (
 //
 //   - A rating in Plex is copied here, and from here to every connected
 //     service, whenever it differs from what is stored. Reading only.
-//   - A title rated here but not in Plex can be given that rating in Plex.
+//   - A rating given here goes to Plex at once (rate_plex.go).
+//   - A title rated elsewhere but not in Plex can be given that rating in Plex.
 //     That writes to Plex, so it only runs when a person confirms it, only on
 //     the server owner's own account, and never replaces a rating Plex has.
 //
@@ -133,7 +134,7 @@ func (e *Engine) SyncRatings(ctx context.Context, report func(string)) (string, 
 					}
 					res.Checked++
 					rating := min(float64(it.UserRating), 10)
-					if m.ID != 0 && e.st.Rating(ctx, m.ID, u.Name) == rating {
+					if m.ID != 0 && (e.st.Rating(ctx, m.ID, u.Name) == rating || e.ratingWaits(ctx, u.Name, m.ID)) {
 						continue
 					}
 					at := time.Now()
@@ -324,7 +325,7 @@ func (e *Engine) RatingFromPlex(ctx context.Context, user, ratingKey string) err
 			return err
 		}
 		it, err := plex.ParseLibItem(raws[0])
-		if err != nil || it.UserRating <= 0 {
+		if err != nil {
 			return err
 		}
 		md := it.Metadata()
@@ -332,8 +333,8 @@ func (e *Engine) RatingFromPlex(ctx context.Context, user, ratingKey string) err
 		if err != nil || !ok {
 			return err
 		}
-		rating := min(float64(it.UserRating), 10)
-		if m.ID != 0 && e.st.Rating(ctx, m.ID, u.Name) == rating {
+		rating := min(max(float64(it.UserRating), 0), 10) // 0: just cleared there
+		if m.ID != 0 && (e.st.Rating(ctx, m.ID, u.Name) == rating || e.ratingWaits(ctx, u.Name, m.ID)) {
 			return nil
 		}
 		at := time.Now()

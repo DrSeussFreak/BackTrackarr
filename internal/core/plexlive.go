@@ -37,15 +37,45 @@ type plexLive struct {
 	counted  map[string]time.Time
 	differed map[string][2]int // the counts that last set off a re-read
 	looked   map[string]time.Time
+	state    PlexLiveState // under mu, as is all but work
+}
+
+// PlexLiveState says whether Plex's live changes are being heard.
+type PlexLiveState struct {
+	On        bool   // this app listens at all: Plex is connected and the archive isn't off
+	Connected bool   // the line is open now
+	Since     int64  // when it opened or was lost
+	Heard     int64  // when Plex last said something changed
+	Problem   string // why it isn't open
+}
+
+// PlexLive is how the live connection is doing, for Health.
+func (e *Engine) PlexLive() PlexLiveState {
+	e.live.mu.Lock()
+	defer e.live.mu.Unlock()
+	return e.live.state
+}
+
+func (e *Engine) setPlexLive(connected bool, problem string) {
+	e.live.mu.Lock()
+	defer e.live.mu.Unlock()
+	s := &e.live.state
+	if !s.On || s.Connected != connected {
+		s.Since = time.Now().Unix()
+	}
+	s.On, s.Connected, s.Problem = true, connected, problem
 }
 
 // RunPlexLive keeps listening, trying again with longer and longer waits. The
 // log says when the connection comes or goes, not every try.
 func (e *Engine) RunPlexLive(ctx context.Context) {
 	wait, said, before := liveWaitMin, "", false
+	e.setPlexLive(false, "")
 	for ctx.Err() == nil {
 		err := e.plex.Listen(ctx, func() {
 			e.log.Info("listening to Plex's live changes")
+			e.setPlexLive(true, "")
+			e.wakeRatings() // what waited for Plex can go now
 			wait, said = liveWaitMin, ""
 			if before { // what happened meanwhile
 				e.Jobs.Start(e.ctx, "archive ← plex", func(ctx context.Context, report func(string)) error { return e.ArchivePlex(ctx, false, report) })
@@ -55,6 +85,11 @@ func (e *Engine) RunPlexLive(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		problem := "the connection ended"
+		if err != nil {
+			problem = err.Error()
+		}
+		e.setPlexLive(false, problem)
 		if err != nil && err.Error() != said {
 			said = err.Error()
 			e.log.Warn("Plex's live changes: not connected; the regular refresh carries on", "err", said)
@@ -85,6 +120,7 @@ func (e *Engine) heardPlex(c plex.Change) {
 		l.sections[k] = true
 	}
 	l.all = l.all || c.Scan
+	l.state.Heard = time.Now().Unix()
 	clear(l.looked) // something may be there now that wasn't
 	if l.timer == nil {
 		l.timer = time.AfterFunc(liveSettle, e.flushPlex)

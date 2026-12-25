@@ -44,13 +44,15 @@ type Engine struct {
 	updLook  sync.Mutex  // one check at a time
 	updCheck UpdateCheck // how the last one went; under updMu
 
-	live      plexLive // what Plex just said changed
-	secMu     sync.Mutex
-	upgradeMu sync.Mutex        // the waiting upgrade searches
-	sections  map[string]string // library section id -> title, for private-library checks
-	machine   string
-	users     []PlexUser
-	usersAt   time.Time
+	live        plexLive    // what Plex just said changed
+	rates       plexRatings // ratings on their way to Plex
+	ratedInPlex func(user string, owner bool, ratingKey string)
+	secMu       sync.Mutex
+	upgradeMu   sync.Mutex        // the waiting upgrade searches
+	sections    map[string]string // library section id -> title, for private-library checks
+	machine     string
+	users       []PlexUser
+	usersAt     time.Time
 
 	drive    driveState
 	hooks    arrHooks
@@ -68,6 +70,7 @@ type Engine struct {
 func New(ctx context.Context, cfg *config.Config, st *store.Store, px *plex.Client, all []sinks.Sink, log *slog.Logger) *Engine {
 	e := &Engine{ctx: ctx, cfg: cfg, st: st, plex: px, sinks: all, log: log, wake: make(chan struct{}, 1),
 		Jobs: NewJobs(ctx, st, cfg.DataDir, log), sections: map[string]string{}}
+	e.rates.wake = make(chan struct{}, 1)
 	e.registerJobRunners()
 	e.Jobs.OnFinish = func(name, state, msg string) {
 		if state == JobFailed {
@@ -199,6 +202,11 @@ func (e *Engine) HandlePlexWebhook(ctx context.Context, raw []byte) error {
 		ev.Rating = p.Rating
 		if ev.Rating == 0 {
 			ev.Rating = float64(p.Metadata.UserRating)
+		}
+		ev.Rating = min(max(ev.Rating, 0), 10) // -1 is a cleared one
+		e.saidRated(ev.User, ev.Owner, p.Metadata.RatingKey)
+		if e.ratingWaits(ctx, ev.User, m.ID) {
+			return nil // a newer one from here is on its way there
 		}
 	}
 	return e.Ingest(ctx, ev, true)

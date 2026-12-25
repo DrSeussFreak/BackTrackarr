@@ -70,7 +70,7 @@
   </section>
   <section class="panel">
     <h2>Ratings</h2>
-    <p class="small">A rating in Plex wins: it is copied here and to your connected services. {{if .RatingSync}}Runs once a day.{{else}}Press <b>Sync ratings now</b> for the first run. After that it runs once a day.{{end}}</p>
+    <p class="small">A rating you give here goes to Plex at once. A rating in Plex is copied here and to your connected services. {{if .RatingSync}}Runs once a day.{{else}}Press <b>Sync ratings now</b> for the first run. After that it runs once a day.{{end}}</p>
     {{if not .RatingSync}}<p class="small warn">The first run replaces any rating here that differs from Plex's, and sends the change to your connected services.</p>{{end}}
     {{with .RatingSync}}<p class="muted small">Last run {{ts .At}}: {{.Checked}} rating{{if ne .Checked 1}}s{{end}} read from Plex, {{.Copied}} updated here.{{if .Problems}} Couldn't read: {{range $i, $p := .Problems}}{{if $i}}, {{end}}{{$p}}{{end}}.{{end}}</p>{{end}}
     <div class="row">

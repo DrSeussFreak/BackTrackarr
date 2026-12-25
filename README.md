@@ -266,7 +266,7 @@ the changes, and apply. This recreates every user's playlists and puts back
 sort titles, labels, collections and ratings. Restored fields are locked so a
 refresh won't undo them.
 
-**BackTrackarr never changes your Plex data** unless you set
+**BackTrackarr never changes your library in Plex** unless you set
 `PLEX_ALLOW_WRITES=true`. Even then, it only writes when you press a button
 (restore, copy). It only ever creates playlists or fills in fields; it never
 deletes anything.
@@ -303,6 +303,10 @@ copied here, and on to your connected services, whenever it differs. That
 happens right away when Plex sends a rating, and once a day as a catch-up
 (**Sync**, *Ratings*). The daily run starts after you press **Sync ratings
 now** once, because the first run can change many ratings. Each rating records where it came from.
+
+A rating you give here goes to your own Plex account at once, and clearing it
+clears it there. If Plex is away it waits, and is sent when Plex is back.
+Nobody's Plex account is changed by someone else rating for them.
 
 For titles you rated elsewhere that Plex has no rating for, **Fill missing
 Plex ratings** on the Sync page shows the list, then adds them to Plex when

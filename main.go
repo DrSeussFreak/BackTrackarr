@@ -161,6 +161,8 @@ func run() (bool, error) {
 		log.Warn("couldn't load saved jobs", "err", err)
 	}
 
+	ui := web.New(cfg, st, eng, log)
+
 	// About twenty loops start here, and most read the database first thing.
 	// Started all at once they queued for its connections, and the first
 	// pages after a restart waited behind them. What live playback needs
@@ -178,6 +180,7 @@ func run() (bool, error) {
 	}
 	if px != nil {
 		go eng.RunNowPlaying(ctx)
+		go eng.RunPlexRatings(ctx) // ratings given here that Plex hasn't taken yet
 		go eng.RunUpgrades(ctx)
 		if cfg.PlexArchiveEvery > 0 {
 			go eng.RunPlexLive(ctx) // copies what changes in Plex as it changes
@@ -235,7 +238,6 @@ func run() (bool, error) {
 	})
 	st.WarmShelfStats()
 
-	ui := web.New(cfg, st, eng, log)
 	go ui.Warm(ctx) // work out the slow answers now, so the first page after a restart doesn't wait for them
 	ui.Throttle = limiter
 	ui.Restart = func() {

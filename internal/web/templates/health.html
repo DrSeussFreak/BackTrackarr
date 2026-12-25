@@ -49,6 +49,17 @@
 </section>
 {{end}}
 
+{{with .PlexLive}}
+<section class="panel" id="plex">
+  <h2>Plex</h2>
+  {{if .Connected}}
+  <p><span class="ok">● Hearing Plex live</span> since {{ts .Since}}. {{if .Heard}}Plex last said something changed {{ts .Heard}}.{{else}}Nothing has changed in Plex since then.{{end}}</p>
+  {{else}}
+  <p><span class="warn">▲ Not hearing Plex live</span> since {{ts .Since}}{{with .Problem}} ({{.}}){{end}}. It is tried again by itself. Until then, changes come with the regular refresh.</p>
+  {{end}}
+</section>
+{{end}}
+
 {{with .Frontarr}}
 <section class="panel" id="frontarr">
   <h2>Frontarr</h2>
