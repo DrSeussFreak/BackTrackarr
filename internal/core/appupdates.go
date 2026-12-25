@@ -778,6 +778,7 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 
 	e.updMu.Lock()
 	cur := e.updateStates(ctx) // approvals may have changed meanwhile
+	dropped := map[string]bool{}
 	for k, u := range next {
 		s := cur[k]
 		u.Failed, u.LastAt, u.LastText, u.LastBad, u.Swap = s.Failed, s.LastAt, s.LastText, s.LastBad, s.Swap
@@ -790,6 +791,8 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 		if s.Approved == redeployOnly && u.Digest == "" {
 			u.Approved, u.Waiting = s.Approved, s.Waiting
 		}
+		// An update under way tells how it went by itself.
+		dropped[k] = s.Approved != "" && u.Approved == "" && u.Digest != "" && k != e.updSlot
 		next[k] = u
 	}
 	b, _ := json.Marshal(next)
@@ -799,6 +802,15 @@ func (e *Engine) checkAppUpdates(ctx context.Context) error {
 		return err
 	}
 	e.finishSwaps(ctx, next)
+	for _, u := range e.UpdateUnits(ctx) {
+		if dropped[u.Slot] && !u.due() { // due: it goes ahead by itself anyway
+			e.editUpdate(ctx, u.Slot, func(s *AppUpdate) {
+				if s.Approved == "" { // unless they said yes again just now
+					s.askAgain()
+				}
+			})
+		}
+	}
 
 	parts := e.PortainerParts(ctx)
 	if now, newer, err := p.ownVersion(ctx); err == nil {

@@ -322,3 +322,46 @@ func TestNewerBuildAsksAgain(t *testing.T) {
 		}
 	}
 }
+
+// A check that finds an even newer build than the one someone said yes to
+// drops that yes, and says so on the page. It says nothing when the update
+// goes ahead by itself, or is under way already.
+func TestCheckSaysWhenItDropsAYes(t *testing.T) {
+	ctx := context.Background()
+	slots := []string{"2/stack:7", "2/solo"}
+	for _, c := range []struct {
+		name, mode, doing string
+		says              bool
+	}{
+		{"asks first", UpdateAsk, "", true},
+		{"by itself", UpdateAuto, "", false},
+		{"under way", UpdateAsk, "2/solo", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, e := newNotes(t, &dockStack{})
+			look(t, e)
+			for _, slot := range slots {
+				e.SetAppUpdate(ctx, slot, AppUpdateChoice{Mode: c.mode})
+				e.editUpdate(ctx, slot, func(u *AppUpdate) { u.Digest, u.Approved = "sha256:older", "sha256:older" })
+			}
+			if c.doing != "" {
+				e.updating(c.doing, "Downloading the new image")
+			}
+			look(t, e)
+			solo := named(t, e, "2/solo")
+			if solo.Digest == "" || solo.Digest == "sha256:older" || solo.Approved != "" {
+				t.Fatalf("the yes was for another build: %+v", solo)
+			}
+			if got := solo.LastBad && strings.Contains(solo.LastText, "Press Update again"); got != c.says {
+				t.Errorf("solo says so: %v, want %v (%q)", got, c.says, solo.LastText)
+			}
+			if st := notes(t, e); c.doing == "" && (st.LastBad && strings.Contains(st.LastText, "Press Update again")) != c.says {
+				t.Errorf("stack: %q", st.LastText)
+			}
+			look(t, e) // looking again changes nothing
+			if u := named(t, e, "2/solo"); u.LastText != solo.LastText || u.LastAt != solo.LastAt {
+				t.Errorf("after another look: %q %d", u.LastText, u.LastAt)
+			}
+		})
+	}
+}
