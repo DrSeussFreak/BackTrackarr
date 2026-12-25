@@ -40,7 +40,7 @@
       <legend>Always keep</legend>
       <label class="check"><input type="checkbox" name="keep_in_playlists" value="1" {{if .Opts.KeepInPlaylists}}checked{{end}}> Anything in a playlist</label>
       <p class="muted small">A movie or episode in anyone's Plex video playlist stays until it's taken off. Smart playlists don't count: they fill themselves. If Plex can't say what is in the playlists, nothing is deleted.</p>
-      <p class="muted small">To keep a show's newest episodes, set the number on the show's own page.</p>
+      <p class="muted small">To keep a show's newest episodes, set <b>keep newest</b> beside it below, or on the show's own page. Specials count, by the day they aired.</p>
     </fieldset>
   </div>
   <button onclick="const m=this.form.master; return !m.checked || {{if .On}}true{{else}}confirm('Turn on auto-delete? Files for titles with a rule will be permanently removed once all assigned users watch them.'){{end}}">Save</button>

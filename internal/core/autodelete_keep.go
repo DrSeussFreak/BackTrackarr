@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,11 +17,62 @@ import (
 // episodes (its rule's KeepLast), and, when switched on, anything in a video
 // playlist someone made. Both only ever hold files back.
 
-func laterEpisode(a, b [2]int) bool { return a[0] > b[0] || (a[0] == b[0] && a[1] > b[1]) }
+// airing is where an episode comes in a show's order: by when it aired, then
+// by number.
+type airing struct {
+	at              int64
+	season, episode int
+}
 
-// newestFiles picks the n files with the newest episodes. Specials aren't in
-// files, so they are never counted as newest.
-func newestFiles(files map[int64][2]int, n int) map[int64]bool {
+func (a airing) after(b airing) bool {
+	if a.at != b.at {
+		return a.at > b.at
+	}
+	if a.season != b.season {
+		return a.season > b.season
+	}
+	return a.episode > b.episode
+}
+
+// arrAired is one episode as Sonarr dates it.
+type arrAired struct {
+	id              int64
+	season, episode int
+	air             string // RFC 3339, or empty
+}
+
+// airings places every episode it can. A regular episode with no date goes
+// right after the one before it. A special with no date can't be placed, so
+// it is left out and never counted as newest.
+func airings(eps []arrAired) map[int64]airing {
+	eps = slices.Clone(eps)
+	slices.SortFunc(eps, func(a, b arrAired) int {
+		return cmp.Or(cmp.Compare(a.season, b.season), cmp.Compare(a.episode, b.episode))
+	})
+	out := map[int64]airing{}
+	var last int64
+	for _, ep := range eps {
+		at := int64(0)
+		if t, err := time.Parse(time.RFC3339, ep.air); err == nil && t.Year() > 1900 {
+			at = t.Unix()
+		}
+		if ep.season == 0 {
+			if at != 0 {
+				out[ep.id] = airing{at, 0, ep.episode}
+			}
+			continue
+		}
+		if at == 0 {
+			at = last
+		}
+		last = at
+		out[ep.id] = airing{at, ep.season, ep.episode}
+	}
+	return out
+}
+
+// newestFiles picks the n files with the newest episodes, specials included.
+func newestFiles(files map[int64]airing, n int) map[int64]bool {
 	out := map[int64]bool{}
 	if n <= 0 {
 		return out
@@ -30,13 +82,13 @@ func newestFiles(files map[int64][2]int, n int) map[int64]bool {
 		ids = append(ids, id)
 	}
 	slices.SortFunc(ids, func(x, y int64) int {
-		if laterEpisode(files[x], files[y]) {
+		if files[x].after(files[y]) {
 			return -1
 		}
-		if laterEpisode(files[y], files[x]) {
+		if files[y].after(files[x]) {
 			return 1
 		}
-		return 0
+		return cmp.Compare(y, x)
 	})
 	for _, id := range ids[:min(n, len(ids))] {
 		out[id] = true

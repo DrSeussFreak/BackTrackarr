@@ -152,7 +152,7 @@ func TestAutoDeleteKeepsPlaylists(t *testing.T) {
 }
 
 func TestNewestFilesOrder(t *testing.T) {
-	got := newestFiles(map[int64][2]int{1: {1, 9}, 2: {2, 1}, 3: {1, 10}}, 2)
+	got := newestFiles(map[int64]airing{1: {0, 1, 9}, 2: {0, 2, 1}, 3: {0, 1, 10}}, 2)
 	if len(got) != 2 || !got[2] || !got[3] {
 		t.Fatal(got)
 	}

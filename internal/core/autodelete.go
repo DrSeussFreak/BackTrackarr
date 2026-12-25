@@ -684,12 +684,13 @@ func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.Dele
 // a season differently), so Plex is asked about the file itself.
 func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) (found, unsure []DeleteCandidate, newestKept []DeleteSkip, err error) {
 	var eps []struct {
-		ID            int64 `json:"id"`
-		SeasonNumber  int   `json:"seasonNumber"`
-		EpisodeNumber int   `json:"episodeNumber"`
-		TVDB          int   `json:"tvdbId"`
-		EpisodeFileID int64 `json:"episodeFileId"`
-		HasFile       bool  `json:"hasFile"`
+		ID            int64  `json:"id"`
+		SeasonNumber  int    `json:"seasonNumber"`
+		EpisodeNumber int    `json:"episodeNumber"`
+		TVDB          int    `json:"tvdbId"`
+		AirDateUTC    string `json:"airDateUtc"`
+		EpisodeFileID int64  `json:"episodeFileId"`
+		HasFile       bool   `json:"hasFile"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/episode", url.Values{"seriesId": {strconv.FormatInt(r.ArrID, 10)}}, nil, &eps); err != nil {
 		return nil, nil, nil, err
@@ -724,7 +725,12 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 		ok     bool
 	}
 	files := map[int64]*group{}
-	newest := map[int64][2]int{} // each regular file's newest episode, for KeepLast
+	newest := map[int64]airing{} // each file's newest episode, for KeepLast
+	dated := make([]arrAired, 0, len(eps))
+	for _, ep := range eps {
+		dated = append(dated, arrAired{ep.ID, ep.SeasonNumber, ep.EpisodeNumber, ep.AirDateUTC})
+	}
+	aired := airings(dated)
 	for _, ep := range eps {
 		if !ep.HasFile || ep.EpisodeFileID == 0 {
 			continue
@@ -734,8 +740,8 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 			g = &group{ok: true}
 			files[ep.EpisodeFileID] = g
 		}
-		if ep.SeasonNumber > 0 {
-			if n, at := newest[ep.EpisodeFileID], [2]int{ep.SeasonNumber, ep.EpisodeNumber}; laterEpisode(at, n) {
+		if at, ok := aired[ep.ID]; ok {
+			if n, have := newest[ep.EpisodeFileID]; !have || at.after(n) {
 				newest[ep.EpisodeFileID] = at
 			}
 		}

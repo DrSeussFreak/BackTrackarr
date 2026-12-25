@@ -24,7 +24,8 @@ type fakeArr struct {
 	fail  string
 	tags  string
 	files string
-	gets  int // GET requests answered
+	eps   string // the episode list, if not the usual one
+	gets  int    // GET requests answered
 }
 
 func (f *fakeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +43,10 @@ func (f *fakeArr) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch key {
 	case "GET /api/v3/episode":
+		if f.eps != "" {
+			io.WriteString(w, f.eps)
+			return
+		}
 		io.WriteString(w, `[{"id":1,"seasonNumber":1,"episodeNumber":1,"episodeFileId":10,"hasFile":true},
 		 {"id":2,"seasonNumber":1,"episodeNumber":2,"episodeFileId":20,"hasFile":true},
 		 {"id":3,"seasonNumber":1,"episodeNumber":3,"episodeFileId":30,"hasFile":true},
