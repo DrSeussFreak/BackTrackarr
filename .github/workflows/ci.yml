@@ -21,6 +21,25 @@ jobs:
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Builds for every system a release is made for
+        run: |
+          set -e
+          for t in linux/amd64 linux/arm64 linux/arm windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            echo "$t"
+            GOOS=${t%/*} GOARCH=${t#*/} GOARM=7 CGO_ENABLED=0 go build -o /dev/null .
+          done
+      - name: Each image holds the program for its own processor
+        run: |
+          set -e
+          check() {
+            docker build --platform "$1" -t "bt-arch:$2" .
+            id=$(docker create --platform "$1" "bt-arch:$2")
+            docker cp "$id:/backtrackarr" "/tmp/bt-$2" && docker rm "$id"
+            file "/tmp/bt-$2" | tee /dev/stderr | grep -q "$3"
+          }
+          check linux/amd64 amd64 x86-64
+          check linux/arm64 arm64 aarch64
+          check linux/arm/v7 armv7 "ELF 32-bit.*ARM"
       - name: The container owns its data folder and doesn't stay root
         run: |
           set -e

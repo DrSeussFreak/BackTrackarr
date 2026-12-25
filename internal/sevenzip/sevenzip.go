@@ -271,13 +271,12 @@ const (
 	lzma2DictProp = 28
 )
 
-// lzma2DictSize turns LZMA2's one-byte property into a dictionary size.
+// lzma2DictSize turns LZMA2's one-byte property into a dictionary size. false:
+// over 64 MiB, so not one this package wrote. Larger ones don't fit an int on
+// 32-bit ARM.
 func lzma2DictSize(p byte) (int, bool) {
-	if p > 40 {
+	if p > lzma2DictProp {
 		return 0, false
-	}
-	if p == 40 {
-		return 0xFFFFFFFF, true
 	}
 	return int(2|uint32(p&1)) << (p/2 + 11), true
 }
@@ -550,8 +549,8 @@ func (r *Reader) readIndex() error {
 			if len(props) != 1 {
 				return errFormat
 			}
-			if _, ok := lzma2DictSize(props[0]); !ok || props[0] > lzma2DictProp {
-				return errFormat // over 64 MiB: not one this package wrote
+			if _, ok := lzma2DictSize(props[0]); !ok {
+				return errFormat
 			}
 			es[i].lzma2, es[i].dictProp = true, props[0]
 		default:
