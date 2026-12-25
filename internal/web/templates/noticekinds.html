@@ -1,12 +1,13 @@
 {{define "content"}}
 <p class="small"><a href="/notices">&larr; Notification center</a></p>
-<div class="head"><h1>Notices by app</h1></div>
-<p class="muted">Every kind of notice each app can send, in that app's own words. Choose for each: <b>On</b>, <b>Silent</b> (posted in Discord without a ping), <b>Paused</b> for a while (listed, not sent; it comes back by itself), or <b>Muted</b> (not sent until you turn it back on). Channels and @mentions are on <a href="/notifications">Notifications</a>.</p>
+<div class="head"><h1>Notices by app</h1>{{template "guide" "Notifications"}}</div>
+<p class="muted">Open an app to silence, pause or mute one kind of notice. Channels and @mentions are on <a href="/notifications">Notifications</a>.</p>
+<details class="help"><summary>What silent, paused and muted do</summary><p><b>Silent</b> is posted in Discord without a ping. <b>Paused</b> is listed but not sent, and comes back by itself. <b>Muted</b> is not sent until you turn it back on.</p></details>
 {{range .Apps}}{{$g := .}}
-<section class="panel" id="k-{{.Key}}">
-  <h2>{{.App}}</h2>
+<details class="panel" id="k-{{.Key}}">{{$m := false}}{{$p := false}}{{$q := false}}{{range .Kinds}}{{if eq .State "muted"}}{{$m = true}}{{else if eq .State "paused"}}{{$p = true}}{{else if eq .State "silent"}}{{$q = true}}{{end}}{{end}}
+  <summary><b>{{.App}}</b> <span class="small {{if or $m $p}}warn{{else}}muted{{end}}">{{len .Kinds}} kinds{{if $m}}, some muted{{end}}{{if $p}}, some paused{{end}}{{if $q}}, some silent{{end}}</span></summary>
   <p class="small"><a href="/notices?app={{.App}}">Its notices</a> · <a href="{{if eq .Key "event"}}/notifications#events{{else}}/notifications#n-{{.Key}}{{end}}">Its options on Notifications</a></p>
-  <div class="scroll"><table class="kinds">
+  <div class="scroll"><table class="kinds stack">
     <thead><tr><th>Kind</th><th>Now</th><th>Change to</th></tr></thead>
     <tbody>{{range .Kinds}}<tr>
       <td><b>{{.Label}}</b>{{with .Help}}<div class="muted small">{{.}}</div>{{end}}{{with .PartnerLabel}}<div class="small">Also mutes &ldquo;{{.}}&rdquo;: changing one changes both.</div>{{end}}</td>
@@ -23,7 +24,7 @@
       </form></td>
     </tr>{{end}}</tbody>
   </table></div>
-</section>
+</details>
 {{end}}
 {{end}}
 {{define "kindstate"}}{{if eq .State "muted"}}<span class="bad">Muted</span>{{else if eq .State "paused"}}<span class="warn">Paused {{if .Until}}until {{ts .Until}}{{else}}until turned back on{{end}}</span>{{else if eq .State "silent"}}<span class="ok">On, silent</span>{{else}}<span class="ok">On</span>{{end}}{{end}}

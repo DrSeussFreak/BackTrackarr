@@ -1,6 +1,6 @@
 {{define "content"}}
-<div class="head"><h1>Notifications</h1></div>
-<p class="muted">Messages when things happen: someone watches something, a new episode arrives, something needs attention, and everything your apps do. Pick a place below to set up what goes there. It all goes straight from BackTrackarr, with nobody in between.</p>
+<div class="head"><h1>Notifications</h1>{{template "guide" "Notifications"}}</div>
+<p class="muted">Messages when things happen here and in your other apps. Pick where they go.</p>
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
 <nav id="nsec-nav" class="nsec-nav" aria-label="Where notifications go">
@@ -10,14 +10,13 @@
 <div class="nsec" id="backtrackarr">
 <section class="panel">
   <h2>In BackTrackarr</h2>
-  <p>The <a href="/notices">notification center</a> and the BackTrackarr app on Android show every notice that is sent anywhere. Switch this on to also show kinds you send nowhere else.</p>
+  <p>The <a href="/notices">notification center</a> and the Android app show every notice that is sent anywhere. Switch this on to also show the rest.</p>
   {{if .CanSet}}{{with .Here}}{{template "conn-form" .}}{{end}}{{end}}
 </section>
 {{if .Recent}}
 <section class="panel" id="recent">
-  <h2>What happened to the latest notices</h2>
-  <p class="small"><a href="/notices">Open the notification center</a> to dismiss notices, pause a kind for a while, or see every app's kinds in one place.</p>
-  <p class="muted small">Newest first. If something didn't arrive, find it here: it says whether it was sent, how long it took, or why it wasn't. Too many of one kind? Press <b>Mute this kind</b> beside it.</p>
+  <h2>Latest notices <a class="more" href="/notices">notification center →</a></h2>
+  <p class="muted small">Whether each one was sent, and why not if it wasn't.</p>
   <div class="scroll" style="max-height:22rem"><table>
     <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th><th></th></tr></thead>
     <tbody>{{range .Recent}}<tr>
@@ -45,9 +44,12 @@
     <input name="url" type="password" placeholder="Discord webhook URL" size="44" required aria-label="Discord webhook URL">
     <button>Add channel</button>
   </form>
-  <p class="muted small">In Discord: open the channel's settings, <b>Integrations</b>, <b>Webhooks</b>, <b>New Webhook</b>, then <b>Copy Webhook URL</b>. Anyone with that address can post to the channel, so it's kept private here and never shown again in full.</p>
 
-  <h3 id="discord-channels">Or pick from your Discord channels</h3>
+  <details class="help"><summary>Where to find a webhook URL</summary>
+  <p>In Discord: open the channel's settings, <b>Integrations</b>, <b>Webhooks</b>, <b>New Webhook</b>, then <b>Copy Webhook URL</b>. Anyone with that address can post to the channel, so it's kept private here and never shown again in full.</p>
+  </details>
+  <details class="fold" id="discord-channels"{{if .HasBot}} open{{end}}>
+  <summary>Pick channels from a list instead <span class="muted small">{{if .HasBot}}{{if .BotProblem}}needs attention{{else}}bot connected{{end}}{{else}}needs a Discord bot of your own{{end}}</span></summary>
   {{if .HasBot}}
     {{with .BotProblem}}<p class="bad small">{{.}}</p>{{end}}
     {{if .Servers}}
@@ -58,13 +60,13 @@
       </select>
       <button>Add this channel</button>
     </form>
-    <p class="muted small">BackTrackarr makes its own webhook in the channel you pick. Nothing is posted until you choose what goes there. Every channel picker below also lists your Discord channels: choose one there and it's added when you save.</p>
+    <p class="muted small">Nothing is posted until you choose what goes there. The pickers below list these channels too.</p>
     {{else if not .BotProblem}}<p class="warn small">The bot isn't in any server yet.</p>{{end}}
     {{with .Invite}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Invite the bot to a server</b> ↗</a> <span class="muted">It asks for two permissions only: see channels, and manage webhooks. It then sees the channels everyone can see.</span></p>{{end}}
     {{with .InviteFull}}<p class="small"><a href="{{.}}" target="_blank" rel="noopener noreferrer"><b>Give the bot full access to a server</b> ↗</a> <span class="muted">Channels missing from the list? This asks for Administrator, so the bot sees every channel, private ones included. Use it on a server the bot is already in to raise its access there. Only for servers you run.</span></p>{{end}}
     <form method="post" action="/notifications/discord" class="inline" onsubmit="return confirm('Forget the bot token? Channels you already added keep working.')"><input type="hidden" name="forget" value="1"><button class="ghost">Forget the bot token</button></form>
   {{else}}
-  <p class="muted small">With a bot of your own, BackTrackarr reads your server's channel list, so you pick channels here and never copy a webhook address. It's used only to list channels and make webhooks; it reads no messages.</p>
+  <p class="muted small">The bot is used only to list channels and make webhooks. It reads no messages.</p>
   <ol class="muted small">
     <li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Discord's developer page ↗</a> and press <b>New Application</b>. Name it BackTrackarr.</li>
     <li>Open <b>Bot</b>, press <b>Reset Token</b>, and copy the token.</li>
@@ -75,42 +77,46 @@
     <button>Save token</button>
   </form>
   {{end}}
+  </details>
 </section>
 
 {{if or .Channels .HasConnections}}
 <form method="post" action="/notifications" class="panel" data-float-save="Notifications changed">
   <h2 id="events">What to send, and where</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Send</th><th>To</th><th>@mention</th><th>Only for</th></tr></thead>
+  <div class="scroll"><table class="stack events">
+    <thead><tr><th>Send</th><th>To</th><th></th></tr></thead>
     <tbody>{{range .Events}}{{$ev := .}}<tr>
       <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div>
         {{if eq .ID "digest"}}<label class="small">at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label>{{end}}</td>
       <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (or (eq .Value $ev.Rule.Channel) (and (not $ev.Rule.Channel) (eq .Value $.DefaultChannel)))}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></td>
-      <td><input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></td>
-      <td>{{if .PerPerson}}<select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select>{{else}}<span class="muted small">—</span>{{end}}</td>
+      <td><details class="evmore"><summary class="small">{{if .Rule.Mention}}Mentions {{.Rule.Mention}}{{else}}{{if .PerPerson}}Mention or limit{{else}}Mention{{end}}{{end}}{{if .Rule.People}} · {{len .Rule.People}} {{if eq (len .Rule.People) 1}}person{{else}}people{{end}} only{{end}}</summary>
+        <label class="small">@mention <input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></label>
+        {{if .PerPerson}}<label class="small">Only for <select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select></label>{{end}}</details></td>
     </tr>{{end}}</tbody>
   </table></div>
-  <p class="muted small">@mention: <code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). "Only for": pick nobody for everyone. The same event about the same title isn't repeated within 10 minutes.</p>
+  <details class="help"><summary>What to put in a mention</summary><p><code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). Under "Only for", pick nobody for everyone. The same event about the same title isn't repeated within 10 minutes.</p></details>
   {{if .Arrs}}
   <h2 id="arr">From your other apps</h2>
-  <p class="muted small">Each app tells BackTrackarr what it does, and BackTrackarr tells you, so the apps need no Discord connection of their own. Switch an app on, choose its channel, then untick anything you don't want or send it somewhere else.</p>
+  <p class="muted small">Switch on the apps you want to hear from. They need no Discord connection of their own.</p>
   {{range .Arrs}}{{$a := .}}
-  <fieldset class="arr-notify" id="n-{{.Key}}">
+  <fieldset class="arr-notify{{if not .Rule.On}} off{{end}}" id="n-{{.Key}}">
     <input type="hidden" name="arr" value="{{.Key}}">
     <div class="row">
       <label class="check switch"><input type="checkbox" name="arr_on|{{.Key}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
-      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}">{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (or (eq .Value $a.Rule.Channel) (and (not $a.Rule.Channel) (eq .Value $.DefaultChannel)))}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></label>
-      <label class="small">@mention <input name="arr_mention|{{.Key}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
     </div>
     {{if .App}}
-      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.{{if .CanConnect}} <button class="ghost" form="connect-{{.ID}}">Connect it again</button> <span class="muted">Do this if its messages aren't arriving: it tells {{.Name}} what to say.</span>{{end}}</p>{{else if .CanConnect}}<p class="warn small">Nothing heard from it yet. <button class="ghost" form="connect-{{.ID}}">Connect it</button></p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
+      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.{{if .CanConnect}} <button class="link" form="connect-{{.ID}}" title="Do this if its messages aren't arriving: it tells {{.Name}} what to say.">Not arriving? Connect it again</button>{{end}}</p>{{else if .CanConnect}}<p class="warn small">Nothing heard from it yet. <button class="ghost" form="connect-{{.ID}}">Connect it</button></p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
       {{if .Address}}<details class="small"><summary>How to connect it</summary><p>{{.Steps}}</p><p><input readonly value="{{.Address}}" aria-label="Address for {{.Name}}" onfocus="this.select()" style="width:100%"></p><p class="muted">Anyone with this address can post here, so keep it private.</p></details>
       {{else}}<p class="muted small">Sent through the webhook Plex already has, set on <a href="/setup#plex">Setup</a>. Plex only sends these with a Plex Pass.</p>{{end}}
     {{else if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
     {{else if eq .Hook.State "error"}}<p class="warn small">{{.Hook.Problem}}</p>
     {{else}}<p class="warn small">{{.Name}} isn't telling BackTrackarr anything yet, so nothing can be sent. <button class="ghost" form="hook-{{.Name}}">Connect it</button></p>{{end}}
     <details>
-      <summary class="small">What {{.Name}} sends</summary>
+      <summary class="small">What it sends, and where</summary>
+      <div class="row" style="margin-top:8px">
+      <label class="small">to <select name="arr_channel|{{.Key}}" aria-label="Channel for {{.Name}}">{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (or (eq .Value $a.Rule.Channel) (and (not $a.Rule.Channel) (eq .Value $.DefaultChannel)))}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></label>
+      <label class="small">@mention <input name="arr_mention|{{.Key}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Name}}"></label>
+      </div>
       <div class="scroll"><table>
         <thead><tr><th>Send</th><th>To</th></tr></thead>
         <tbody>{{range .Triggers}}{{$t := .}}<tr>
@@ -133,7 +139,7 @@
 <div class="nsec" id="{{.ID}}">
 <section class="panel">
   <h2>{{.Title}}</h2>
-  {{if eq .Kind "webhook"}}<p class="muted">Posts JSON to any address, as Sonarr's and Radarr's own webhook does. Events from those apps keep every field they sent, so whatever reads their webhooks can read these.</p>
+  {{if eq .Kind "webhook"}}<p class="muted">Posts JSON to any address, in the same shape as Sonarr's and Radarr's own webhooks.</p>
   {{else if eq .Kind "apprise"}}<p class="muted">Hands notices to your own <a href="https://github.com/caronc/apprise-api" target="_blank" rel="noopener noreferrer">Apprise API ↗</a> server, which can pass them on to over a hundred services, such as email, Slack, Pushover and ntfy.</p>
   {{else if .About}}<p class="muted">{{.About}}{{with .Link}} <a href="{{.}}" target="_blank" rel="noopener noreferrer">Website ↗</a>{{end}}</p>
   {{else}}<ol class="muted">
@@ -162,11 +168,14 @@
 </section>
 </div>
 <style>
+.arr-notify .row{margin:0}.arr-notify p{margin:4px 0}.arr-notify.off>p,.arr-notify.off>details{opacity:.7}
+.evmore>summary{cursor:pointer;color:var(--muted);white-space:nowrap}.evmore label{display:grid;gap:3px;margin:6px 0}
+table.events td:nth-child(3){width:190px}
 .nadd{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.5rem}
 .nadd a{padding:.8rem 1rem;border:1px solid var(--line);border-radius:var(--r-s);color:var(--ink);text-decoration:none}.nadd a:hover{border-color:var(--accent)}
 .nsec-nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
 .nsec-nav a{padding:.45rem 1rem;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--ink);text-decoration:none}
-.nsec-nav a.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}.nsec-nav span{opacity:.7;font-size:.85em}
+.nsec-nav a.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.nsec-nav span{opacity:.7;font-size:.85em}
 .nconn{border-top:1px solid var(--line);padding:.8rem 0}.nconn-top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
 .nconn>details,.nconn-add{margin-top:.5rem}.nconn-add{border-top:1px solid var(--line);padding-top:.8rem}
 .nconn-form{max-width:640px;margin:.6rem 0 0}:is(.nconn-form,.nconn-body,.nconn-body>div:not(.nconn-kinds),.nconn-body>details)>label:not(.check){display:block;margin:0 0 .8rem}

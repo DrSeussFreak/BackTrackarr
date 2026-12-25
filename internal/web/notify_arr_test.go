@@ -35,7 +35,7 @@ func TestNotificationsForArrEvents(t *testing.T) {
 	tv, alerts := set.Channels[0].ID, set.Channels[1].ID
 
 	page := c.get("/notifications").Body.String()
-	for _, want := range []string{"From your other apps", `name="arr_on|app:other"`, "/webhook/app/other/hook", `name="arr_on|sonarr"`, `name="arr_t|sonarr|grab"`, `name="arr_tc|sonarr|health"`, "Health problem", "pick from your Discord channels", `name="token"`} {
+	for _, want := range []string{"From your other apps", `name="arr_on|app:other"`, "/webhook/app/other/hook", `name="arr_on|sonarr"`, `name="arr_t|sonarr|grab"`, `name="arr_tc|sonarr|health"`, "Health problem", "Pick channels from a list instead", `name="token"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}
