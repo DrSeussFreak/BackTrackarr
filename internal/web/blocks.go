@@ -276,7 +276,7 @@ func plainText(n *html.Node, noControls bool) string {
 func summaryText(n *html.Node) string {
 	var title, state strings.Builder
 	for k := n.FirstChild; k != nil; k = k.NextSibling {
-		if k.Type == html.ElementNode && k.DataAtom == atom.Span && hasClass(k, "small") {
+		if k.Type == html.ElementNode && k.DataAtom == atom.Span && (hasClass(k, "small") || hasClass(k, "tag")) {
 			state.WriteString(plainText(k, true) + " ")
 			continue
 		}
@@ -389,7 +389,7 @@ func (c *conv) children(n *html.Node, cls string) []Block {
 		runs = nil
 	}
 	for k := n.FirstChild; k != nil; k = k.NextSibling {
-		if skipped(k) {
+		if skipped(k) || (n.DataAtom == atom.Details && k.DataAtom == atom.Summary) { // a fold's summary is its title
 			continue
 		}
 		if bs, ok := c.scripted(k); ok {
@@ -545,12 +545,7 @@ func (c *conv) block(n *html.Node, cls string) []Block {
 			sum = summaryText(s)
 		}
 		b := Block{T: "details", Text: sum, Open: hasAttr(n, "open"), ID: attr(n, "id")}
-		for k := n.FirstChild; k != nil; k = k.NextSibling {
-			if skipped(k) || (k.Type == html.ElementNode && k.DataAtom == atom.Summary) {
-				continue
-			}
-			b.Children = append(b.Children, c.wrap(k, own)...)
-		}
+		b.Children = c.children(n, own)
 		return []Block{b}
 	case atom.Summary, atom.Legend:
 		t := squeeze(plainText(n, true))
