@@ -59,15 +59,18 @@
       <button type="button" class="chip" data-show="other">Stopped or can't tell</button>
     </span>
     <input type="search" id="upd-q" placeholder="Search" aria-label="Search stacks and apps">
-    {{if gt (len .Servers) 1}}<select id="upd-server" aria-label="Server"><option value="">Every server</option>{{range .Servers}}<option>{{.}}</option>{{end}}</select>{{end}}
+    {{if gt (len .Servers) 1}}<select id="upd-server" aria-label="Server"><option value="">Every server</option>{{range .Servers}}{{if .Name}}<option>{{.Name}}</option>{{end}}{{end}}</select>{{end}}
   </div>
   <table class="upd upd-apps">
     <colgroup><col class="c-app"><col class="c-ver"><col class="c-ver"><col><col class="c-mode"><col class="c-go"></colgroup>
-    <thead><tr><th>App</th><th>You have</th><th>Newest</th><th>Status</th><th>When there is an update</th><th></th></tr></thead>
-    <tbody>{{range .Rows}}{{$a := .}}
-    <tr id="{{.Slot}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Image}} {{.Server}} {{.Stack}}{{range .Parts}} {{.Name}} {{.Image}}{{end}}">
-      <td><b>{{.Name}}</b>{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Name}} in Portainer" aria-label="Open {{.Name}} in Portainer">↗</a>{{end}}
-        {{with .Server}}<div class="muted small">{{.}}</div>{{end}}{{if .Many}}<div class="muted small">Stack of {{len .AppNames}} apps</div>{{else if .Image}}<div class="muted small upd-img">{{.Image}}</div>{{end}}</td>
+    <thead><tr><th>Stack or app</th><th>You have</th><th>Newest</th><th>Status</th><th>When there is an update</th><th></th></tr></thead>
+    {{range .Servers}}
+    <tbody class="upd-server">
+    <tr class="upd-host"><th colspan="6" scope="rowgroup">{{if .Name}}{{.Name}}{{else}}Not found on a server{{end}}
+      <span class="muted small">{{if .Stacks}}{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}{{end}}{{if and .Stacks .Alone}}, {{end}}{{if .Alone}}{{.Alone}} {{if .Stacks}}not in a stack{{else if eq .Alone 1}}app{{else}}apps{{end}}{{end}}</span>{{if .Ready}} <span class="tag">{{.Ready}} ready</span>{{end}}</th></tr>{{range .Rows}}{{$a := .}}
+    <tr id="{{.Slot}}" class="{{if .IsStack}}upd-stack{{end}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Title}} {{.Image}} {{.Server}} {{.Stack}}{{range .Parts}} {{.Name}} {{.Image}}{{end}}">
+      <td><b>{{.Title}}</b>{{if .IsStack}} <span class="tag upd-tag">Stack</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Title}} in Portainer" aria-label="Open {{.Title}} in Portainer">↗</a>{{end}}
+        {{if .Many}}<div class="muted small">{{len .AppNames}} apps, updated together</div>{{else}}{{with .AppLine}}<div class="small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}{{end}}</td>
       <td{{if not .Many}} data-h="You have"{{end}}>{{if .Many}}{{else if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td{{if not .Many}} data-h="Newest"{{end}}>{{if .Many}}{{else if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td class="upd-state">
@@ -92,7 +95,7 @@
       <td data-h="When there is an update">
         <form method="post" action="/updates/app" class="upd-choice">
           <input type="hidden" name="slot" value="{{.Slot}}">{{if and .IsStack (not .Many)}}{{range .Apps}}<input type="hidden" name="app" value="{{.Slot}}">{{end}}{{end}}
-          <select name="mode" aria-label="When {{.Name}} has an update">
+          <select name="mode" aria-label="When {{.Title}} has an update">
             <option value="ask" {{if eq .Mode "ask"}}selected{{end}}>{{if .ByHand}}Tell me{{else}}Ask me first{{end}}</option>
             {{if and (not .ByHand) (not .AskOnly)}}<option value="auto" {{if eq .Mode "auto"}}selected{{end}}>Update by itself</option>{{end}}
             <option value="off" {{if eq .Mode "off"}}selected{{end}}>Off</option>
@@ -102,7 +105,7 @@
         </form>
       </td>
       <td>{{if and (or .CanUpdate .CanRedeploy) (not .Doing)}}
-        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="{{if .CanRedeploy}}Redeploy{{else}}Update{{end}} {{if .Many}}the whole stack {{.Name}}{{else}}{{.Name}}{{end}} now? {{if .Many}}All its images are downloaded first, then every app in it restarts: {{range $i, $n := .AppNames}}{{if $i}}, {{end}}{{$n}}{{end}}.{{else}}It restarts.{{end}}{{if .BacksUp}} Your *arr apps in it are backed up first.{{end}} {{with .AskOnly}}{{.}} {{end}}Going back to the old version afterwards can be hard."{{end}}>
+        <form method="post" action="/updates/go" class="inline"{{if not .Approved}} onsubmit="return confirm(this.dataset.ask)" data-ask="{{if .CanRedeploy}}Redeploy{{else}}Update{{end}} {{if .Many}}the whole stack {{.Title}}{{else}}{{.Title}}{{end}} now? {{if .Many}}All its images are downloaded first, then every app in it restarts: {{range $i, $n := .AppNames}}{{if $i}}, {{end}}{{$n}}{{end}}.{{else}}It restarts.{{end}}{{if .BacksUp}} Your *arr apps in it are backed up first.{{end}} {{with .AskOnly}}{{.}} {{end}}Going back to the old version afterwards can be hard."{{end}}>
           <input type="hidden" name="slot" value="{{.Slot}}">
           {{if .Approved}}<input type="hidden" name="cancel" value="1"><button class="ghost">Cancel</button>{{else if .CanRedeploy}}<button class="ghost">Redeploy</button>{{else}}<button>Update</button>{{end}}
         </form>{{end}}</td>
@@ -112,7 +115,8 @@
       <td data-h="You have">{{if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td data-h="Newest">{{if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td colspan="3" class="small">{{if .Problem}}<span class="warn">▲ {{.Problem}}</span>{{else if and .State (ne .State "running")}}<span class="muted">Stopped</span>{{else if .Ready}}<span class="new">Newer image</span>{{else if .Checked}}<span class="ok">● Up to date</span>{{end}}</td>
-    </tr>{{end}}{{end}}</tbody>
+    </tr>{{end}}{{if .Many}}{{range .Missing}}
+    <tr class="upd-part"><td>{{.}}</td><td></td><td></td><td colspan="3" class="small"><span class="warn">▲ Not on the server</span></td></tr>{{end}}{{end}}{{end}}</tbody>{{end}}
   </table>
   <p class="muted" id="upd-none" hidden>Nothing matches.</p>
 </section>
@@ -125,11 +129,15 @@
 table.upd{width:100%;table-layout:auto}
 table.upd td{vertical-align:top;overflow-wrap:anywhere}
 table.upd-apps{table-layout:fixed}
-.upd-apps .c-app{width:25%}.upd-apps .c-ver{width:12%}.upd-apps .c-mode{width:178px}.upd-apps .c-go{width:98px}
+.upd-apps .c-app{width:25%}.upd-apps .c-ver{width:12%}.upd-apps .c-mode{width:178px}.upd-apps .c-go{width:122px}.upd-apps td:last-child button{white-space:nowrap}
 .upd-apps td:last-child{text-align:right}
 .upd .nb{white-space:nowrap}
 .upd-part td{border-top:0;padding-top:2px}.upd-part td:first-child{padding-left:26px}table.upd .upd-part td:last-child{text-align:left}
 table.upd tr:has(+.upd-part) td{border-bottom:0}
+.upd-part td:first-child{position:relative}.upd-part td:first-child::before{content:"";position:absolute;left:8px;top:0;height:1.1em;width:10px;border-left:1px solid var(--muted);border-bottom:1px solid var(--muted);opacity:.6}
+.upd-part:has(+.upd-part) td:first-child::after{content:"";position:absolute;left:8px;top:0;bottom:0;border-left:1px solid var(--muted);opacity:.6}
+.upd-host th{text-align:left;font-size:1.05rem;color:var(--ink);padding:1.4rem 8px .5rem;border-bottom:2px solid var(--line);text-transform:none;letter-spacing:0}
+.upd-tag{font-size:.7rem;vertical-align:middle}
 .upd .new{color:var(--accent)}
 .upd-find .chip{font-size:var(--fs-s);padding:5px 12px;border-radius:var(--r-pill);background:transparent;color:var(--ink);border:1px solid var(--line)}
 .upd-find .chip.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}
@@ -140,10 +148,11 @@ table.upd tr:has(+.upd-part) td{border-bottom:0}
   table.upd thead{display:none}
   table.upd,table.upd tbody,table.upd td{display:block}
   table.upd tr{display:block;border-bottom:1px solid var(--line);padding:.7rem 0}
-  table.upd tr[hidden]{display:none}
+  table.upd tr[hidden],table.upd tbody[hidden]{display:none}
+  table.upd .upd-host{padding:1rem 0 .2rem;border:0}.upd-host th{display:block;padding:0 0 .4rem}
   table.upd td{border:0;padding:.15rem 0}
   table.upd td:empty{display:none}
-  table.upd .upd-part{padding:.4rem 0 .4rem 1rem}.upd-part td:first-child{padding-left:0}
+  table.upd .upd-part{padding:.4rem 0 .4rem 1rem}.upd-part td:first-child{padding-left:0}.upd-part td:first-child::before,.upd-part:has(+.upd-part) td:first-child::after{display:none}table.upd .upd-part{border-left:2px solid var(--line);margin-left:.2rem}
   table.upd tr:has(+.upd-part){border-bottom:0}
   table.upd colgroup{display:none}
   .upd-apps td:last-child{text-align:left}

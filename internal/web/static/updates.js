@@ -19,6 +19,7 @@
       for (let p = r.nextElementSibling; p?.classList.contains("upd-part"); p = p.nextElementSibling) p.hidden = !ok; // its stack's apps
       if (ok) n++;
     });
+    root.querySelectorAll(".upd-server").forEach((b) => { b.hidden = !b.querySelector("tr[data-group]:not([hidden])"); });
     chips.forEach((c) => { const on = c.dataset.show === show; c.classList.toggle("on", on); c.setAttribute("aria-pressed", on); });
     none.hidden = n > 0;
     try { sessionStorage.setItem("updates", JSON.stringify({ show, q: q.value, server: server ? server.value : "" })); } catch { /* optional */ }

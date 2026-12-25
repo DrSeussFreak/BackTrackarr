@@ -100,3 +100,27 @@ func TestAppUpdatesPage(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+// The list goes by server, whatever is ready, and a stack goes by its own name.
+func TestUpdatesByServer(t *testing.T) {
+	row := func(server, stack, name, group string) updateRow {
+		u := core.AppUpdate{Server: server, Name: name, Stack: stack, Kind: "container"}
+		if stack != "" {
+			u.Kind = "stack"
+		}
+		return updateRow{UpdateUnit: core.UpdateUnit{AppUpdate: u}, Group: group}
+	}
+	l := byServer([]updateRow{row("D-MGMT-01", "z", "z", "ready"), row("", "", "Lost", "other"), row("d-media-02", "b", "App", "ok"), row("D-Media-01", "", "tool", "ok"), row("D-Media-01", "films", "Radarr", "ready")})
+	var got []string
+	for _, s := range l {
+		for _, r := range s.Rows {
+			got = append(got, s.Name+":"+r.Title()+":"+r.AppLine())
+		}
+	}
+	if want := "D-Media-01:films:Radarr D-Media-01:tool: d-media-02:b:App D-MGMT-01:z: :Lost:"; strings.Join(got, " ") != want {
+		t.Errorf("got %s\nwant %s", strings.Join(got, " "), want)
+	}
+	if l[0].Stacks != 1 || l[0].Alone != 1 || l[0].Ready != 1 {
+		t.Errorf("%+v", l[0])
+	}
+}

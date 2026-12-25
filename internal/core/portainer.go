@@ -118,6 +118,12 @@ func (p *portainer) call(ctx context.Context, wait time.Duration, method, path s
 }
 
 // send is call with extra headers. A func(io.Reader) error as out reads the answer as it comes in.
+// withHeader also keeps an answer's headers.
+type withHeader struct {
+	Header http.Header
+	out    any
+}
+
 func (p *portainer) send(ctx context.Context, wait time.Duration, method, path string, extra map[string]string, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -152,6 +158,9 @@ func (p *portainer) send(ctx context.Context, wait time.Duration, method, path s
 		return err
 	}
 	defer resp.Body.Close()
+	if h, ok := out.(*withHeader); ok {
+		h.Header, out = resp.Header, h.out
+	}
 	if read, ok := out.(func(io.Reader) error); ok && resp.StatusCode >= 200 && resp.StatusCode <= 299 {
 		return read(resp.Body)
 	}
@@ -258,7 +267,13 @@ func (p *portainer) everything(ctx context.Context) (out []runningContainer, ser
 			Ports      []struct{ PublicPort int }
 			HostConfig struct{ NetworkMode string }
 		}
-		err := p.call(ctx, 30*time.Second, http.MethodGet, dockerPath(v.ID, "containers/json?all=1"), nil, &list)
+		answer := withHeader{out: &list}
+		err := p.call(ctx, 30*time.Second, http.MethodGet, dockerPath(v.ID, "containers/json?all=1"), nil, &answer)
+		// The agent says which version it is with every answer. Portainer's own
+		// note of it is minutes old after an upgrade.
+		if is := strings.TrimPrefix(answer.Header.Get("Portainer-Agent"), "v"); err == nil && srv.HasOne && is != "" {
+			srv.Agent = is
+		}
 		srv.Down = err != nil
 		servers = append(servers, srv)
 		if err != nil {

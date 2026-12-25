@@ -70,6 +70,61 @@ type updateRow struct {
 	New   string      // the version it can get
 }
 
+// Title is what the list shows it as: a stack by the stack's own name.
+func (u updateRow) Title() string {
+	if u.IsStack() && u.Stack != "" {
+		return u.Stack
+	}
+	return u.Name
+}
+
+// AppLine is the app inside a stack of one, "" when it is named like the stack.
+func (u updateRow) AppLine() string {
+	if strings.EqualFold(u.Name, u.Title()) {
+		return ""
+	}
+	return u.Name
+}
+
+// updateServer is one server's part of the list.
+type updateServer struct {
+	Name                 string
+	Rows                 []updateRow
+	Stacks, Alone, Ready int
+}
+
+// byServer splits the list by server, both in alphabetical order. Apps that
+// weren't found on any server come last.
+func byServer(rows []updateRow) []updateServer {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if (a.Server == "") != (b.Server == "") {
+			return b.Server == ""
+		}
+		if !strings.EqualFold(a.Server, b.Server) {
+			return strings.ToLower(a.Server) < strings.ToLower(b.Server)
+		}
+		return strings.ToLower(a.Title()) < strings.ToLower(b.Title())
+	})
+	var l []updateServer
+	for _, r := range rows {
+		if len(l) == 0 || !strings.EqualFold(l[len(l)-1].Name, r.Server) {
+			l = append(l, updateServer{Name: r.Server})
+		}
+		s := &l[len(l)-1]
+		s.Rows = append(s.Rows, r)
+		if r.IsStack() {
+			s.Stacks++
+		} else {
+			s.Alone++
+		}
+		if r.Group == "ready" {
+			s.Ready++
+		}
+	}
+	return l
+}
+
 // newVersion is the version an update brings, "" when the image doesn't say.
 func newVersion(a core.AppUpdate) string {
 	switch {
@@ -89,7 +144,6 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 	ready, offers, busy := 0, 0, look.Running
 	var checked int64
 	rows := make([]updateRow, 0, len(apps))
-	servers := map[string]bool{}
 	for _, a := range apps {
 		row := updateRow{UpdateUnit: a, Group: "ok"}
 		if a.Many() {
@@ -115,23 +169,15 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 		}
 		busy = busy || a.Doing != "" || a.Approved != "" && a.Waiting == ""
 		checked = max(checked, a.Checked)
-		if a.Server != "" {
-			servers[a.Server] = true
-		}
 		rows = append(rows, row)
 	}
-	rank := map[string]int{"ready": 0, "ok": 1, "other": 2}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Group != rows[j].Group && (rank[rows[i].Group] == 0 || rank[rows[j].Group] == 0) {
-			return rank[rows[i].Group] < rank[rows[j].Group]
+	servers := byServer(rows)
+	sort.SliceStable(parts, func(i, j int) bool { // Portainer itself first
+		if parts[i].Agent != parts[j].Agent {
+			return !parts[i].Agent
 		}
-		return strings.ToLower(rows[i].Name) < strings.ToLower(rows[j].Name)
+		return parts[i].Agent && strings.ToLower(parts[i].Name) < strings.ToLower(parts[j].Name)
 	})
-	names := make([]string, 0, len(servers))
-	for n := range servers {
-		names = append(names, n)
-	}
-	sort.Strings(names)
 	partsReady := 0
 	for _, p := range parts {
 		if p.Ready {
@@ -139,7 +185,7 @@ func (s *Server) updatesPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "updates", M{"Title": "App updates", "Nav": "updates", "Flash": takeFlash(w, r), "Rows": rows, "Servers": names, "Parts": parts,
+	s.render(w, "updates", M{"Title": "App updates", "Nav": "updates", "Flash": takeFlash(w, r), "Rows": rows, "Servers": servers, "Parts": parts,
 		"PartsReady": partsReady, "ReadyCount": ready, "Offers": offers, "Connected": s.eng.PortainerSet(), "Address": config.Value("PORTAINER_URL"),
 		"Refresh": busy, "Look": look, "Checked": checked})
 }

@@ -49,6 +49,7 @@ type dock struct {
 	pulled    map[string]bool
 	stopFails bool // stops the old container, then fails
 	stack     *dockStack
+	agent     string // the version the agent itself gives
 }
 
 // A registry that is busy for a moment is asked again; one whose allowance is spent isn't.
@@ -186,6 +187,9 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 		case p == "/api/system/version":
 			io.WriteString(w, d.server)
 		case p == "/api/endpoints/2/docker/containers/json":
+			if d.agent != "" {
+				w.Header().Set("Portainer-Agent", d.agent)
+			}
 			var l []string
 			for n, b := range d.boxes {
 				l = append(l, fmt.Sprintf(`{"Id":%q,"Names":["/%s"],"Image":%q,"State":%q,"Status":%q%s}`, n, n, b.image, b.state, b.status, b.extra))
@@ -440,6 +444,13 @@ func TestPortainerParts(t *testing.T) {
 	if l[1].Ready || !strings.Contains(l[1].Note, "no agent") || !l[2].Ready || l[2].Version != "2.33.0" || !l[3].Ready || !strings.Contains(l[3].Note, "can't reach") {
 		t.Fatalf("%+v", l)
 	}
+	// An agent that was just upgraded says so before Portainer knows.
+	d.set(func() { d.agent = "2.33.5" })
+	look(t, e)
+	if l = e.PortainerParts(context.Background()); l[2].Ready || l[2].Version != "2.33.5" {
+		t.Fatalf("%+v", l[2])
+	}
+	d.set(func() { d.agent = "" })
 	// With the server up to date, only the agent behind it is ready.
 	d.set(func() { d.server = `{"ServerVersion":"2.33.1"}` })
 	look(t, e)
