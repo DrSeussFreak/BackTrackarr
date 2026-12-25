@@ -376,6 +376,8 @@ var routePerms = map[string]string{
 	"GET /api/frontarr/notify/channels":   "frontarr",
 	"POST /api/frontarr/notify/channels":  "frontarr",
 	"POST /api/frontarr/notify":           "frontarr",
+	"GET /api/frontarr/refresh":           "frontarr",
+	"POST /api/frontarr/refresh":          "frontarr",
 	"GET /api/frontarr/status":            "frontarr",
 	"POST /api/frontarr/watching":         "frontarr",
 	"POST /api/frontarr/ask":              "frontarr",

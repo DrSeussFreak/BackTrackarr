@@ -508,6 +508,10 @@ themselves if it moves.
   without an answer (about 45 minutes) the alert at the top of every page says
   so, and it clears by itself when Frontarr is back. Frontarr reads the same
   status at `GET /api/frontarr/status` and shows both directions.
+- `POST /api/frontarr/refresh` has BackTrackarr read Plex and the *arr apps
+  again (nothing is scanned or changed there). It answers 202 at once, or 200
+  with `"started": false` when both were already being read; `GET` on the same
+  address gives `running`, `finished_at` and how each reading went.
 - Either works alone when the other is off, and catches up afterwards.
 
 ## Recommendations (Gemini, OpenAI and Claude)

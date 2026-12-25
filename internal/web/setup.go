@@ -77,6 +77,8 @@ func (s *Server) routesSetup(admin *routeMux) {
 		admin.HandleFunc(m+" /api/frontarr/arr/{slot}/{path...}", s.frontarrArr)
 	}
 	admin.HandleFunc("GET /api/frontarr/status", s.frontarrStatus)
+	admin.HandleFunc("GET /api/frontarr/refresh", s.frontarrRefreshState)
+	admin.HandleFunc("POST /api/frontarr/refresh", s.frontarrRefresh)
 }
 
 func jsonFail(w http.ResponseWriter, code int, msg string) {
