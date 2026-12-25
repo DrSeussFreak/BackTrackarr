@@ -41,6 +41,14 @@ func (i IDs) Empty() bool {
 	return i.IMDB == "" && i.TMDB == 0 && i.TVDB == 0 && i.Trakt == 0 && i.MBID == ""
 }
 
+// Differs reports whether i and o are the ids of two different items: they
+// have a service in common, and no service gives them the same id.
+func (i IDs) Differs(o IDs) bool {
+	same := i.IMDB != "" && i.IMDB == o.IMDB || i.TMDB != 0 && i.TMDB == o.TMDB || i.TVDB != 0 && i.TVDB == o.TVDB || i.Trakt != 0 && i.Trakt == o.Trakt
+	common := i.IMDB != "" && o.IMDB != "" || i.TMDB != 0 && o.TMDB != 0 || i.TVDB != 0 && o.TVDB != 0 || i.Trakt != 0 && o.Trakt != 0
+	return common && !same
+}
+
 // Merge fills fields of i that are empty with values from o.
 func (i *IDs) Merge(o IDs) {
 	if i.IMDB == "" {

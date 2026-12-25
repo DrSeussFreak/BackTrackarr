@@ -41,6 +41,7 @@ type Episode struct {
 	First    int64
 	Last     int64
 	InPlex   bool
+	ids      model.IDs // a special's, to tell two with one number apart
 }
 
 func (ep Episode) Watched() bool { return ep.Plays > 0 }
@@ -139,10 +140,10 @@ func (e *Engine) tmdbEpisodes(ctx context.Context, show string) []tvEpisode {
 // what's in the Plex library, what has been recorded here, and (for a show
 // Plex doesn't have) TMDB's episode list.
 func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode, error) {
-	type key struct{ s, n int }
+	type key struct{ s, n, again int }
 	all := map[key]*Episode{}
 	get := func(s, n int) *Episode {
-		k := key{s, n}
+		k := key{s, n, 0}
 		if all[k] == nil {
 			all[k] = &Episode{Season: s, Number: n}
 		}
@@ -155,6 +156,9 @@ func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode
 	for _, p := range inPlex {
 		ep := get(p.Season, p.Episode)
 		ep.Title, ep.Released, ep.InPlex = p.Title, p.Released, true
+		if p.Season == 0 {
+			ep.ids = plexIDs(p.Raw)
+		}
 	}
 	if len(inPlex) == 0 {
 		// The first look at a show Plex doesn't have asks TMDB for every
@@ -170,6 +174,16 @@ func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode
 	}
 	for _, r := range recorded {
 		ep := get(r.Season, r.Episode)
+		if r.Season == 0 { // an older special can have had the number of a newer one
+			for i := 1; ep.ids.Differs(r.IDs); i++ {
+				k := key{r.Season, r.Episode, i}
+				if all[k] == nil {
+					all[k] = &Episode{Season: r.Season, Number: r.Episode}
+				}
+				ep = all[k]
+			}
+			ep.ids.Merge(r.IDs)
+		}
 		if ep.MediaID != 0 { // the same episode stored twice: add its plays together
 			ep.Plays += r.Plays
 			ep.Last = max(ep.Last, r.Last)
@@ -191,7 +205,10 @@ func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode
 		if out[a].Season != out[b].Season {
 			return out[a].Season < out[b].Season
 		}
-		return out[a].Number < out[b].Number
+		if out[a].Number != out[b].Number {
+			return out[a].Number < out[b].Number
+		}
+		return out[a].MediaID < out[b].MediaID
 	})
 	return out, nil
 }

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -317,6 +318,9 @@ func (s *Store) findID(ctx context.Context, m *model.Media) (int64, error) {
 			candidate{m.IDs.IMDB != "", `SELECT id FROM media WHERE kind='episode' AND imdb=? LIMIT 1`, []any{m.IDs.IMDB}},
 			candidate{m.IDs.TMDB != 0, `SELECT id FROM media WHERE kind='episode' AND tmdb=? LIMIT 1`, []any{m.IDs.TMDB}},
 			candidate{m.IDs.Trakt != 0, `SELECT id FROM media WHERE kind='episode' AND trakt=? LIMIT 1`, []any{m.IDs.Trakt}},
+			// The same episode, imported by name before anything knew its ids.
+			candidate{m.ShowTitle != "" && m.Title != "" && m.Episode != 0, `SELECT id FROM media WHERE kind='episode' AND show_title=? AND season=? AND episode=? AND title=?
+				AND imdb IS NULL AND tmdb IS NULL AND tvdb IS NULL AND trakt IS NULL AND plex_guid IS NULL LIMIT 1`, []any{m.ShowTitle, m.Season, m.Episode, m.Title}},
 			candidate{m.IDs.Empty() && m.ShowIDs.Empty() && m.ShowTitle != "" && m.Episode != 0, `SELECT id FROM media WHERE kind='episode' AND show_title=? AND season=? AND episode=? LIMIT 1`, []any{m.ShowTitle, m.Season, m.Episode}},
 			candidate{m.IDs.Empty() && m.ShowIDs.Empty() && m.ShowTitle != "" && m.Episode == 0, `SELECT id FROM media WHERE kind='episode' AND show_title=? AND season=? AND episode=0 AND title=? LIMIT 1`, []any{m.ShowTitle, m.Season, m.Title}},
 		)
@@ -333,10 +337,28 @@ func (s *Store) findID(ctx context.Context, m *model.Media) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
+		if other, err := s.otherSpecial(ctx, m, id); err != nil {
+			return 0, err
+		} else if other {
+			continue
+		}
 		return id, nil
 	}
 	return 0, nil
 }
+
+// otherSpecial says whether a row found for a special is really another one.
+// Specials get renumbered, so a new one can have the number of one watched
+// years ago; their own ids tell them apart.
+func (s *Store) otherSpecial(ctx context.Context, m *model.Media, id int64) (bool, error) {
+	if m.Kind != model.Episode || m.Season != 0 || m.IDs.Empty() {
+		return false, nil
+	}
+	row, err := s.GetMedia(ctx, id)
+	return err == nil && m.IDs.Differs(row.IDs), err
+}
+
+var numberTitle = regexp.MustCompile(`^Episode \d+$`)
 
 // FindMedia returns the stored media matching m, if any.
 func (s *Store) FindMedia(ctx context.Context, m model.Media) (model.Media, bool, error) {
@@ -359,6 +381,11 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 		return err
 	}
 	now := time.Now().Unix()
+	if m.Kind == model.Episode && m.Season == 0 && m.PlexGUID != "" { // still on another special it was once taken for
+		if _, err := s.q(ctx).ExecContext(ctx, `UPDATE media SET plex_guid=NULL, plex_key=NULL WHERE plex_guid=? AND id<>?`, m.PlexGUID, id); err != nil {
+			return err
+		}
+	}
 	var before model.Media // the row as it was, to tell whether anything changed
 	if id == 0 {
 		res, err := s.q(ctx).ExecContext(ctx, `INSERT INTO media
@@ -393,6 +420,13 @@ func (s *Store) UpsertMedia(ctx context.Context, m *model.Media) error {
 			_, err = s.q(ctx).ExecContext(ctx, q, args...)
 		}
 		if err != nil {
+			return err
+		}
+	}
+	// Imports name an episode "Episode 4" and give it the show's year. Plex
+	// knows better.
+	if m.Kind == model.Episode && m.PlexGUID != "" && before.ID != 0 && numberTitle.MatchString(before.Title) && m.Title != "" && !numberTitle.MatchString(m.Title) {
+		if _, err := s.q(ctx).ExecContext(ctx, `UPDATE media SET title=?, year=COALESCE(?,year) WHERE id=?`, m.Title, ni(m.Year), id); err != nil {
 			return err
 		}
 	}

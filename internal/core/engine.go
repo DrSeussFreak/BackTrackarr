@@ -135,6 +135,9 @@ func (e *Engine) Resolve(ctx context.Context, md *plex.Metadata) (model.Media, b
 	if !ok {
 		return m, false, nil
 	}
+	if m.Kind == model.Episode && m.Season == 0 && m.IDs.Empty() {
+		e.plex.Enrich(ctx, &m, md) // a special's number alone can mean an older one
+	}
 	if ex, found, _ := e.st.FindMedia(ctx, m); found && !needsIDs(ex) {
 		m.IDs.Merge(ex.IDs)
 		m.ShowIDs.Merge(ex.ShowIDs)

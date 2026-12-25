@@ -86,13 +86,20 @@ func (e *Engine) wholeSeriesCandidate(ctx context.Context, a arrClient, r store.
 	var eps []struct {
 		SeasonNumber  int    `json:"seasonNumber"`
 		EpisodeNumber int    `json:"episodeNumber"`
+		TVDB          int    `json:"tvdbId"`
 		HasFile       bool   `json:"hasFile"`
 		AirDateUTC    string `json:"airDateUtc"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/episode", url.Values{"seriesId": {id}}, nil, &eps); err != nil {
 		return nil, nil, err
 	}
-	watches, err := e.st.EpisodeWatches(ctx, r)
+	specials := map[int]int{}
+	for _, ep := range eps {
+		if ep.SeasonNumber == 0 {
+			specials[ep.EpisodeNumber] = ep.TVDB
+		}
+	}
+	watches, err := e.st.EpisodeWatches(ctx, r, specials)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -18,6 +18,7 @@ type EpisodePlays struct {
 	Season  int
 	Episode int
 	Title   string
+	IDs     model.IDs // TMDB and TVDB
 	Plays   int
 	First   int64
 	Last    int64
@@ -25,7 +26,7 @@ type EpisodePlays struct {
 
 // ShowEpisodes lists the episodes of a show that are in the database.
 func (s *Store) ShowEpisodes(ctx context.Context, show, user string) ([]EpisodePlays, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.id, COALESCE(m.season,0), COALESCE(m.episode,0), m.title,
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.id, COALESCE(m.season,0), COALESCE(m.episode,0), m.title, COALESCE(m.tmdb,0), COALESCE(m.tvdb,0),
 		COUNT(p.id), COALESCE(MIN(p.watched_at),0), COALESCE(MAX(p.watched_at),0)
 		FROM media m LEFT JOIN plays p ON p.media_id=m.id AND (?2='' OR p.user=?2)
 		WHERE m.kind='episode' AND m.show_title=?1
@@ -37,7 +38,7 @@ func (s *Store) ShowEpisodes(ctx context.Context, show, user string) ([]EpisodeP
 	var out []EpisodePlays
 	for rows.Next() {
 		var e EpisodePlays
-		if err := rows.Scan(&e.MediaID, &e.Season, &e.Episode, &e.Title, &e.Plays, &e.First, &e.Last); err != nil {
+		if err := rows.Scan(&e.MediaID, &e.Season, &e.Episode, &e.Title, &e.IDs.TMDB, &e.IDs.TVDB, &e.Plays, &e.First, &e.Last); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

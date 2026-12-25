@@ -336,26 +336,31 @@ const movieMatch = `((?1<>0 AND m.tvdb=?1) OR (?2<>0 AND m.tmdb=?2) OR (?3<>'' A
 	AND (?3='' OR m.imdb IS NULL OR m.imdb=?3)`
 
 // EpisodeWatches maps season and episode to each user's latest watch.
-func (s *Store) EpisodeWatches(ctx context.Context, r DeleteRule) (map[[2]int]map[string]int64, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.season, m.episode, lower(p.user), MAX(p.watched_at) FROM plays p JOIN media m ON m.id=p.media_id
-		WHERE m.kind='episode' AND m.season IS NOT NULL AND m.episode IS NOT NULL AND `+showMatch+` GROUP BY 1,2,3`, r.TVDB, r.TMDB, r.IMDB)
+// specials has the TVDB id Sonarr gives each special: a play of an older one
+// that had the same number doesn't count.
+func (s *Store) EpisodeWatches(ctx context.Context, r DeleteRule, specials map[int]int) (map[[2]int]map[string]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT m.season, m.episode, COALESCE(m.tvdb,0), lower(p.user), MAX(p.watched_at) FROM plays p JOIN media m ON m.id=p.media_id
+		WHERE m.kind='episode' AND m.season IS NOT NULL AND m.episode IS NOT NULL AND `+showMatch+` GROUP BY 1,2,3,4`, r.TVDB, r.TMDB, r.IMDB)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := map[[2]int]map[string]int64{}
 	for rows.Next() {
-		var se, ep int
+		var se, ep, tvdb int
 		var user string
 		var at int64
-		if err := rows.Scan(&se, &ep, &user, &at); err != nil {
+		if err := rows.Scan(&se, &ep, &tvdb, &user, &at); err != nil {
 			return nil, err
+		}
+		if se == 0 && tvdb != 0 && specials[ep] != 0 && specials[ep] != tvdb {
+			continue
 		}
 		k := [2]int{se, ep}
 		if out[k] == nil {
 			out[k] = map[string]int64{}
 		}
-		out[k][user] = at
+		out[k][user] = max(out[k][user], at)
 	}
 	return out, rows.Err()
 }

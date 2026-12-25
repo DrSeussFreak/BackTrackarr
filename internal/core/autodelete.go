@@ -687,13 +687,20 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 		ID            int64 `json:"id"`
 		SeasonNumber  int   `json:"seasonNumber"`
 		EpisodeNumber int   `json:"episodeNumber"`
+		TVDB          int   `json:"tvdbId"`
 		EpisodeFileID int64 `json:"episodeFileId"`
 		HasFile       bool  `json:"hasFile"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/episode", url.Values{"seriesId": {strconv.FormatInt(r.ArrID, 10)}}, nil, &eps); err != nil {
 		return nil, nil, nil, err
 	}
-	watches, err := e.st.EpisodeWatches(ctx, r)
+	specials := map[int]int{}
+	for _, ep := range eps {
+		if ep.SeasonNumber == 0 {
+			specials[ep.EpisodeNumber] = ep.TVDB
+		}
+	}
+	watches, err := e.st.EpisodeWatches(ctx, r, specials)
 	if err != nil {
 		return nil, nil, nil, err
 	}
