@@ -147,6 +147,7 @@ func (e *Engine) Resolve(ctx context.Context, md *plex.Metadata) (model.Media, b
 	if err := e.st.UpsertMedia(ctx, &m); err != nil {
 		return m, true, err
 	}
+	e.archivePlayed(ctx, md) // a file added since the last archive refresh
 	return m, true, nil
 }
 
