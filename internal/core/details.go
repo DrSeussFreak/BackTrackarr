@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -291,7 +292,11 @@ func (e *Engine) MovieInfo(ctx context.Context, m model.Media) TitleInfo {
 	var info TitleInfo
 	var plexHit *store.PlexEntry
 	ids := m.IDs
-	if hits, _ := e.st.PlexMovies(ctx, m.Title, m.Year); len(hits) > 0 {
+	hits, _ := e.st.PlexMovies(ctx, m.Title, m.Year)
+	if len(hits) == 0 && e.lookInPlex(ctx, "movie", m.Title) {
+		hits, _ = e.st.PlexMovies(ctx, m.Title, m.Year)
+	}
+	if len(hits) > 0 {
 		plexHit = &hits[0]
 		info = plexInfo(plexHit.Raw, plexHit.RatingKey)
 		ids.Merge(plexIDs(plexHit.Raw))
@@ -313,7 +318,11 @@ func (e *Engine) ShowInfo(ctx context.Context, show string, tmdbID int) TitleInf
 	var info TitleInfo
 	var plexHit *store.PlexEntry
 	ids := model.IDs{TMDB: tmdbID}
-	if hits, _ := e.st.PlexShows(ctx, show); len(hits) > 0 {
+	hits, _ := e.st.PlexShows(ctx, show)
+	if len(hits) == 0 && e.lookInPlex(ctx, "show", show) {
+		hits, _ = e.st.PlexShows(ctx, show)
+	}
+	if len(hits) > 0 {
 		plexHit = &hits[0]
 		info = plexInfo(plexHit.Raw, plexHit.RatingKey)
 		ids.Merge(plexIDs(plexHit.Raw))
@@ -337,6 +346,9 @@ func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
 	var info TitleInfo
 	var plexHit *store.PlexEntry
 	eps, _ := e.st.PlexEpisodes(ctx, m.ShowTitle)
+	if !slices.ContainsFunc(eps, func(p store.PlexEntry) bool { return p.Season == m.Season && p.Episode == m.Episode }) && e.lookInPlex(ctx, "show", m.ShowTitle) {
+		eps, _ = e.st.PlexEpisodes(ctx, m.ShowTitle)
+	}
 	for i, p := range eps {
 		if p.Season == m.Season && p.Episode == m.Episode {
 			if m.Season == 0 && (plexIDs(p.Raw).Differs(m.IDs) || m.IDs.Empty() && m.PlexGUID == "" && e.st.PlayedBeforeAiring(ctx, m.ID, p.Released)) {

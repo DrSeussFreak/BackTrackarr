@@ -179,7 +179,17 @@ func TestAutoDeleteAsksPlexToo(t *testing.T) {
 	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 0 || len(prev.Skipped) != 1 || !strings.Contains(prev.Skipped[0].Why, "carol isn't a Plex user") {
 		t.Fatalf("not a Plex user: %+v", prev)
 	}
+	// A title only the copy lacks is looked up in Plex, and found.
+	st.SaveDeleteRule(ctx, "radarr", 7, []string{"alice"}, true, 1440)
+	st.DB.Exec(`UPDATE plex_items SET deleted_at=1`)
+	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 1 || len(prev.Skipped) != 0 {
+		t.Fatalf("Plex has it: %+v", prev)
+	}
 	// A title Plex doesn't list can't be double-checked either.
+	f.mu.Lock()
+	delete(f.items, "10")
+	f.mu.Unlock()
+	clear(e.live.looked)
 	st.SaveDeleteRule(ctx, "radarr", 7, []string{"alice"}, true, 1440)
 	st.DB.Exec(`UPDATE plex_items SET deleted_at=1`)
 	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 0 || len(prev.Skipped) != 1 || !strings.Contains(prev.Skipped[0].Why, "Plex doesn't list it") {

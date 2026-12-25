@@ -179,6 +179,9 @@ func run() (bool, error) {
 	if px != nil {
 		go eng.RunNowPlaying(ctx)
 		go eng.RunUpgrades(ctx)
+		if cfg.PlexArchiveEvery > 0 {
+			go eng.RunPlexLive(ctx) // copies what changes in Plex as it changes
+		}
 	}
 	heavy(func() { eng.RunAppUpdates(ctx) }) // does nothing until Portainer is connected
 	later(func() { st.StatsNow(ctx, "") })   // have home page totals ready after a restart
@@ -219,6 +222,7 @@ func run() (bool, error) {
 	}
 	if len(cfg.Arr) > 0 && cfg.ArrArchiveEvery > 0 {
 		heavy(func() { eng.RunArrArchiver(ctx) })
+		heavy(func() { eng.RunArrSync(ctx) }) // titles added, changed or removed since
 	}
 	heavy(func() { eng.RunAIModels(ctx) })   // keeps the model dropdowns current
 	heavy(func() { eng.RunRecRefresh(ctx) }) // does nothing without an AI key or a first request

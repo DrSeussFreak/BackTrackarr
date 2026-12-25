@@ -153,6 +153,11 @@ func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode
 	if err != nil {
 		return nil, err
 	}
+	if len(inPlex) == 0 && e.lookInPlex(ctx, "show", show) {
+		if inPlex, err = e.st.PlexEpisodes(ctx, show); err != nil {
+			return nil, err
+		}
+	}
 	for _, p := range inPlex {
 		ep := get(p.Season, p.Episode)
 		ep.Title, ep.Released, ep.InPlex = p.Title, p.Released, true

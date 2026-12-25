@@ -44,6 +44,7 @@ type Engine struct {
 	updLook  sync.Mutex  // one check at a time
 	updCheck UpdateCheck // how the last one went; under updMu
 
+	live      plexLive // what Plex just said changed
 	secMu     sync.Mutex
 	upgradeMu sync.Mutex        // the waiting upgrade searches
 	sections  map[string]string // library section id -> title, for private-library checks

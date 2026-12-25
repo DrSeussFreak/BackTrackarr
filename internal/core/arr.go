@@ -169,6 +169,10 @@ func (e *Engine) ArchiveArr(ctx context.Context, report func(string)) error {
 
 // saveArrItem keeps one series or movie as an instance reported it.
 func (e *Engine) saveArrItem(ctx context.Context, instance, kind string, it map[string]json.RawMessage) (bool, error) {
+	return e.st.SaveArrItem(ctx, toArrItem(instance, kind, it))
+}
+
+func toArrItem(instance, kind string, it map[string]json.RawMessage) store.ArrItem {
 	for _, k := range arrVolatile {
 		delete(it, k)
 	}
@@ -184,8 +188,78 @@ func (e *Engine) saveArrItem(ctx context.Context, instance, kind string, it map[
 		Path      string `json:"path"`
 	}
 	_ = json.Unmarshal(data, &f)
-	return e.st.SaveArrItem(ctx, store.ArrItem{Instance: instance, ArrID: f.ID, Kind: kind, Title: f.Title, Year: f.Year,
-		TVDB: f.TVDB, TMDB: f.TMDB, IMDB: f.IMDB, Monitored: f.Monitored, Path: f.Path, Data: data})
+	return store.ArrItem{Instance: instance, ArrID: f.ID, Kind: kind, Title: f.Title, Year: f.Year,
+		TVDB: f.TVDB, TMDB: f.TMDB, IMDB: f.IMDB, Monitored: f.Monitored, Path: f.Path, Data: data}
+}
+
+// Sonarr and Radarr say what changed as it changes, once "Instant updates" is
+// on in Setup. For an instance that hasn't said anything lately, its list of
+// titles is compared with the copy this often instead.
+const (
+	arrSyncEvery = 15 * time.Minute
+	arrSyncHeard = 24 * time.Hour // heard from this recently: compared once an hour
+)
+
+// RunArrSync keeps the copies of Sonarr's and Radarr's titles current between
+// the full snapshots. It only reads, and only writes what differs.
+func (e *Engine) RunArrSync(ctx context.Context) {
+	t := time.NewTicker(arrSyncEvery)
+	defer t.Stop()
+	for n := 1; ; n++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		for _, in := range e.cfg.Arr {
+			seen, _ := e.st.GetKV(ctx, arrHookSeenKV+in.Name)
+			at, _ := strconv.ParseInt(seen, 10, 64)
+			if n%4 != 0 && time.Since(time.Unix(at, 0)) < arrSyncHeard {
+				continue
+			}
+			if err := e.syncArr(ctx, in); err != nil && ctx.Err() == nil {
+				e.log.Debug("couldn't compare an instance's titles", "instance", in.Name, "err", err)
+			}
+		}
+	}
+}
+
+func (e *Engine) syncArr(ctx context.Context, in config.ArrInstance) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	a := arrClient{in}
+	p, kind, err := a.libraryPath(ctx)
+	if err != nil {
+		return err
+	}
+	have, err := e.st.ArrHashes(ctx, in.Name) // before the list, so a title added meanwhile isn't taken for gone
+	if err != nil {
+		return err
+	}
+	var items []map[string]json.RawMessage
+	if err := a.do(ctx, http.MethodGet, p, nil, nil, &items); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil // an empty answer is left to the full snapshot
+	}
+	for _, raw := range items {
+		it := toArrItem(in.Name, kind, raw)
+		old, ok := have[it.ArrID]
+		delete(have, it.ArrID)
+		if ok && old == store.ArrHash(it.Data) {
+			continue
+		}
+		if _, err := e.st.SaveArrItem(ctx, it); err != nil {
+			return err
+		}
+	}
+	for id := range have {
+		if err := e.st.MarkArrItemDeleted(ctx, in.Name, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AddToArr adds a recommendation to an instance: looks it up by id (or

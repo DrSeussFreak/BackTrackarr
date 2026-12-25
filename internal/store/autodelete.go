@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -630,6 +631,73 @@ func (s *Store) PlexKeysByGuids(ctx context.Context, guids []string) (map[string
 		}
 	}
 	return out, nil
+}
+
+// MarkPlexTreeGone records that Plex no longer has an item, nor anything under
+// it (a show's seasons and episodes). What is under an artist or an album is
+// left to Plex naming it, or to the count after a scan: finding it here would
+// read every track.
+func (s *Store) MarkPlexTreeGone(ctx context.Context, serverID, ratingKey string) error {
+	var id int64
+	var typ, section, title, show string
+	err := s.DB.QueryRowContext(ctx, `SELECT id, type, COALESCE(section_id,''), COALESCE(title,''), COALESCE(parent_title,'') FROM plex_items
+		WHERE server_id=? AND rating_key=? AND deleted_at IS NULL`, serverID, ratingKey).Scan(&id, &typ, &section, &title, &show)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ids := []int64{id}
+	under := func(q string, args ...any) error {
+		rows, err := s.DB.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var n int64
+			if err := rows.Scan(&n); err != nil {
+				return err
+			}
+			ids = append(ids, n)
+		}
+		return rows.Err()
+	}
+	switch typ {
+	case "show":
+		if err = under(plexSeasonsUnderSQL, serverID, section, ratingKey); err == nil {
+			err = under(plexEpisodesUnderSQL+` AND grandparent_key=?`, title, serverID, ratingKey)
+		}
+	case "season":
+		err = under(plexEpisodesUnderSQL+` AND parent_key=?`, show, serverID, ratingKey)
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now().Unix()
+	for part := range slices.Chunk(ids, 400) {
+		args := []any{now}
+		for _, n := range part {
+			args = append(args, n)
+		}
+		if _, err := s.DB.ExecContext(ctx, `UPDATE plex_items SET deleted_at=? WHERE id IN (?`+strings.Repeat(",?", len(part)-1)+`)`, args...); err != nil {
+			return err
+		}
+	}
+	ForgetPlexShows()
+	return nil
+}
+
+const (
+	plexSeasonsUnderSQL  = `SELECT id FROM plex_items INDEXED BY plex_items_sect WHERE server_id=? AND section_id=? AND type='season' AND deleted_at IS NULL AND parent_key=?`
+	plexEpisodesUnderSQL = `SELECT id FROM plex_items INDEXED BY plex_items_show WHERE type='episode' AND grandparent_title=? AND server_id=? AND deleted_at IS NULL`
+)
+
+// PlexItemCount is how many items the copy holds of one library.
+func (s *Store) PlexItemCount(ctx context.Context, serverID, section string) (n int, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plex_items WHERE server_id=? AND section_id=? AND deleted_at IS NULL`, serverID, section).Scan(&n)
+	return n, err
 }
 
 // MarkPlexItemGone records that Plex no longer has an item, so nothing keeps

@@ -256,7 +256,8 @@ BackTrackarr keeps a **read-only** copy of your Plex server in its database:
   refresh never loses what was there.
 - **Deleted items** are marked, never removed.
 
-Incremental archives run every `PLEX_ARCHIVE_MINUTES`, with a full sweep
+BackTrackarr listens to Plex and copies what is added, changed or removed
+within seconds. Underneath, incremental archives run every `PLEX_ARCHIVE_MINUTES`, with a full sweep
 daily. **Library → Export archive** downloads everything as NDJSON.
 
 **Restoring after Plex dies:** point BackTrackarr at the new server and let it

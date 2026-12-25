@@ -714,6 +714,29 @@ func (s *Store) MarkArrDeleted(ctx context.Context, instance string, notSeenSinc
 	return res.RowsAffected()
 }
 
+// ArrHashes is what the copy holds of an instance: each title's id, and a hash
+// of what the instance last said about it.
+func (s *Store) ArrHashes(ctx context.Context, instance string) (map[int64]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT arr_id, COALESCE(hash,'') FROM arr_items WHERE instance=? AND deleted_at IS NULL`, instance)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var h string
+		if err := rows.Scan(&id, &h); err != nil {
+			return nil, err
+		}
+		out[id] = h
+	}
+	return out, rows.Err()
+}
+
+// ArrHash is the hash SaveArrItem would keep for this data.
+func ArrHash(data []byte) string { return digest(data) }
+
 // MarkArrItemDeleted records that one series or movie left an instance.
 func (s *Store) MarkArrItemDeleted(ctx context.Context, instance string, arrID int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND arr_id=? AND deleted_at IS NULL`,

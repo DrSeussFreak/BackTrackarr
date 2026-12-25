@@ -3,6 +3,7 @@ module github.com/DrSeussFreak/BackTrackarr
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/klauspost/compress v1.20.5
 	github.com/ncruces/go-sqlite3 v0.38.0

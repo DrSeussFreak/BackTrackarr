@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -578,6 +579,20 @@ func (e *Engine) plexConfirms(ctx context.Context, r store.DeleteRule, found []D
 	keys, err := e.st.PlexKeysForRule(ctx, r)
 	if err != nil {
 		return skipAll("Plex couldn't be checked")
+	}
+	for _, c := range found { // a file from the last minutes may not be in the copy yet
+		if slices.ContainsFunc(c.eps, func(ep [2]int) bool { return len(keys[ep]) == 0 }) {
+			typ := "show"
+			if r.Kind == "movie" {
+				typ = "movie"
+			}
+			if e.lookInPlex(ctx, typ, c.Title) {
+				if again, err := e.st.PlexKeysForRule(ctx, r); err == nil {
+					keys = again
+				}
+			}
+			break
+		}
 	}
 	users, err := e.PlexUsers(ctx)
 	if err != nil {
