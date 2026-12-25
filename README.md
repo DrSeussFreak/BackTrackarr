@@ -362,7 +362,7 @@ on one person's history at a time.
 ## Music
 
 Track plays from webhooks, the session poller and the history import are
-stored. A track counts as played at 50%, the same rule Last.fm uses. The
+stored. A track counts as played at 90% (`MUSIC_FINISHED_PERCENT`). The
 dashboard shows listening time and top artists. Trakt, Simkl and Floppy
 don't take music, so tracks go only to ListenBrainz, relays and generic
 webhooks.
@@ -489,13 +489,17 @@ themselves if it moves.
   status at `GET /api/frontarr/status` and shows both directions.
 - Either works alone when the other is off, and catches up afterwards.
 
-## Recommendations (Claude and Gemini)
+## Recommendations (Gemini, OpenAI and Claude)
 
-**For you** sends a taste profile to Claude and/or Gemini, using your own
-`ANTHROPIC_API_KEY` / `GEMINI_API_KEY`, and keeps every run. The profile
-covers your best and worst rated titles, from both plays and Plex ratings,
-plus your most rewatched and recent titles. Titles you've seen are filtered
-out, and ones already in Plex are marked. **Add** sends a pick to any
+**For you** sends a taste profile to an AI service, using your own keys
+(`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), and keeps every
+run. Gemini is asked first, then OpenAI if that fails, then Claude; **Order to
+ask in** (`AI_ORDER`) changes that. Claude is used only when you tick **Allow
+Claude** for that request, and never by the automatic refresh.
+
+The profile covers your best and worst rated titles, from both plays and Plex
+ratings, plus your most rewatched and recent titles. Titles you've seen are
+filtered out, and ones already in Plex are marked. **Add** sends a pick to any
 Sonarr, Radarr or Whisparr instance.
 
 ## Sonarr, Radarr, Whisparr
@@ -594,8 +598,11 @@ Exceptions: the webhook and scrobble endpoints below use the webhook token in th
 
 ## Configuration
 
-See [.env.example](.env.example). Every setting is an environment
-variable.
+Set things up on the **Settings** page. Every setting there can also be given
+as an environment variable: [docs/CONFIG.md](docs/CONFIG.md) explains them,
+and [.env.example](.env.example) is a file to start from. The
+[wiki](https://github.com/DrSeussFreak/BackTrackarr/wiki/Settings-reference)
+lists every one with its default.
 
 ## Development
 
