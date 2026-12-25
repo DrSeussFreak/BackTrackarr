@@ -35,7 +35,7 @@ docker run -d --name backtrackarr --restart unless-stopped \
   -e ADMIN_PASSWORD=change-me \
   -e PLEX_URL=http://192.168.1.10:32400 \
   -e PLEX_TOKEN=your-plex-token \
-  --memory 128m --cpus 0.5 \
+  --memory 256m --cpus 0.5 \
   ghcr.io/drseussfreak/backtrackarr:latest
 ```
 
@@ -135,9 +135,11 @@ Click **Deploy the stack**. Portainer pulls
 `ghcr.io/drseussfreak/backtrackarr`, about 20 MB; the image is public, so no
 registry login is needed. It then creates:
 
-- **Container** `backtrackarr`: restarts automatically, limited to 128 MB of
-  RAM and half a CPU. It has a built-in health check, so it shows
-  *healthy* after about 10 seconds.
+- **Container** `backtrackarr`: restarts automatically, limited to 256 MB of
+  RAM and half a CPU. (Older copies of this file said 128 MB. With a database
+  of a few hundred MB that can be too little for the weekly check, which opens
+  every backup: change `memory:` to `256M` in the stack.) It has a built-in
+  health check, so it shows *healthy* after about 10 seconds.
 - **Volume** `backtrackarr_backtrackarr-data`: your database, backups and
   imports. Back up or move this volume to keep your history.
 - **Port**: the host's `PORT` (8787) to the container's 8787.
