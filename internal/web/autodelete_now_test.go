@@ -10,7 +10,7 @@ func TestDeleteNowAsksForTickedFiles(t *testing.T) {
 	h, _ := newTestServer(t, "")
 	c := newClient(t, h, "10.0.0.7")
 	page := c.get("/autodelete").Body.String()
-	for _, want := range []string{`href="/autodelete?preview=1#ready">Delete now…</a>`, "Delete now</b> lets you delete watched files by hand"} {
+	for _, want := range []string{`href="/autodelete?preview=1#ready">Delete now…</a>`, "Shows the list first, then asks."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}
@@ -41,10 +41,10 @@ func TestDeletePreviewSitsUnderTheMasterSwitch(t *testing.T) {
 	h, _ := newTestServer(t, "")
 	c := newClient(t, h, "10.0.0.7")
 	page := c.get("/autodelete").Body.String()
-	order := []string{"Master switch and scope", "What would be deleted now", "Auto-Delete History", "Your shows and movies", "Plex DVR recordings"}
+	order := []string{`name="master"`, "<h2>Ready to delete</h2>", "<h2>Your shows and movies</h2>", "<b>Auto-Delete History</b>", "<b>Plex DVR recordings</b>"}
 	at := -1
 	for _, title := range order {
-		i := strings.Index(page, "<h2>"+title+"</h2>")
+		i := strings.Index(page, title)
 		if i < 0 || i < at {
 			t.Fatalf("%q should come after the section before it (found at %d, previous at %d)", title, i, at)
 		}

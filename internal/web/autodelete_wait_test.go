@@ -25,7 +25,7 @@ func TestAutoDeleteWaitForNewTitlesIsRemembered(t *testing.T) {
 	st.SaveDeleteRule(ctx, "radarr", 8, []string{"sam"}, true, 300) // its own wait, which must not change
 
 	page := c.get("/autodelete").Body.String()
-	for _, want := range []string{`name="default_grace" min="0" value="60"`, `name="grace|sonarr|5" min="0" value="60"`, `name="was|sonarr|5" value="false||60"`, "0 deletes as soon as it has been watched</b>, 60 deletes an hour after", "> min</td>", "> minutes</label>"} {
+	for _, want := range []string{`name="default_grace" min="0" value="60"`, `name="grace|sonarr|5" min="0" value="60"`, `name="was|sonarr|5" value="false||60"`, "0 deletes as soon as it has been watched, 60 an hour after", "> min</td>", "> minutes</label>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page should contain %q", want)
 		}
