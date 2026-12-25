@@ -50,6 +50,9 @@ func TestAutoDeleteKeepsTheNewest(t *testing.T) {
 	if got := ready(); got != "S01E01" {
 		t.Fatal("the newest two files stay:", got)
 	}
+	if p, _ := e.PreviewDeletes(ctx); len(p.Newest) != 2 || p.Newest[0].Item != "S01E02" || !strings.Contains(p.Newest[0].Why, "newest 2") {
+		t.Fatalf("what stays should be listed: %+v", p.Newest)
+	}
 	e.SetAutoDelete(ctx, true)
 	if err := e.RunAutoDeleteOnce(ctx, func(string) {}); err != nil {
 		t.Fatal(err)

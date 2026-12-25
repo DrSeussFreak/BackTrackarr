@@ -129,7 +129,7 @@ func TestConnectionChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add("same", SendSame, nil)
+	add("same", SendPick, nil) // nothing ticked
 	add("all", SendAll, nil)
 	add("pick", SendPick, map[string]bool{"sonarr|grab": true})
 	paths := func() string {
@@ -149,7 +149,7 @@ func TestConnectionChoices(t *testing.T) {
 	noticeWait(t, "two connections", func() bool { return len(got()) >= 2 })
 	time.Sleep(50 * time.Millisecond)
 	if p := paths(); p != "/all/pick" {
-		t.Fatalf("went to %q", p) // sonarr was never switched on, so "the same as Discord" is nothing
+		t.Fatalf("went to %q", p)
 	}
 	b := got()[0].Body
 	if b["eventType"] != "Grab" || b["extra"] != "kept" || b["notice"] == nil {
@@ -172,7 +172,7 @@ func TestConnectionChoices(t *testing.T) {
 	before := len(got())
 	e.Notify(Notice{Event: "watched", Title: "Muted"})
 	e.Notify(Notice{Event: "job_failed", Title: "Failed"})
-	noticeWait(t, "the unmuted one", func() bool { return len(got()) >= before+2 })
+	noticeWait(t, "the unmuted one", func() bool { return len(got()) >= before+1 })
 	time.Sleep(50 * time.Millisecond)
 	for _, r := range got()[before:] {
 		if n := r.Body["notice"].(map[string]any); n["title"] != "Failed" || r.Path == "/pick" {

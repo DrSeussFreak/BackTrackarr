@@ -42,8 +42,8 @@ type ConnField struct {
 type ConnService struct {
 	Kind, Label, About, Link string
 	Fields                   []ConnField
-	// Library services act on files Sonarr, Radarr or Whisparr changed, and
-	// have nothing to do for any other notice.
+	// Library services keep a list of what you have, so they act only when
+	// Sonarr or Radarr adds or deletes files.
 	Library bool
 	Warn    string // asked before it is saved switched on
 	check   func(c NotifyConnection) error
@@ -88,12 +88,8 @@ func levels(from int, names ...string) [][2]string {
 }
 
 // serverFields is a host as Sonarr asks for it.
-func serverFields(port, base string) []ConnField {
-	f := []ConnField{{Key: "host", Label: "Host", Help: "A name or IP address, like localhost.", Need: true}, {Key: "port", Label: "Port", Type: "number", Default: port}, {Key: "ssl", Label: "Use SSL (https)", Type: "check"}}
-	if base != "-" {
-		f = append(f, ConnField{Key: "base", Label: "URL base", Help: "Only behind a proxy with a path.", Default: base})
-	}
-	return f
+func serverFields(port string) []ConnField {
+	return []ConnField{{Key: "host", Label: "Host", Help: "A name or IP address, like localhost.", Need: true}, {Key: "port", Label: "Port", Type: "number", Default: port}, {Key: "ssl", Label: "Use SSL (https)", Type: "check"}}
 }
 
 func (c NotifyConnection) server() string {
@@ -101,24 +97,7 @@ func (c NotifyConnection) server() string {
 	if c.on("ssl") {
 		s = "https://"
 	}
-	base := strings.Trim(c.f("base"), "/")
-	if base != "" {
-		base = "/" + base
-	}
-	return s + c.f("host") + ":" + c.f("port") + base
-}
-
-var mapFields = []ConnField{
-	{Key: "map_from", Label: "Map paths from", Help: "Only if it sees your files under another folder: the start of the path Sonarr or Radarr uses."},
-	{Key: "map_to", Label: "Map paths to", Help: "What that folder is called there."},
-}
-
-func (c NotifyConnection) mapped(path string) string {
-	from, to := strings.TrimRight(c.f("map_from"), `/\`), strings.TrimRight(c.f("map_to"), `/\`)
-	if rest, ok := strings.CutPrefix(path, from); from != "" && ok && (rest == "" || strings.ContainsAny(rest[:1], `/\`)) {
-		return to + rest
-	}
-	return path
+	return s + c.f("host") + ":" + c.f("port")
 }
 
 var emailList = func(c NotifyConnection, keys ...string) error {
@@ -153,26 +132,20 @@ var ConnServices = []ConnService{
 			}
 			return emailList(c, "from", "to", "cc", "bcc")
 		}, send: sendEmail},
-	{Kind: "emby", Label: "Emby / Jellyfin", About: "Tells Emby or Jellyfin about files Sonarr, Radarr or Whisparr added or removed, and can show notices in Emby.", Fields: append(append(serverFields("8096", ""),
-		ConnField{Key: "key", Label: "API key", Type: "secret", Need: true},
-		ConnField{Key: "notify", Label: "Send notifications", Help: "Emby only: Jellyfin no longer takes them.", Type: "check"},
-		ConnField{Key: "update", Label: "Update library", Type: "check", Default: "1"}), mapFields...), check: eitherOf("notify", "update"), send: sendEmby},
 	{Kind: "gotify", Label: "Gotify", About: "Pushes to your own Gotify server.", Link: "https://gotify.net", Fields: []ConnField{
 		{Key: "server", Label: "Server", Help: "Like http://localhost:8070.", Need: true}, {Key: "token", Label: "App token", Type: "secret", Need: true},
 		{Key: "priority", Label: "Priority", Type: "select", Default: "5", Options: [][2]string{{"0", "Min"}, {"2", "Low"}, {"5", "Normal"}, {"8", "High"}}}}, check: webServer, send: sendGotify},
+	{Kind: "ifttt", Label: "IFTTT", About: "Starts one of your IFTTT applets. In IFTTT, make an applet that starts with Webhooks, Receive a web request, and give it an event name. The title, message and link arrive as Value1, Value2 and Value3.", Link: "https://ifttt.com/maker_webhooks", Fields: []ConnField{
+		{Key: "event", Label: "Event name", Default: "backtrackarr", Need: true}, {Key: "key", Label: "Webhooks key", Help: "In IFTTT: Webhooks, Documentation.", Type: "secret", Need: true}},
+		check: func(c NotifyConnection) error {
+			if !ntfyTopic.MatchString(c.f("event")) {
+				return errors.New("the event name can only have letters, numbers, _ and -")
+			}
+			return nil
+		}, send: sendIFTTT},
 	{Kind: "join", Label: "Join", About: "Pushes to your devices with Join.", Link: "https://joaoapps.com/join/", Fields: []ConnField{
 		{Key: "key", Label: "API key", Type: "secret", Need: true}, {Key: "devices", Label: "Device names", Type: "list", Help: "Empty means all of them."},
 		{Key: "priority", Label: "Priority", Type: "select", Default: "0", Options: levels(-2, "Silent", "Quiet", "Normal", "High", "Emergency")}}, send: sendJoin},
-	{Kind: "kodi", Label: "Kodi", About: "Shows notices on a Kodi screen, and can scan its library when files change.", Fields: append(serverFields("8080", "/jsonrpc"),
-		ConnField{Key: "username", Label: "User name"}, ConnField{Key: "password", Label: "Password", Type: "secret"},
-		ConnField{Key: "seconds", Label: "Seconds on screen", Type: "number", Default: "5"}, ConnField{Key: "notify", Label: "Show notices on screen", Type: "check", Default: "1"},
-		ConnField{Key: "update", Label: "Update library", Type: "check"}, ConnField{Key: "clean", Label: "Clean library", Help: "Removes entries whose files are gone.", Type: "check"},
-		ConnField{Key: "always", Label: "Update even while a video plays", Type: "check"}), check: func(c NotifyConnection) error {
-		if c.num("seconds") < 2 {
-			return errors.New("notices have to stay on screen for at least 2 seconds")
-		}
-		return eitherOf("notify", "update", "clean")(c)
-	}, send: sendKodi},
 	{Kind: "mailgun", Label: "Mailgun", About: "Sends an email through Mailgun.", Link: "https://www.mailgun.com", Fields: []ConnField{
 		{Key: "key", Label: "API key", Type: "secret", Need: true}, {Key: "eu", Label: "Use the EU servers", Type: "check"}, {Key: "from", Label: "From address", Need: true},
 		{Key: "domain", Label: "Sender domain", Need: true}, {Key: "to", Label: "Recipients", Type: "list", Help: "Separate several with commas.", Need: true}},
@@ -195,8 +168,6 @@ var ConnServices = []ConnService{
 			}
 			return webServer(c)
 		}, send: sendNtfy},
-	{Kind: "plex", Label: "Plex Media Server", Library: true, About: "Asks Plex to scan the folder of a show or film when Sonarr, Radarr or Whisparr adds, renames or deletes its files. It uses the Plex server BackTrackarr is already connected to. It never changes watch history, ratings or anything else in Plex.",
-		Warn: "Plex will scan a show's or film's folder each time its files change. If Plex empties its trash after scans, titles whose files are gone leave the library. Switch it on?", Fields: mapFields, send: sendPlexScan},
 	{Kind: "prowl", Label: "Prowl", About: "Pushes to iPhone and iPad with Prowl.", Link: "https://www.prowlapp.com", Fields: []ConnField{{Key: "key", Label: "API key", Type: "secret", Need: true},
 		{Key: "priority", Label: "Priority", Type: "select", Default: "0", Options: levels(-2, "Very low", "Low", "Normal", "High", "Emergency")}}, send: sendProwl},
 	{Kind: "pushbullet", Label: "Pushbullet", About: "Pushes to your devices or a channel.", Link: "https://www.pushbullet.com", Fields: []ConnField{{Key: "key", Label: "Access token", Type: "secret", Need: true},
@@ -223,13 +194,15 @@ var ConnServices = []ConnService{
 		}
 		return emailList(c, "from", "to")
 	}, send: sendSendGrid},
-	{Kind: "signal", Label: "Signal", About: "Sends through your own signal-cli-rest-api server.", Link: "https://github.com/bbernhard/signal-cli-rest-api", Fields: append(serverFields("8080", "-"),
+	{Kind: "signal", Label: "Signal", About: "Sends through your own signal-cli-rest-api server.", Link: "https://github.com/bbernhard/signal-cli-rest-api", Fields: append(serverFields("8080"),
 		ConnField{Key: "sender", Label: "Sender number", Help: "The number registered with that server, like +15550100.", Need: true}, ConnField{Key: "to", Label: "Group ID or phone number", Need: true},
 		ConnField{Key: "username", Label: "User name"}, ConnField{Key: "password", Label: "Password", Type: "secret"}), send: sendSignal},
 	{Kind: "simplepush", Label: "Simplepush", About: "Pushes to Android with Simplepush.", Link: "https://simplepush.io", Fields: []ConnField{{Key: "key", Label: "Key", Type: "secret", Need: true}, {Key: "event", Label: "Event", Help: "Changes how the push looks and sounds."}}, send: sendSimplepush},
 	{Kind: "slack", Label: "Slack", About: "Posts to a Slack channel through an incoming webhook.", Link: "https://api.slack.com/messaging/webhooks", Fields: []ConnField{{Key: "server", Label: "Webhook URL", Type: "secret", Need: true}, {Key: "username", Label: "User name", Default: "BackTrackarr"},
 		{Key: "icon", Label: "Icon", Help: "An emoji like :tv:, or a picture's address."}, {Key: "channel", Label: "Channel", Help: "Empty uses the webhook's own, like #other-channel."}}, check: webServer, send: sendSlack},
-	{Kind: "synology", Label: "Synology Indexer", Library: true, About: "Tells a Synology NAS which files changed. It runs Synology's own synoindex, so it only works when BackTrackarr itself runs on the NAS without Docker.", Fields: []ConnField{{Key: "update", Label: "Update library", Type: "check", Default: "1"}}, send: sendSynology},
+	{Kind: "tasker", Label: "Tasker", About: "Starts a Tasker profile on an Android phone, through the AutoRemote app. In Tasker, make a profile with Event, Plugin, AutoRemote and the message filter backtrackarr. The title, message and link arrive as %arcomm1, %arcomm2 and %arcomm3.", Link: "https://joaoapps.com/autoremote/", Fields: []ConnField{
+		{Key: "key", Label: "AutoRemote key", Help: "The part after key= on your personal AutoRemote page.", Type: "secret", Need: true},
+		{Key: "filter", Label: "Message filter", Default: "backtrackarr", Need: true}}, send: sendTasker},
 	{Kind: "trakt", Label: "Trakt", Library: true, About: "Keeps your Trakt collection in step with the files Sonarr and Radarr add and delete. It uses the Trakt account BackTrackarr is connected to on Connections.",
 		Warn: "This adds to and removes from the collection on your Trakt account. Switch it on?", send: sendTrakt},
 	{Kind: "twitter", Label: "Twitter", About: "Posts to X, once called Twitter, or sends a direct message. It needs your own developer app there, which may cost money.", Link: "https://developer.x.com", Fields: []ConnField{
@@ -257,15 +230,6 @@ func connService(kind string) *ConnService {
 		}
 	}
 	return nil
-}
-
-func eitherOf(keys ...string) func(NotifyConnection) error {
-	return func(c NotifyConnection) error {
-		if slices.ContainsFunc(keys, c.on) {
-			return nil
-		}
-		return errors.New("tick at least one thing for it to do")
-	}
 }
 
 func webServer(c NotifyConnection) error {
@@ -389,7 +353,7 @@ func (e *Engine) tell(ctx context.Context, who string, a ask) error {
 
 // connAPI holds the services' own addresses; tests point them at a stand-in.
 var connAPI = map[string]string{
-	"join": "https://joinjoaomgcd.appspot.com", "mailgun": "https://api.mailgun.net", "mailgun_eu": "https://api.eu.mailgun.net", "notifiarr": "https://notifiarr.com",
+	"join": "https://joinjoaomgcd.appspot.com", "ifttt": "https://maker.ifttt.com", "tasker": "https://autoremotejoaomgcd.appspot.com", "mailgun": "https://api.mailgun.net", "mailgun_eu": "https://api.eu.mailgun.net", "notifiarr": "https://notifiarr.com",
 	"prowl": "https://api.prowlapp.com", "pushbullet": "https://api.pushbullet.com", "pushcut": "https://api.pushcut.io", "pushover": "https://api.pushover.net",
 	"simplepush": "https://api.simplepush.io", "twitter": "https://api.twitter.com",
 }
@@ -425,6 +389,22 @@ func sendJoin(e *Engine, ctx context.Context, c NotifyConnection, m connMessage)
 		return errors.New("Join didn't accept the API key")
 	}
 	return errors.New("Join says: " + firstNonEmpty(said.ErrorMessage, "it couldn't be sent"))
+}
+
+func sendIFTTT(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
+	return e.tell(ctx, "IFTTT", ask{url: connAPI["ifttt"] + "/trigger/" + url.PathEscape(c.f("event")) + "/with/key/" + url.PathEscape(c.f("key")),
+		json: map[string]string{"value1": m.title, "value2": m.text, "value3": m.link}})
+}
+
+// sendTasker sends AutoRemote's "filter=:=first=:=second" message.
+func sendTasker(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
+	part := func(s string) string { return strings.ReplaceAll(s, "=:=", "=") }
+	text := part(c.f("filter")) + "=:=" + part(m.title) + "=:=" + part(cut(firstNonEmpty(m.text, m.title), 1000)) + "=:=" + part(m.link)
+	_, msg, err := e.ask(ctx, "AutoRemote", ask{url: connAPI["tasker"] + "/sendmessage", form: url.Values{"key": {c.f("key")}, "message": {text}}})
+	if said := strings.TrimSpace(string(msg)); err == nil && said != "" && len(said) < 200 && !strings.HasPrefix(said, "OK") && !strings.HasPrefix(said, "<") {
+		return errors.New("AutoRemote says: " + said)
+	}
+	return err
 }
 
 func sendMailgun(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {

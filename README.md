@@ -2,10 +2,11 @@
 
 # BackTrackarr
 
-A self-hosted, Trakt-style watch history for Plex and your streaming
-services. It records everything you watch, keeps it for decades, and
-forwards each play to Trakt, Simkl, Floppy, and anything that accepts Plex
-webhooks.
+A complete, self-hosted home for everything you watch, listen to and read. It
+records every play from Plex and your streaming services and keeps it for
+decades on your own server, with the history, the features and who can see
+what under your control. It can also send each play on to other services, or
+to anything that accepts Plex webhooks.
 
 - **Small footprint:** one static Go binary on distroless (~20 MB image). It
   uses about 15–50 MB of RAM and almost no CPU when idle.
@@ -434,26 +435,23 @@ episode, an alert, a failed job. It has a section for each place they can go:
   or with stateless URLs.
 - **Telegram**: a bot of your own, to a chat, group or topic.
 
-**Add connection** has the rest of the list Sonarr offers: Custom Script,
-Email, Emby / Jellyfin, Gotify, Join, Kodi, Mailgun, Notifiarr, ntfy.sh, Plex
-Media Server, Prowl, Pushbullet, Pushcut, Pushover, SendGrid, Signal,
-Simplepush, Slack, Synology Indexer, Trakt and Twitter.
+**Add connection** has more: Custom Script, Email, Gotify, IFTTT, Join,
+Mailgun, Notifiarr, ntfy.sh, Prowl, Pushbullet, Pushcut, Pushover, SendGrid,
+Signal, Simplepush, Slack, Tasker, Trakt and Twitter.
 
-Every connection has its own switches for every app: it sends the same as
-Discord, everything, or only what you tick. Each has a **Test** button.
+Every connection has its own switches for every app: it sends everything, or
+only what you tick. Each has a **Test** button. One that is switched off keeps
+its settings and leaves the menu.
 
-A few do more than pass a message on:
+A few work differently:
 
-- **Plex Media Server** asks Plex to scan a show's or film's folder when
-  Sonarr, Radarr or Whisparr changes its files. It changes nothing else in
-  Plex. Emby / Jellyfin and Kodi can update their libraries the same way.
+- **IFTTT** starts an applet, with the title, message and link as its values.
+- **Tasker** starts a profile on an Android phone, through AutoRemote.
 - **Trakt** keeps your Trakt collection in step with files added and deleted.
 - **Custom Script** runs a program from the `scripts` folder in the data
   folder, with the notice in `BackTrackarr_EventType`, `_Title`, `_Message`,
   `_From` and `_Link`, and as JSON on its standard input. The Docker image has
   no shell, so there it has to be a self-contained program.
-- **Synology Indexer** works only when BackTrackarr runs on the NAS itself,
-  without Docker.
 
 Sonarr, Radarr and Whisparr can also report through BackTrackarr rather than
 each having its own Discord connection. They send their events to

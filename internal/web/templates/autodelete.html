@@ -75,6 +75,12 @@
   <h3>Held back by a check</h3>
   <table>{{range .Skipped}}<tr><td><a class="title" href="{{if eq .Item .Title}}{{findurl "movie" .Title}}{{else}}{{showurl .Title -1}}{{end}}"><b>{{.Title}}</b></a> <span class="mono small">{{.Item}}</span></td><td class="small warn">{{.Why}}</td></tr>{{end}}</table>
   {{end}}
+  {{with .Newest}}
+  <details class="small">
+    <summary>{{len .}} watched {{if eq (len .) 1}}episode stays{{else}}episodes stay{{end}}, because {{if eq (len .) 1}}its show keeps{{else}}their shows keep{{end}} the newest ones.</summary>
+    <table>{{range .}}<tr><td><a class="title" href="{{showurl .Title -1}}"><b>{{.Title}}</b></a> <span class="mono small">{{.Item}}</span></td><td class="small muted">{{.Why}}</td></tr>{{end}}</table>
+  </details>
+  {{end}}
   {{with .NoLibrary}}
   <details class="small">
     <summary>{{len .}} {{if eq (len .) 1}}title has{{else}}titles have{{end}} no Plex play yet, so {{if eq (len .) 1}}its library isn't{{else}}their libraries aren't{{end}} known. They're checked once watched in Plex.</summary>
@@ -160,7 +166,7 @@
   </form>
   {{if not .HasUsers}}<p class="warn small">No people found yet. Connect Plex on <a href="/setup">Setup</a>.</p>{{end}}
   {{if .Rows}}
-  <form method="post" action="/autodelete/rules" id="rules" data-float-save="Your shows and movies changed">
+  <form method="post" action="/autodelete/rules" id="rules" autocomplete="off" data-float-save="Your shows and movies changed">
     <input type="hidden" name="return" value="{{.Here}}">
     <div class="row catalog-bar">
       <label class="check"><input type="checkbox" id="tick-all"> Tick all {{len .Rows}} on this page</label>
@@ -178,7 +184,8 @@
         <td><input type="hidden" name="row" value="{{$k}}"><input type="hidden" name="was|{{$k}}" value="{{.Was}}">
           <label class="check"><input type="checkbox" class="tick" name="on|{{$k}}" value="1" {{if .Enabled}}checked{{end}}> <b>{{.Title}}</b>{{if .Year}} <span class="muted small">{{.Year}}</span>{{end}}</label></td>
         <td class="small nowrap"><span class="tag {{if eq .Kind "series"}}episode{{else}}movie{{end}}">{{if eq .Kind "series"}}show{{else}}movie{{end}}</span> {{.Instance}}</td>
-        <td class="small nowrap">{{if eq .Kind "series"}}<label class="check"><input type="checkbox" class="whole" name="whole|{{$k}}" value="1" {{if .Whole}}checked{{end}} aria-label="Remove all of {{.Title}} once every episode is watched"> whole show</label>{{end}}</td>
+        <td class="small nowrap">{{if eq .Kind "series"}}<label class="check"><input type="checkbox" class="whole" name="whole|{{$k}}" value="1" {{if .Whole}}checked{{end}} aria-label="Remove all of {{.Title}} once every episode is watched"> whole show</label>
+          <label>keep newest <input type="number" name="keep|{{$k}}" min="0" max="500" value="{{.KeepLast}}" style="width:4em" aria-label="Newest episodes of {{.Title}} to always keep"></label>{{end}}</td>
         <td><input name="people|{{$k}}" class="people" value="{{.People}}" size="22" placeholder="nobody yet" aria-label="People who must watch {{.Title}}"></td>
         <td class="small nowrap"><input type="number" name="grace|{{$k}}" min="0" value="{{.GraceMinutes}}" style="width:4.5em" aria-label="Minutes to wait for {{.Title}}"> min</td>
       </tr>

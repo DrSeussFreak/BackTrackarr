@@ -21,9 +21,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
-
-	"github.com/DrSeussFreak/BackTrackarr/internal/plex"
 )
 
 type serviceRequest struct {
@@ -83,6 +80,9 @@ func withDefaults(kind string, f map[string]string) NotifyConnection {
 
 func TestServiceRequests(t *testing.T) {
 	at, got := serviceServer(t, func(p string) (int, string) {
+		if p == "/sendmessage" {
+			return 200, "OK"
+		}
 		if strings.Contains(p, "by/username") {
 			return 200, `{"data":{"id":"77"}}`
 		}
@@ -142,11 +142,11 @@ func TestServiceRequests(t *testing.T) {
 		{"notifiarr", map[string]string{"key": "k"}, func(r []serviceRequest) bool {
 			return r[0].Path == "/api/v1/notification/sonarr" && r[0].Head.Get("X-API-Key") == "k" && r[0].JSON["eventType"] == "Test"
 		}},
-		{"emby", with(map[string]string{"key": "k", "notify": "1", "base": "/emby"}), func(r []serviceRequest) bool {
-			return len(r) == 2 && r[0].Path == "/emby/System/Configuration" && r[1].Path == "/emby/Notifications/Admin" && r[1].Head.Get("X-MediaBrowser-Token") == "k" && r[1].JSON["Name"] == title
+		{"ifttt", map[string]string{"key": "k"}, func(r []serviceRequest) bool {
+			return r[0].Path == "/trigger/backtrackarr/with/key/k" && r[0].JSON["value1"] == title && r[0].JSON["value2"] != ""
 		}},
-		{"kodi", with(map[string]string{"username": "u", "password": "p"}), func(r []serviceRequest) bool {
-			return len(r) == 2 && r[0].Path == "/jsonrpc" && r[0].JSON["method"] == "JSONRPC.Version" && r[1].JSON["method"] == "GUI.ShowNotification" && r[1].JSON["params"].([]any)[3] == 5000.0 && r[1].Auth == basicAuth("u:p")
+		{"tasker", map[string]string{"key": "k"}, func(r []serviceRequest) bool {
+			return r[0].Path == "/sendmessage" && r[0].Form.Get("key") == "k" && strings.HasPrefix(r[0].Form.Get("message"), "backtrackarr=:="+title+"=:=")
 		}},
 		{"twitter", map[string]string{"consumer_key": "a", "consumer_secret": "b", "token": "c", "token_secret": "d", "mention": "@Someone"}, func(r []serviceRequest) bool {
 			return len(r) == 2 && r[0].Path == "/2/users/by/username/Someone" && r[1].Path == "/2/dm_conversations/with/77/messages" && strings.HasPrefix(r[1].Auth, "OAuth oauth_consumer_key=")
@@ -193,8 +193,8 @@ func TestServiceFailures(t *testing.T) {
 		}
 	}
 	for want, c := range map[string]NotifyConnection{
-		"host is only":  withDefaults("kodi", map[string]string{"host": "http://localhost"}),
-		"number":        withDefaults("kodi", map[string]string{"host": "localhost", "port": "70000"}),
+		"host is only":  withDefaults("signal", map[string]string{"host": "http://localhost", "sender": "1", "to": "2"}),
+		"number":        withDefaults("signal", map[string]string{"host": "localhost", "port": "70000", "sender": "1", "to": "2"}),
 		"email address": withDefaults("email", map[string]string{"server": "localhost", "from": "a@example.com", "to": "nobody"}),
 		"file name":     withDefaults("script", map[string]string{"file": "../run"}),
 		"64 characters": withDefaults("pushover", map[string]string{"key": "k", "user": "u", "encryption": "abcd"}),
@@ -229,55 +229,50 @@ const importEvent = `{"eventType":"Download","series":{"id":1,"title":"Show","pa
 
 func TestFileChanges(t *testing.T) {
 	c := readFileChange([]byte(importEvent))
-	if c == nil || c.what != "added" || c.folder != "/tv/Show" || c.files[0] != "/tv/Show/S01E02.mkv" || c.ids.TVDB != 5 || c.episodes[0] != [2]int{1, 2} {
+	if c == nil || !c.added || c.movie || c.ids.TVDB != 5 || c.episodes[0] != [2]int{1, 2} {
 		t.Fatalf("%+v", c)
 	}
-	if c := readFileChange([]byte(`{"eventType":"MovieDelete","deletedFiles":true,"movie":{"title":"Film","folderPath":"/films/Film","tmdbId":3}}`)); c == nil || c.what != "removed" || !c.movie || c.folder != "/films/Film" {
+	if c := readFileChange([]byte(`{"eventType":"MovieDelete","deletedFiles":true,"movie":{"title":"Film","tmdbId":3}}`)); c == nil || c.added || !c.movie {
 		t.Errorf("%+v", c)
 	}
-	for _, none := range []string{``, `{"eventType":"Grab","series":{"path":"/tv/Show"}}`, `{"eventType":"SeriesDelete","deletedFiles":false,"series":{"path":"/tv/Show"}}`, `{"eventType":"Health"}`} {
+	for _, none := range []string{``, `{"eventType":"Grab","series":{"tvdbId":5}}`, `{"eventType":"MovieDelete","deletedFiles":false,"movie":{"tmdbId":3}}`,
+		`{"eventType":"EpisodeFileDelete","deleteReason":"upgrade","series":{"tvdbId":5},"episodes":[{"seasonNumber":1,"episodeNumber":2}]}`, `{"eventType":"Health"}`} {
 		if c := readFileChange([]byte(none)); c != nil {
 			t.Errorf("%s: %+v", none, c)
 		}
 	}
 }
 
-// Plex is asked for one folder of the right library, only for file changes,
-// and a scan gets no line in the notification center.
-func TestPlexScanConnection(t *testing.T) {
-	var mu sync.Mutex
-	var scans []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		if r.Method != http.MethodGet {
-			t.Errorf("%s %s", r.Method, r.URL.Path)
-		}
-		if strings.HasSuffix(r.URL.Path, "/refresh") {
-			scans = append(scans, r.URL.Path+" "+r.URL.Query().Get("path"))
-			return
-		}
-		io.WriteString(w, `{"MediaContainer":{"Directory":[{"key":"1","Location":[{"path":"/data/films"}]},{"key":"2","Location":[{"path":"/data/tv"}]}]}}`)
-	}))
-	defer srv.Close()
+// A connection saved as "the same as Discord" keeps sending what that was,
+// and one of a kind that is gone is dropped.
+func TestTidyConnections(t *testing.T) {
 	e, ctx := noticeEngine(t), context.Background()
-	e.plex = plex.NewClient(srv.URL, "t")
-	if _, err := e.SaveConnection(ctx, withDefaults("plex", map[string]string{"map_from": "/tv", "map_to": "/data/tv"})); err != nil {
+	b, _ := json.Marshal(NotifySettings{Rules: map[string]NotifyRule{"watched": {On: true}, "backup_failed": {}},
+		Connections: []NotifyConnection{{ID: "a", Kind: "webhook", On: true, Send: "same"}, {ID: "b", Kind: "plex", On: true, Send: "all"}}})
+	if err := e.st.SetKV(ctx, notifyKey, string(b)); err != nil {
 		t.Fatal(err)
 	}
-	e.notifyArr(ctx, "sonarr", []byte(`{"eventType":"Grab","series":{"title":"Show","path":"/tv/Show"},"episodes":[{"seasonNumber":1,"episodeNumber":2}]}`))
-	e.notifyArr(ctx, "sonarr", []byte(importEvent))
-	noticeWait(t, "the scan", func() bool { mu.Lock(); defer mu.Unlock(); return len(scans) > 0 })
-	time.Sleep(50 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if len(scans) != 1 || scans[0] != "/library/sections/2/refresh /data/tv/Show" {
-		t.Errorf("scans: %q", scans)
+	l := e.NotifySettings(ctx).Connections
+	if len(l) != 1 || l[0].Send != SendPick || !l[0].Kinds["event|watched"] || l[0].Kinds["event|backup_failed"] || l[0].Kinds["sonarr|grab"] {
+		t.Errorf("%+v", l)
 	}
-	for _, l := range e.RecentNotices(ctx) {
-		if l.Status == "sent" {
-			t.Errorf("a scan was written down as a notice: %+v", l)
-		}
+}
+
+// One that is off can be saved half filled in, but not switched on or tested.
+func TestConnectionOff(t *testing.T) {
+	e, ctx := noticeEngine(t), context.Background()
+	c := withDefaults("gotify", nil)
+	c.On = false
+	c, err := e.SaveConnection(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.TestNotifyConnection(ctx, c.ID) == nil {
+		t.Error("an unfinished connection was tested")
+	}
+	c.On = true
+	if _, err := e.SaveConnection(ctx, c); err == nil {
+		t.Error("switched on without a server")
 	}
 }
 

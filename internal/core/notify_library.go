@@ -10,12 +10,10 @@ import (
 	"fmt"
 	"mime"
 	"net"
-	"net/http"
 	"net/mail"
 	"net/smtp"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -25,14 +23,11 @@ import (
 )
 
 // The connections that do more than pass a message on: email, a script, and
-// the ones that tell a library which files changed.
+// Trakt's collection.
 
-// fileChange is what an event says about files: Sonarr, Radarr or Whisparr
-// added, renamed or removed some.
+// fileChange is Sonarr or Radarr adding or deleting files.
 type fileChange struct {
-	what     string // added, renamed or removed
-	folder   string // the show's or film's own
-	files    []string
+	added    bool
 	movie    bool
 	title    string
 	year     int
@@ -44,174 +39,45 @@ func readFileChange(raw []byte) *fileChange {
 	if len(raw) == 0 {
 		return nil
 	}
-	type file struct{ Path string }
 	type item struct {
-		Title, Path, FolderPath, ImdbID string
-		Year, TvdbID, TmdbID            int
+		Title, ImdbID        string
+		Year, TvdbID, TmdbID int
 	}
 	var p struct {
-		EventType     string
-		Series, Movie *item
-		Episodes      []struct{ SeasonNumber, EpisodeNumber int }
-		EpisodeFile   *file
-		MovieFile     *file
-		EpisodeFiles  []file
-		DeletedFiles  json.RawMessage // true or false, or the replaced files
+		EventType, DeleteReason string
+		Series, Movie           *item
+		Episodes                []struct{ SeasonNumber, EpisodeNumber int }
+		DeletedFiles            json.RawMessage // true or false, or the replaced files
 	}
 	if json.Unmarshal(raw, &p) != nil {
 		return nil
 	}
-	c := &fileChange{movie: p.Movie != nil}
 	it := p.Series
 	if it == nil {
 		it = p.Movie
 	}
-	if it == nil {
+	if it == nil || strings.EqualFold(p.DeleteReason, "upgrade") { // a better file takes its place
 		return nil
 	}
+	c := &fileChange{movie: p.Movie != nil, title: it.Title, year: it.Year, ids: model.IDs{IMDB: it.ImdbID, TMDB: it.TmdbID, TVDB: it.TvdbID}}
 	switch strings.ToLower(p.EventType) {
 	case "download", "importcomplete":
-		c.what = "added"
-	case "rename":
-		c.what = "renamed"
+		c.added = true
 	case "episodefiledelete", "moviefiledelete":
-		c.what = "removed"
-	case "seriesdelete", "moviedelete":
+	case "moviedelete":
 		if string(p.DeletedFiles) != "true" {
 			return nil // left on the disk: nothing changed
 		}
-		c.what = "removed"
 	default:
 		return nil
-	}
-	c.title, c.year, c.folder = it.Title, it.Year, firstNonEmpty(it.Path, it.FolderPath)
-	c.ids = model.IDs{IMDB: it.ImdbID, TMDB: it.TmdbID, TVDB: it.TvdbID}
-	for _, f := range []*file{p.EpisodeFile, p.MovieFile} {
-		if f != nil && f.Path != "" {
-			c.files = append(c.files, f.Path)
-		}
-	}
-	for _, f := range p.EpisodeFiles {
-		if f.Path != "" && len(c.files) < 200 {
-			c.files = append(c.files, f.Path)
-		}
 	}
 	for _, ep := range p.Episodes {
 		c.episodes = append(c.episodes, [2]int{ep.SeasonNumber, ep.EpisodeNumber})
 	}
+	if c.ids.Empty() || !c.movie && len(c.episodes) == 0 {
+		return nil // nothing to match it by
+	}
 	return c
-}
-
-func sendEmby(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
-	h := map[string]string{"X-MediaBrowser-Token": c.f("key"), "Authorization": `MediaBrowser Token="` + strings.ReplaceAll(c.f("key"), `"`, "") + `"`}
-	if m.n.Event == "Test" {
-		if err := e.tell(ctx, "The server", ask{method: http.MethodGet, url: c.server() + "/System/Configuration", h: h}); err != nil {
-			return err
-		}
-	}
-	if c.on("update") && m.file != nil && m.file.folder != "" {
-		kind := map[string]string{"added": "Created", "renamed": "Modified", "removed": "Deleted"}[m.file.what]
-		if err := e.tell(ctx, "The server", ask{url: c.server() + "/Library/Media/Updated", h: h, json: map[string]any{"Updates": []any{map[string]string{"Path": c.mapped(m.file.folder), "UpdateType": kind}}}}); err != nil {
-			return err
-		}
-	}
-	if !c.on("notify") {
-		return nil
-	}
-	return e.tell(ctx, "The server", ask{url: c.server() + "/Notifications/Admin", h: h, json: map[string]string{"Name": m.title, "Description": firstNonEmpty(m.text, m.title)}})
-}
-
-func sendKodi(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
-	call := func(method string, params ...any) (json.RawMessage, error) {
-		body := map[string]any{"jsonrpc": "2.0", "id": 1, "method": method}
-		if len(params) > 0 {
-			body["params"] = params
-		}
-		_, msg, err := e.ask(ctx, "Kodi", ask{url: c.server(), basic: c.f("username") + ":" + c.f("password"), json: body})
-		if err != nil {
-			return nil, err
-		}
-		var said struct {
-			Result json.RawMessage
-			Error  *struct{ Message string }
-		}
-		if json.Unmarshal(msg, &said) != nil {
-			return nil, errors.New("what answered isn't Kodi. Check the host, port and URL base")
-		}
-		if said.Error != nil {
-			return nil, errors.New("Kodi says: " + cut(said.Error.Message, 200))
-		}
-		return said.Result, nil
-	}
-	if m.n.Event == "Test" {
-		if _, err := call("JSONRPC.Version"); err != nil {
-			return err
-		}
-	}
-	if c.on("notify") {
-		if _, err := call("GUI.ShowNotification", m.title, cut(firstNonEmpty(m.text, m.title), 500), "info", c.num("seconds")*1000); err != nil {
-			return err
-		}
-	}
-	if m.file == nil || !c.on("update") && !c.on("clean") {
-		return nil
-	}
-	if !c.on("always") {
-		got, err := call("Player.GetActivePlayers")
-		if err != nil {
-			return err
-		}
-		var on []struct{ Type string }
-		_ = json.Unmarshal(got, &on)
-		for _, p := range on {
-			if p.Type == "video" {
-				return nil // as Sonarr does: a scan can make playback stutter
-			}
-		}
-	}
-	if c.on("update") && m.file.what != "removed" {
-		if _, err := call("VideoLibrary.Scan"); err != nil {
-			return err
-		}
-	}
-	if c.on("clean") && m.file.what != "added" {
-		_, err := call("VideoLibrary.Clean")
-		return err
-	}
-	return nil
-}
-
-// sendPlexScan asks Plex to look through one show's or film's folder. Only
-// that: nothing about anyone's watching is touched.
-func sendPlexScan(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
-	if e.plex == nil {
-		return errors.New("Plex isn't connected to BackTrackarr yet")
-	}
-	places, err := e.plex.SectionFolders(ctx)
-	if err != nil {
-		return fmt.Errorf("Plex couldn't be reached: %w", errTryLater)
-	}
-	if m.file == nil {
-		return nil // the Test: Plex answered
-	}
-	folder := strings.ReplaceAll(c.mapped(m.file.folder), `\`, "/")
-	found := false
-	for key, dirs := range places {
-		for _, d := range dirs {
-			d = strings.TrimRight(strings.ReplaceAll(d, `\`, "/"), "/")
-			if folder == d || folder == "" || !strings.HasPrefix(folder, d+"/") {
-				continue
-			}
-			found = true
-			if err := e.plex.ScanFolder(ctx, key, folder); err != nil {
-				return fmt.Errorf("Plex couldn't be reached: %w", errTryLater)
-			}
-		}
-	}
-	if !found {
-		return errors.New("no Plex library holds " + cut(folder, 120) + ". If Plex uses another folder name, fill in Map paths")
-	}
-	return nil
 }
 
 func sendTrakt(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
@@ -219,51 +85,14 @@ func sendTrakt(e *Engine, ctx context.Context, c NotifyConnection, m connMessage
 	if !ok || !t.Ready(ctx) {
 		return errors.New("Trakt isn't connected. Connect it on Connections first")
 	}
-	if m.file == nil || m.file.what == "renamed" {
-		return nil
+	if m.file == nil {
+		return nil // the Test: Trakt is connected
 	}
-	if m.file.ids.Empty() || !m.file.movie && len(m.file.episodes) == 0 {
-		return nil // nothing Trakt could match
-	}
-	if err := t.Collect(ctx, m.file.what == "added", m.file.movie, m.file.title, m.file.year, m.file.ids, m.file.episodes); err != nil {
+	if err := t.Collect(ctx, m.file.added, m.file.movie, m.file.title, m.file.year, m.file.ids, m.file.episodes); err != nil {
 		if sinks.StatusOf(err) == 0 || sinks.StatusOf(err) >= 500 || sinks.StatusOf(err) == 429 {
 			return fmt.Errorf("Trakt couldn't be reached: %w", errTryLater)
 		}
 		return fmt.Errorf("Trakt refused it (%d)", sinks.StatusOf(err))
-	}
-	return nil
-}
-
-var synoindex = "/usr/syno/bin/synoindex"
-
-func sendSynology(e *Engine, ctx context.Context, c NotifyConnection, m connMessage) error {
-	if _, err := os.Stat(synoindex); err != nil {
-		return errors.New("Synology's synoindex isn't here. BackTrackarr has to run on the NAS itself, without Docker")
-	}
-	if m.file == nil || !c.on("update") {
-		return nil
-	}
-	run := func(flag, p string) error {
-		if !path.IsAbs(p) {
-			return nil
-		}
-		out, err := exec.CommandContext(ctx, synoindex, flag, p).CombinedOutput()
-		if err != nil || len(bytes.TrimSpace(out)) > 0 {
-			return errors.New("synoindex says: " + cut(strings.TrimSpace(firstNonEmpty(string(out), "it failed")), 200))
-		}
-		return nil
-	}
-	switch {
-	case m.file.what == "renamed":
-		return run("-R", m.file.folder)
-	case len(m.file.files) == 0 && m.file.what == "removed":
-		return run("-D", m.file.folder)
-	}
-	flag := map[string]string{"added": "-a", "removed": "-d"}[m.file.what]
-	for _, f := range m.file.files {
-		if err := run(flag, f); err != nil {
-			return err
-		}
 	}
 	return nil
 }

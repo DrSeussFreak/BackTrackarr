@@ -87,3 +87,31 @@ func TestAutoDeleteCatalogHasARulePerTitle(t *testing.T) {
 		t.Error("a vanished title should be reported")
 	}
 }
+
+// A rule changed in Frontarr after the page was opened isn't overwritten by
+// it, and the number of newest episodes kept is on the page.
+func TestAutoDeleteRulesChangedElsewhere(t *testing.T) {
+	ctx := context.Background()
+	h, st := newTestServer(t, "")
+	c := newClient(t, h, "10.0.0.7")
+	if _, err := st.SaveArrItem(ctx, store.ArrItem{Instance: "sonarr", ArrID: 5, Kind: "series", Title: "Eight of Ten Do Numbers", TVDB: 1, Data: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	st.SetDeleteKeepLast(ctx, "sonarr", 5, 4)
+	st.SaveDeleteRule(ctx, "sonarr", 5, []string{"sam"}, true, 60) // from Frontarr
+	stale := url.Values{"row": {"sonarr|5"}, "was|sonarr|5": {"false||60"}, "people|sonarr|5": {"alex"}, "grace|sonarr|5": {"60"}, "keep|sonarr|5": {"0"}}
+	c.form("/autodelete/rules", stale)
+	if r, _ := st.DeleteRuleOf(ctx, "sonarr", 5); !r.Enabled || r.KeepLast != 4 || r.Users[0] != "sam" {
+		t.Fatalf("overwritten: %+v", r)
+	}
+	page := c.get("/autodelete?q=eight+ten+numbers").Body.String()
+	for _, want := range []string{"changed somewhere else", `name="was|sonarr|5" value="true|sam|60|keep4"`, `name="keep|sonarr|5" min="0" max="500" value="4"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	c.form("/autodelete/rules", url.Values{"row": {"sonarr|5"}, "was|sonarr|5": {"true|sam|60|keep4"}, "on|sonarr|5": {"1"}, "people|sonarr|5": {"sam"}, "grace|sonarr|5": {"60"}, "keep|sonarr|5": {"2"}})
+	if r, _ := st.DeleteRuleOf(ctx, "sonarr", 5); !r.Enabled || r.KeepLast != 2 {
+		t.Fatalf("not saved: %+v", r)
+	}
+}

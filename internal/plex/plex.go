@@ -310,44 +310,6 @@ func (c *Client) ScanSection(ctx context.Context, key string) error {
 	return nil
 }
 
-// SectionFolders is where each library keeps its files, by library key.
-func (c *Client) SectionFolders(ctx context.Context) (map[string][]string, error) {
-	var got struct {
-		MediaContainer struct {
-			Directory []struct {
-				Key      string `json:"key"`
-				Location []struct {
-					Path string `json:"path"`
-				} `json:"Location"`
-			} `json:"Directory"`
-		} `json:"MediaContainer"`
-	}
-	if err := c.getJSON(ctx, "/library/sections", nil, &got); err != nil {
-		return nil, err
-	}
-	out := map[string][]string{}
-	for _, d := range got.MediaContainer.Directory {
-		for _, l := range d.Location {
-			out[d.Key] = append(out[d.Key], l.Path)
-		}
-	}
-	return out, nil
-}
-
-// ScanFolder is ScanSection for one folder of a library.
-func (c *Client) ScanFolder(ctx context.Context, key, folder string) error {
-	resp, err := c.request(ctx, http.MethodGet, "/library/sections/"+url.PathEscape(key)+"/refresh", url.Values{"path": {folder}})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("plex answered %d", resp.StatusCode)
-	}
-	return nil
-}
-
 // History returns one page of the server's full watch history, oldest first.
 func (c *Client) History(ctx context.Context, start, size int) ([]Metadata, error) {
 	q := url.Values{}

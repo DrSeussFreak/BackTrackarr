@@ -19,7 +19,7 @@ const headerKept = "(saved)" // stands for a header's value
 
 type connKind struct {
 	Key, Label string
-	On, Same   bool // Same: what "the same as Discord" would give
+	On         bool
 }
 
 // connBox is one field of a service. Saved: a secret that is kept and not shown.
@@ -30,7 +30,7 @@ type connBox struct {
 }
 
 // connLibrary are the kinds that say files changed.
-var connLibrary = map[string]bool{"import": true, "upgrade": true, "rename": true, "deleted": true, "file_deleted": true, "file_replaced": true}
+var connLibrary = map[string]bool{"import": true, "upgrade": true, "deleted": true, "file_deleted": true}
 
 type connApp struct {
 	App   string
@@ -58,28 +58,59 @@ func (c connRow) Sends() string {
 			return "Follows every file change"
 		}
 		return "Sends everything"
-	case core.SendPick:
-		n := 0
-		for _, a := range c.Apps {
-			n += a.On
-		}
-		return "Sends " + strconv.Itoa(n) + plural(n, " kind you picked", " kinds you picked")
 	}
-	return "Sends the same as Discord"
+	n := 0
+	for _, a := range c.Apps {
+		n += a.On
+	}
+	return "Sends " + strconv.Itoa(n) + plural(n, " kind you picked", " kinds you picked")
 }
 
 type connSection struct {
 	Kind, ID, Title string
 	About, Link     string
-	Common          bool // always has a button at the top
 	Rows            []connRow
 	Blank           connRow
+}
+
+// On is how many are switched on. One with none has no button at the top.
+func (c connSection) On() int {
+	n := 0
+	for _, r := range c.Rows {
+		if r.NotifyConnection.On {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Server) routesNotifyConnections(admin *routeMux) {
 	admin.HandleFunc("POST /notifications/connection", s.notifyConnSave)
 	admin.HandleFunc("POST /notifications/connection/test", s.notifyConnTest)
 	admin.HandleFunc("POST /notifications/connection/remove", s.notifyConnRemove)
+}
+
+// connApps is every app's kinds, ticked as c sends them now.
+func connApps(all []core.NoticeApp, set core.NotifySettings, c core.NotifyConnection, library bool) []connApp {
+	var out []connApp
+	for _, a := range all {
+		if library && (a.Key == "event" || strings.HasPrefix(a.Key, core.AppKeyPrefix)) {
+			continue
+		}
+		app := connApp{App: a.App}
+		for _, k := range a.Kinds {
+			if _, id, _ := strings.Cut(k.Key, "|"); library && !connLibrary[id] {
+				continue
+			}
+			on := c.Sends(set, k.Key)
+			if on {
+				app.On++
+			}
+			app.Kinds = append(app.Kinds, connKind{k.Key, k.Label, on})
+		}
+		out = append(out, app)
+	}
+	return out
 }
 
 // connSections is the page's data for every kind but Discord. here is
@@ -101,7 +132,7 @@ func (s *Server) connSections(ctx context.Context, set core.NotifySettings) (her
 		}
 		all := all
 		if r.New && c.Kind != core.ConnHere {
-			all = nil // its switches come once it is saved
+			all = nil // the page fills in the switches when it is opened
 		}
 		for i := range core.ConnServices {
 			if core.ConnServices[i].Kind == c.Kind {
@@ -118,43 +149,22 @@ func (s *Server) connSections(ctx context.Context, set core.NotifySettings) (her
 				}
 			}
 		}
-		same := core.NotifyConnection{Send: core.SendSame}
-		for _, a := range all {
-			if r.Service != nil && r.Service.Library && (a.Key == "event" || strings.HasPrefix(a.Key, core.AppKeyPrefix)) {
-				continue
-			}
-			app := connApp{App: a.App}
-			for _, k := range a.Kinds {
-				if _, id, _ := strings.Cut(k.Key, "|"); r.Service != nil && r.Service.Library && !connLibrary[id] {
-					continue
-				}
-				on := c.Sends(set, k.Key)
-				if on {
-					app.On++
-				}
-				app.Kinds = append(app.Kinds, connKind{k.Key, k.Label, on, same.Sends(set, k.Key)})
-			}
-			r.Apps = append(r.Apps, app)
-		}
+		r.Apps = connApps(all, set, c, r.Service != nil && r.Service.Library)
 		return r
 	}
 	here = row(core.NotifyConnection{ID: core.ConnHere, Kind: core.ConnHere, Name: "BackTrackarr", Send: core.SendAll})
 	for _, k := range []connSection{{Kind: core.ConnWebhook, ID: "webhooks", Title: "Webhooks"}, {Kind: core.ConnApprise, ID: "apprise", Title: "Apprise"}, {Kind: core.ConnTelegram, ID: "telegram", Title: "Telegram"}} {
-		k.Blank = row(core.NotifyConnection{Kind: k.Kind, On: true, Send: core.SendSame, Method: http.MethodPost})
+		k.Blank = row(core.NotifyConnection{Kind: k.Kind, On: true, Send: core.SendAll, Method: http.MethodPost})
 		for _, c := range set.Connections {
 			if c.Kind == k.Kind {
 				k.Rows = append(k.Rows, row(c))
 			}
 		}
-		k.Common = true
 		out = append(out, k)
 	}
 	for i := range core.ConnServices {
 		sv := &core.ConnServices[i]
-		k := connSection{Kind: sv.Kind, ID: sv.Kind, Title: sv.Label, About: sv.About, Link: sv.Link, Blank: row(core.NotifyConnection{Kind: sv.Kind, On: true, Send: core.SendSame})}
-		if sv.Library {
-			k.Blank.Send = core.SendAll
-		}
+		k := connSection{Kind: sv.Kind, ID: sv.Kind, Title: sv.Label, About: sv.About, Link: sv.Link, Blank: row(core.NotifyConnection{Kind: sv.Kind, On: true, Send: core.SendAll})}
 		for _, c := range set.Connections {
 			if c.Kind == k.Kind {
 				k.Rows = append(k.Rows, row(c))
@@ -264,7 +274,7 @@ func (s *Server) notifyConnSave(w http.ResponseWriter, r *http.Request) {
 			}
 			c.TopicID = n
 		}
-		if c.ChatID == "" {
+		if c.ChatID == "" && c.On {
 			tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			id, name, err := s.eng.TelegramChat(tctx, c.BotToken)
 			cancel()
@@ -275,13 +285,19 @@ func (s *Server) notifyConnSave(w http.ResponseWriter, r *http.Request) {
 			c.ChatID, note = id, " It posts to "+name+"."
 		}
 	}
+	if old.ID == "" && !c.On && c.Kind != core.ConnHere && c.Check() != nil {
+		s.flash(w, r, "/notifications#add", "Nothing was added, because it is switched off.")
+		return
+	}
 	c, err := s.eng.SaveConnection(ctx, c)
 	if err != nil {
 		s.flash(w, r, back, "Not saved: "+err.Error()+".")
 		return
 	}
 	s.log.Info("notification connection saved", "kind", c.Kind, "name", c.Name)
-	if old.ID == "" && c.Kind != core.ConnHere {
+	if !c.On && c.Kind != core.ConnHere {
+		note = " It is off. You can find it again under Add connection."
+	} else if old.ID == "" && c.Kind != core.ConnHere {
 		note += " Press Test to check it."
 	}
 	s.flash(w, r, back, "Saved "+c.Name+"."+note)

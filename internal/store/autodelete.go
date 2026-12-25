@@ -136,9 +136,10 @@ const titleFilterWhere = `a.deleted_at IS NULL AND (?1='' OR a.title LIKE ?1 ESC
 	AND (?6='' OR EXISTS (SELECT 1 FROM json_each(r.users) WHERE lower(value)=lower(?6)))`
 
 // likeText turns what someone typed into a LIKE pattern that matches it as
-// plain text: % and _ in a title are not wildcards.
+// plain text: % and _ in a title are not wildcards. Words may be left out
+// between the ones typed.
 func likeText(v string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(v)
+	return strings.Join(strings.Fields(strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(v)), "%")
 }
 
 func (f TitleFilter) args() []any {

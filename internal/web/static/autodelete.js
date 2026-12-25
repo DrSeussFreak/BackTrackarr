@@ -163,7 +163,7 @@
     if (!k) return;
     const all = load();
     const whole = field(row, "whole|");
-    all[k] = { on: field(row, "on|").checked, whole: !!(whole && whole.checked), people: field(row, "people|").value, grace: field(row, "grace|").value,
+    all[k] = { on: field(row, "on|").checked, whole: !!(whole && whole.checked), people: field(row, "people|").value, grace: field(row, "grace|").value, keep: (field(row, "keep|") || {}).value,
       was: field(row, "was|").value, title: (row.querySelector("b") || {}).textContent || k };
     keep(all);
     count();
@@ -180,6 +180,8 @@
   form.querySelectorAll("tbody tr").forEach((row) => {
     const c = stored[keyOf(row)];
     if (!c) return;
+    // Changed since, in Frontarr or another tab: what is saved now wins.
+    if (c.was !== field(row, "was|").value) { delete stored[keyOf(row)]; keep(stored); return; }
     field(row, "on|").checked = c.on;
     if (field(row, "whole|")) field(row, "whole|").checked = !!c.whole;
     row.classList.toggle("on", c.on || !!c.whole);
@@ -187,8 +189,11 @@
     people.value = c.people;
     if (draws.get(people)) draws.get(people)();
     field(row, "grace|").value = c.grace;
+    if (field(row, "keep|") && c.keep !== undefined) field(row, "keep|").value = c.keep;
   });
   count();
+  // Coming back with the Back button shows an old copy of the page.
+  addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
   form.addEventListener("change", (e) => { const row = e.target.closest("tbody tr"); if (row) remember(row); });
   form.addEventListener("input", (e) => { const row = e.target.closest("tbody tr"); if (row) remember(row); });
   const pickerDone = document.getElementById("people-done");
@@ -204,6 +209,7 @@
     Object.entries(load()).forEach(([k, c]) => {
       if (here.has(k)) return;
       add("row", k); add("was|" + k, c.was); add("people|" + k, c.people); add("grace|" + k, c.grace);
+      if (c.keep !== undefined) add("keep|" + k, c.keep);
       if (c.on) add("on|" + k, "1");
       if (c.whole) add("whole|" + k, "1");
     });

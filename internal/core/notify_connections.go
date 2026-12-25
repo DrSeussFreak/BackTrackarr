@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,7 +29,6 @@ const (
 	ConnApprise  = "apprise"
 	ConnTelegram = "telegram"
 
-	SendSame = "same" // whatever is switched on under Discord
 	SendAll  = "all"
 	SendPick = "pick"
 )
@@ -39,7 +39,7 @@ type NotifyConnection struct {
 	Kind  string          `json:"kind"`
 	Name  string          `json:"name"`
 	On    bool            `json:"on"`
-	Send  string          `json:"send"`            // SendSame, SendAll or SendPick
+	Send  string          `json:"send"`            // SendAll or SendPick
 	Kinds map[string]bool `json:"kinds,omitempty"` // the picked ones: "event|watched", "Sonarr|grab"
 
 	URL      string      `json:"url,omitempty"` // the webhook, or the Apprise server; may be a secret
@@ -166,13 +166,44 @@ func (c NotifyConnection) wants(set NotifySettings, key string) bool {
 	if !c.On || key == "" {
 		return false
 	}
-	switch c.Send {
-	case SendAll:
-		return true
-	case SendPick:
-		return c.Kinds[key]
+	return c.Send == SendAll || c.Kinds[key]
+}
+
+// tidyConnections drops connections of a kind that is gone, and turns the old
+// "same as Discord" choice into the ticks it stood for.
+func (e *Engine) tidyConnections(ctx context.Context, set *NotifySettings) {
+	set.Connections = slices.DeleteFunc(set.Connections, func(c NotifyConnection) bool {
+		return c.Kind != ConnHere && c.Kind != ConnWebhook && c.Kind != ConnApprise && c.Kind != ConnTelegram && connService(c.Kind) == nil
+	})
+	var same map[string]bool
+	for i := range set.Connections {
+		c := &set.Connections[i]
+		if c.Send == SendAll || c.Send == SendPick {
+			continue
+		}
+		if same == nil {
+			same = map[string]bool{}
+			add := func(from string, ids []ArrTriggerInfo) {
+				for _, t := range ids {
+					if key := from + "|" + t.ID; !kindOff(*set, key, true) {
+						same[key] = true
+					}
+				}
+			}
+			for _, ev := range NotifyEvents {
+				if key := "event|" + ev.ID; !kindOff(*set, key, true) {
+					same[key] = true
+				}
+			}
+			for _, in := range e.cfg.Arr {
+				add(in.Name, TriggersFor(in.Kind))
+			}
+			for _, a := range e.AppSenders(ctx) {
+				add(a.Key(), a.Triggers)
+			}
+		}
+		c.Send, c.Kinds = SendPick, maps.Clone(same)
 	}
-	return !kindOff(set, key, true)
 }
 
 // connectionsFor lists where else a notice goes.
@@ -277,11 +308,13 @@ func (e *Engine) SaveConnection(ctx context.Context, c NotifyConnection) (Notify
 	if c.Kind == ConnHere {
 		c.ID, c.Name = ConnHere, "BackTrackarr"
 	}
-	if c.Send != SendAll && c.Send != SendPick {
-		c.Send = SendSame
+	if c.Send != SendAll {
+		c.Send = SendPick
 	}
-	if err := c.Check(); err != nil {
-		return c, err
+	if c.On { // one that is off can be saved half filled in
+		if err := c.Check(); err != nil {
+			return c, err
+		}
 	}
 	if c.Name == "" {
 		c.Name = strings.TrimPrefix(c.Label(), "The ")
@@ -320,6 +353,9 @@ func (e *Engine) TestNotifyConnection(ctx context.Context, id string) error {
 	c, ok := e.connection(ctx, id)
 	if !ok {
 		return errors.New("that connection no longer exists")
+	}
+	if err := c.Check(); err != nil {
+		return err
 	}
 	n := Notice{Event: "Test", Title: "Test notification", Description: "This is a test message from BackTrackarr.", At: time.Now()}
 	return e.sent(ctx, c.ID, c.Name, n, e.sendTo(ctx, c, n))

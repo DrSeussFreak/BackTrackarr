@@ -124,8 +124,11 @@ type DeletePreview struct {
 	// NoLibrary is titles with a rule that a library filter can't place yet:
 	// no play of theirs is linked to Plex. They are checked once one is.
 	NoLibrary []string
-	Problems  []string
-	Kept      []store.PendingDelete
+	// Newest is watched files that stay because they are among a show's
+	// newest episodes.
+	Newest   []DeleteSkip
+	Problems []string
+	Kept     []store.PendingDelete
 }
 
 // DeleteScope limits auto-delete to chosen servers and libraries. Mode is
@@ -360,6 +363,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 	type ruleResult struct {
 		ready, waiting []DeleteCandidate
 		skipped        []DeleteSkip
+		newest         []DeleteSkip
 		noLibrary      string
 		problem        string
 		err            error
@@ -416,7 +420,7 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		case r.Kind != "series":
 			found, err = e.movieCandidates(ctx, a, r, now.Unix())
 		case r.Enabled: // a show set to go only as a whole keeps its watched files until then
-			found, unsure, err = e.seriesFiles(ctx, a, r, now.Unix())
+			found, unsure, res.newest, err = e.seriesFiles(ctx, a, r, now.Unix())
 		}
 		if err != nil {
 			res.problem = r.Title + ": couldn't read it from " + r.Instance
@@ -493,6 +497,8 @@ func (e *Engine) PreviewDeletes(ctx context.Context) (*DeletePreview, error) {
 		out = append(out, res.ready...)
 		waitingNow = append(waitingNow, res.waiting...)
 		prev.Skipped = append(prev.Skipped, res.skipped...)
+		sort.Slice(res.newest, func(i, j int) bool { return res.newest[i].Item < res.newest[j].Item })
+		prev.Newest = append(prev.Newest, res.newest...)
 		if res.noLibrary != "" {
 			prev.NoLibrary = append(prev.NoLibrary, res.noLibrary)
 		}
@@ -668,7 +674,7 @@ func holdPlaying(found []DeleteCandidate, playing []store.PlayingEpisode) ([]Del
 }
 
 func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) ([]DeleteCandidate, error) {
-	found, _, err := e.seriesFiles(ctx, a, r, cutoff)
+	found, _, _, err := e.seriesFiles(ctx, a, r, cutoff)
 	return found, err
 }
 
@@ -676,7 +682,7 @@ func (e *Engine) seriesCandidates(ctx context.Context, a arrClient, r store.Dele
 // watch on record here under their number. Those may still have been
 // watched (a play can be filed under another number when two sources number
 // a season differently), so Plex is asked about the file itself.
-func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) (found, unsure []DeleteCandidate, err error) {
+func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRule, cutoff int64) (found, unsure []DeleteCandidate, newestKept []DeleteSkip, err error) {
 	var eps []struct {
 		ID            int64 `json:"id"`
 		SeasonNumber  int   `json:"seasonNumber"`
@@ -685,11 +691,11 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 		HasFile       bool  `json:"hasFile"`
 	}
 	if err := a.do(ctx, http.MethodGet, "/episode", url.Values{"seriesId": {strconv.FormatInt(r.ArrID, 10)}}, nil, &eps); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	watches, err := e.st.EpisodeWatches(ctx, r)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The file paths are for the "is it still the same file" check. An
 	// instance that can't list them just goes without it.
@@ -736,8 +742,11 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 	}
 	stays := newestFiles(newest, r.KeepLast)
 	for id, g := range files {
-		if stays[id] {
-			continue // one of the newest episodes this show always keeps
+		if stays[id] { // one of the newest episodes this show always keeps
+			if g.ok {
+				newestKept = append(newestKept, DeleteSkip{r.Title, strings.Join(g.labels, "+"), "Watched, but one of the newest " + strconv.Itoa(r.KeepLast) + " this show always keeps"})
+			}
+			continue
 		}
 		c := DeleteCandidate{Instance: r.Instance, Kind: "series", ArrID: r.ArrID, Title: r.Title,
 			Item: strings.Join(g.labels, "+"), FileID: id, EpisodeIDs: g.ids, Users: r.Users, LastWatch: g.last, Path: paths[id], eps: g.eps}
@@ -748,7 +757,7 @@ func (e *Engine) seriesFiles(ctx context.Context, a arrClient, r store.DeleteRul
 			unsure = append(unsure, c)
 		}
 	}
-	return found, unsure, nil
+	return found, unsure, newestKept, nil
 }
 
 // watchedByFile is the note on a file deleted on Plex's word about the file

@@ -26,13 +26,28 @@
     try { last = sessionStorage.getItem("notify-section") || ""; } catch { /* optional */ }
     show(last);
   }
+  // A new connection's switches are the same list for every service, so the
+  // page holds it once.
+  document.querySelectorAll(".nconn-slot").forEach((slot) => {
+    const list = document.getElementById("library" in slot.dataset ? "conn-library" : "conn-all");
+    if (list) slot.replaceWith(list.content.cloneNode(true));
+  });
   document.querySelectorAll(".nconn-form").forEach((f) => {
+    // Off greys everything but the switch and Save, and asks for nothing.
+    const on = f.elements.on, body = f.querySelector(".nconn-body"), need = [...f.querySelectorAll("[required]")];
+    const setOn = () => {
+      body.inert = !on.checked;
+      body.classList.toggle("off", !on.checked);
+      need.forEach((i) => { i.required = on.checked; });
+    };
+    on.addEventListener("change", setOn);
+    setOn();
     // Every app's ticks always show what is sent. Changing one means picking.
     const send = f.elements.send, ticks = [...f.querySelectorAll('input[name="kinds"]')];
     const count = () => f.querySelectorAll(".napp").forEach((a) => { a.querySelector(".napp-n").textContent = a.querySelectorAll("input:checked").length; });
     ticks.forEach((t) => t.addEventListener("change", () => { send.value = "pick"; count(); }));
     send.addEventListener("change", () => {
-      if (send.value !== "pick") ticks.forEach((t) => { t.checked = send.value === "all" || "same" in t.dataset; });
+      if (send.value === "all") ticks.forEach((t) => { t.checked = true; });
       count();
     });
     f.querySelectorAll(".napp-all").forEach((p) => {

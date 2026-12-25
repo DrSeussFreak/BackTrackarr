@@ -116,6 +116,7 @@ func (e *Engine) NotifySettings(ctx context.Context) NotifySettings {
 	if s.Rules == nil {
 		s.Rules = map[string]NotifyRule{}
 	}
+	e.tidyConnections(ctx, &s)
 	return s
 }
 

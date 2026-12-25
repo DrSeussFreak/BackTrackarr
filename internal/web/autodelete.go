@@ -114,13 +114,14 @@ type deleteTitleRow struct {
 	Instance, Kind, Title string
 	ArrID                 int64
 	Year, GraceMinutes    int
+	KeepLast              int // a show's newest episodes that always stay
 	Enabled               bool
 	Whole                 bool   // remove the whole show once every episode is watched
 	People                string // comma-separated, as the form carries it
 	Was                   string // the rule as loaded, to save only what changed
 }
 
-func ruleSig(on, whole bool, people []string, grace int) string {
+func ruleSig(on, whole bool, people []string, grace, keep int) string {
 	clean := make([]string, 0, len(people))
 	for _, p := range people {
 		if p = strings.TrimSpace(p); p != "" {
@@ -131,6 +132,9 @@ func ruleSig(on, whole bool, people []string, grace int) string {
 	sig := strconv.FormatBool(on) + "|" + strings.ToLower(strings.Join(clean, ",")) + "|" + strconv.Itoa(grace)
 	if whole {
 		sig += "|whole"
+	}
+	if keep > 0 {
+		sig += "|keep" + strconv.Itoa(keep)
 	}
 	return sig
 }
@@ -171,7 +175,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 			t.GraceMinutes = opts.NewWaitMinutes() // no rule yet: it would start with the usual wait
 		}
 		rows = append(rows, deleteTitleRow{Instance: t.Instance, Kind: t.Kind, Title: t.Title, ArrID: t.ArrID, Year: t.Year, GraceMinutes: t.GraceMinutes,
-			Enabled: t.Enabled, Whole: t.WholeSeries, People: strings.Join(t.Users, ", "), Was: ruleSig(t.Enabled, t.WholeSeries, t.Users, t.GraceMinutes)})
+			Enabled: t.Enabled, Whole: t.WholeSeries, People: strings.Join(t.Users, ", "), KeepLast: t.KeepLast, Was: ruleSig(t.Enabled, t.WholeSeries, t.Users, t.GraceMinutes, t.KeepLast)})
 	}
 	prev := &core.DeletePreview{}
 	if q.Get("preview") == "1" {
@@ -237,7 +241,7 @@ func (s *Server) autoDeletePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "autodelete", M{"Title": "Auto-delete", "Nav": "autodelete", "On": s.eng.AutoDeleteOn(ctx), "Rows": rows, "Filter": f,
 		"HasUsers": len(users) > 0, "AllUsers": users, "MainUser": s.defaultUser(users2), "Previewed": q.Get("preview") == "1", "Ready": ready, "Problems": problems, "Scope": scope,
 		"Servers": picks(servers, scope.Servers), "ServerNames": servers, "Libraries": picks(libraries, scope.Libraries), "History": history,
-		"Skipped": prev.Skipped, "NoLibrary": prev.NoLibrary, "Waiting": prev.Waiting, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
+		"Skipped": prev.Skipped, "NoLibrary": prev.NoLibrary, "Waiting": prev.Waiting, "Newest": prev.Newest, "Kept": prev.Kept, "Opts": opts, "TagUsers": picks(users, opts.TagUsers),
 		"DVR": dvr, "DVRLibraries": picks(libraries, dvr.Libraries), "DVRUsers": picks(users, dvr.Users), "DVRShows": dvrShows, "DVRLoading": !dvrReady, "HasPlex": s.eng.HasPlex(),
 		"DupesOn": s.eng.DVRDupesOn(ctx), "DupesShown": q.Get("dupes") == "1", "Dupes": dupes, "DupesReady": readyDupes(dupes), "DupeProblems": dupeProblems,
 		"Total": total, "From": f.Offset + 1, "To": f.Offset + len(rows), "Here": page(f.Offset),
@@ -413,6 +417,7 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	saved, on, asap, failed, shows := 0, 0, 0, 0, 0
+	var changed []string
 	for _, key := range r.PostForm["row"] {
 		instance, idText, ok := strings.Cut(key, "|")
 		id, err := strconv.ParseInt(idText, 10, 64)
@@ -429,8 +434,33 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		if err != nil || grace < 0 {
 			grace = newWait
 		}
-		if ruleSig(enabled, whole, people, grace) == r.PostForm.Get("was|"+key) {
+		// Left out by an older page: it keeps what it has.
+		now, err := s.st.DeleteRuleOf(r.Context(), instance, id)
+		if err != nil {
+			failed++
 			continue
+		}
+		keep := now.KeepLast
+		if n, err := strconv.Atoi(r.PostForm.Get("keep|" + key)); err == nil && n >= 0 && n <= store.MaxKeepLast {
+			keep = n
+		}
+		was := r.PostForm.Get("was|" + key)
+		if ruleSig(enabled, whole, people, grace, keep) == was {
+			continue
+		}
+		if !now.Enabled && !now.WholeSeries && len(now.Users) == 0 {
+			now.GraceMinutes = opts.NewWaitMinutes() // as the page showed it
+		}
+		// Frontarr, or another tab, changed it after this page was opened.
+		if cur := ruleSig(now.Enabled, now.WholeSeries, now.Users, now.GraceMinutes, now.KeepLast); was != "" && cur != was && (now.Enabled || now.WholeSeries || len(now.Users) > 0) {
+			changed = append(changed, now.Title)
+			continue
+		}
+		if keep != now.KeepLast {
+			if err := s.st.SetDeleteKeepLast(r.Context(), instance, id, keep); err != nil { // first, so the rule is never on without it
+				failed++
+				continue
+			}
 		}
 		if err := s.st.SaveDeleteRuleWhole(r.Context(), instance, id, people, enabled, whole, grace); err != nil {
 			failed++
@@ -459,6 +489,9 @@ func (s *Server) autoDeleteRules(w http.ResponseWriter, r *http.Request) {
 		if asap > 0 {
 			msg += " " + strconv.Itoa(asap) + " with a wait of 0 " + plural(asap, "goes", "go") + " as soon as " + plural(asap, "it has", "they have") + " been watched."
 		}
+	}
+	if len(changed) > 0 {
+		msg += " Not saved, because it was changed somewhere else since this page was opened: " + strings.Join(changed[:min(5, len(changed))], ", ") + ". It shows what is set now."
 	}
 	if failed > 0 {
 		msg += " " + strconv.Itoa(failed) + " couldn't be saved because " + plural(failed, "it is", "they are") + " no longer in Sonarr or Radarr."

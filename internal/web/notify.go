@@ -129,6 +129,8 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	data["CanSet"] = permsIn(ctx).can("settings")
 	data["HasConnections"] = len(set.Connections) > 0
 	data["Here"], data["Sections"] = s.connSections(ctx, set)
+	kinds, everything := s.eng.NoticeKinds(ctx), core.NotifyConnection{Send: core.SendAll}
+	data["AllKinds"], data["LibraryKinds"] = connApps(kinds, set, everything, false), connApps(kinds, set, everything, true)
 	if len(chans) > 0 {
 		data["DefaultChannel"] = chans[0].ID // where anything with no channel of its own goes
 	}
