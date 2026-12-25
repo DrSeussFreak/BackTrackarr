@@ -30,13 +30,16 @@ const (
 	thoroughEvery   = 7 * 24 * time.Hour
 	lowDiskMinimum  = 1 << 30
 	sizeHistoryDays = 90
+	healthLate      = 48 * time.Hour     // a nightly check has been missed
+	deepCarryOn     = 3 * 24 * time.Hour // a cut-off thorough check is picked up this long
 )
 
 // HealthReport is what the last check found and did.
 type HealthReport struct {
 	At        int64         `json:"at"`
 	Thorough  bool          `json:"thorough"`
-	LastDeep  int64         `json:"last_deep"` // last thorough check and backup test
+	LastDeep  int64         `json:"last_deep"`           // last thorough check and backup test
+	DeepFrom  int64         `json:"deep_from,omitempty"` // when a thorough check began that hasn't finished
 	Damaged   string        `json:"damaged,omitempty"`
 	Stats     store.DBStats `json:"stats"`
 	Growth    int64         `json:"growth"`      // bytes over GrowthDays
@@ -100,6 +103,9 @@ func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 	}
 }
 
+// Late reports that no check has finished for longer than a night apart.
+func (r *HealthReport) Late() bool { return time.Since(time.Unix(r.At, 0)) > healthLate }
+
 // Alerts are the problems that need a person, most serious first.
 func (e *Engine) Alerts(ctx context.Context) []string {
 	h := &e.health
@@ -145,9 +151,9 @@ func (e *Engine) LastHealth(ctx context.Context) *HealthReport {
 }
 
 // nextHealth is the next 4 a.m. at least 20 hours after the last check; a
-// first check runs a few minutes after start.
+// first check, or one that was missed, runs a few minutes after start.
 func nextHealth(last int64, now time.Time) time.Duration {
-	if last == 0 {
+	if last == 0 || now.Sub(time.Unix(last, 0)) > healthLate {
 		return 10 * time.Minute
 	}
 	t := time.Unix(last, 0).Add(20 * time.Hour)
@@ -175,9 +181,11 @@ func (e *Engine) RunHealth(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		e.Jobs.Start(ctx, "health check", func(ctx context.Context, report func(string)) error {
+		if !e.Jobs.Start(ctx, "health check", func(ctx context.Context, report func(string)) error {
 			return e.HealthCheck(ctx, false, report)
-		})
+		}) {
+			e.log.Warn("health: tonight's check didn't start, because an earlier one is still running")
+		}
 		t.Reset(nextHealth(time.Now().Unix(), time.Now()))
 	}
 }
@@ -203,6 +211,10 @@ func mb(n int64) string {
 // HealthCheck checks the database, tidies it when that is safe, and (when
 // deep, or once a week) opens every backup to test it. It never repairs
 // anything without a fresh backup first.
+//
+// The quick check comes first and is saved at once, so a thorough one that is
+// cut off (the server restarts, say) still leaves tonight's result, and the
+// next check carries on with the backups it hadn't reached.
 func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)) error {
 	h := &e.health
 	h.mu.Lock()
@@ -220,21 +232,42 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 
 	now := time.Now()
 	r := HealthReport{At: now.Unix()}
+	from := now.Unix() // backups tested since then needn't be tested again
 	if prev := e.LastHealth(ctx); prev != nil {
 		r.LastDeep = prev.LastDeep
-	}
-	r.Thorough = deep || now.Sub(time.Unix(r.LastDeep, 0)) >= thoroughEvery
-	save := func() {
-		if b, err := json.Marshal(r); err == nil {
-			_ = e.st.SetKV(context.WithoutCancel(ctx), healthReportKey, string(b))
+		if !deep && prev.DeepFrom > 0 && now.Sub(time.Unix(prev.DeepFrom, 0)) < deepCarryOn {
+			from = prev.DeepFrom
 		}
+	}
+	thorough := deep || now.Sub(time.Unix(r.LastDeep, 0)) >= thoroughEvery
+	save := func() error {
+		b, err := json.Marshal(r)
+		if err == nil {
+			err = e.st.SetKV(context.WithoutCancel(ctx), healthReportKey, string(b))
+		}
+		if err != nil {
+			return fmt.Errorf("the check's result couldn't be saved: %w", err)
+		}
+		return nil
 	}
 
 	report("checking the database")
-	if err := e.st.CheckLive(ctx, r.Thorough); err != nil {
+	err := e.st.CheckLive(ctx, false)
+	if err == nil && thorough {
+		r.DeepFrom = from
+		r.Stats, _ = e.st.DBStats(ctx)
+		r.Growth, r.GrowthDay = e.trackSize(ctx, now, r.Stats.Size)
+		if err := save(); err != nil {
+			return err
+		}
+		report("checking the database thoroughly")
+		err = e.st.CheckLive(ctx, true)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		r.Thorough, r.DeepFrom = thorough, 0
 		// Nothing is repaired or tidied from here: a damaged database is left
 		// exactly as it is, and no backup is rotated out.
 		r.Damaged = err.Error()
@@ -244,7 +277,9 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 			msg += " Your last checked backup is " + good + "."
 		}
 		e.setAlert(ctx, "db", msg+" See Health for what to do.")
-		save()
+		if serr := save(); serr != nil {
+			e.log.Error("health", "err", serr)
+		}
 		e.log.Error("health: database failed its check", "err", err)
 		return fmt.Errorf("the database failed its check: %w", err)
 	}
@@ -293,12 +328,18 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 		}
 	}
 
-	if r.Thorough {
+	if thorough {
 		list := e.st.Backups(ctx)
 		failed := 0
 		for i, b := range list {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if !deep && b.Check != nil && b.Check.At >= from {
+				if !b.Check.OK {
+					failed++
+				}
+				continue
 			}
 			report(fmt.Sprintf("testing backup %d of %d", i+1, len(list)))
 			if c := e.st.VerifyBackup(ctx, b.Path); !c.OK {
@@ -313,7 +354,7 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 				r.Did = append(r.Did, fmt.Sprintf("Opened and tested all %d backups.", len(list)))
 			}
 		}
-		r.LastDeep = now.Unix()
+		r.Thorough, r.DeepFrom, r.LastDeep = true, 0, now.Unix()
 	}
 
 	r.Stats, _ = e.st.DBStats(ctx)
@@ -329,7 +370,9 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 			r.Warnings = append(r.Warnings, "No backup since "+time.Unix(at, 0).Format("Jan 2 15:04")+", though one should be made every "+e.cfg.BackupEvery+". Press Back up now on Health, and check the log for \"backup\".")
 		}
 	}
-	save()
+	if err := save(); err != nil {
+		return err
+	}
 	report("done")
 	return nil
 }

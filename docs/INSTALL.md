@@ -334,6 +334,9 @@ around 4 a.m. local time, and a thorough one weekly:
   day stopped, and the database compacted when a quarter of it is empty
   space. A backup is always taken before compacting.
 - Weekly, every backup is opened and tested as a restore would open it.
+- If the weekly check is cut off (by a restart, say), that night's result is
+  kept, Health says so, and the next check carries on with the backups that
+  weren't tested yet. A missed night shows on Health too.
 
 If the database is damaged, nothing is repaired automatically. Imports and
 upkeep pause, a notice appears on every page, and Health names the newest

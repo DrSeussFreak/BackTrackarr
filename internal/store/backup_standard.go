@@ -628,6 +628,9 @@ func (s *Store) VerifyBackup(ctx context.Context, path string) BackupCheck {
 	} else {
 		c.OK, c.Rows = true, rows
 	}
+	if err != nil && ctx.Err() != nil {
+		return c // cut off, which says nothing about the backup
+	}
 	if b, err := json.Marshal(c); err == nil {
 		_ = s.SetKV(context.WithoutCancel(ctx), backupCheckPrefix+filepath.Base(path), string(b))
 	}

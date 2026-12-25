@@ -16,6 +16,9 @@
     </ol>
     {{else}}
     <p><span class="ok">● Healthy.</span> Last checked {{ts .At}}{{if .Thorough}} (thorough check){{end}}.</p>
+    {{if $.Checking}}<p class="muted small">A check is running now.</p>
+    {{else if .Late}}<p class="bad small">⚠ No check since then, though one should run every night. Press Check now.</p>
+    {{else if .DeepFrom}}<p class="bad small">⚠ The weekly thorough check was cut off before it finished. The next nightly check carries on with it.</p>{{end}}
     {{end}}
   {{else}}
     <p class="muted">Not checked yet. The first check runs a few minutes after start.</p>

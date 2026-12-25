@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
+	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 )
 
 func TestHealthPage(t *testing.T) {
@@ -50,4 +52,27 @@ func TestHealthPage(t *testing.T) {
 		t.Error("turning on standard backups without encryption should explain why not")
 	}
 	_ = context.Background()
+}
+
+func TestHealthPageSaysWhenChecksAreMissing(t *testing.T) {
+	_, h, st := newCardServer(t, &config.Config{WebhookToken: "hook", WatchedPercent: 80})
+	c := newClient(t, h, "10.0.0.9")
+	page := func(at time.Time, from int64) string {
+		b, _ := json.Marshal(core.HealthReport{At: at.Unix(), DeepFrom: from})
+		if err := st.SetKV(context.Background(), "health|report", string(b)); err != nil {
+			t.Fatal(err)
+		}
+		return c.get("/health").Body.String()
+	}
+	const late, cut = "No check since then", "was cut off before it finished"
+	now := time.Now()
+	if b := page(now.Add(-20*time.Hour), 0); strings.Contains(b, late) || strings.Contains(b, cut) {
+		t.Error("last night's check needs no warning")
+	}
+	if b := page(now.AddDate(0, 0, -4), 0); !strings.Contains(b, late) {
+		t.Error("four nights without a check must show")
+	}
+	if b := page(now.Add(-time.Hour), now.Add(-time.Hour).Unix()); !strings.Contains(b, cut) {
+		t.Error("a cut-off weekly check must show")
+	}
 }

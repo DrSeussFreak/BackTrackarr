@@ -114,8 +114,85 @@ func TestNextHealthIsInTheSmallHours(t *testing.T) {
 	if got := now.Add(nextHealth(now.Unix(), now)); !got.Equal(time.Date(2026, 12, 1, 4, 0, 0, 0, loc)) {
 		t.Fatalf("after a manual check: %v", got)
 	}
+	// A night was missed: it runs soon after start, at any hour.
+	if got := nextHealth(last.AddDate(0, 0, -4).Unix(), now); got != 10*time.Minute {
+		t.Fatalf("missed nights: %v", got)
+	}
 	// Long overdue: it runs soon rather than waiting for 4 a.m.
 	if got := nextHealth(last.AddDate(0, 0, -5).Unix(), time.Date(2026, 11, 29, 3, 55, 0, 0, loc)); got != 10*time.Minute {
 		t.Fatalf("overdue near 4: %v", got)
+	}
+}
+
+// The app can be stopped in the middle of the weekly check. Tonight's result
+// is kept, the page can say the rest is missing, and the next check tests
+// only the backups that one didn't reach.
+func TestCutOffHealthCheckCarriesOn(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _ := testEngine(t, newFakePlex("srvA"), &config.Config{BackupKeep: 9, BackupEvery: "1 day"})
+	if err := eng.BackupNow(ctx, noReport); err != nil {
+		t.Fatal(err)
+	}
+	first := st.Backups(ctx)[0]
+	raw, _ := os.ReadFile(first.Path)
+	ext := first.Name[strings.Index(first.Name, "."):]
+	for _, n := range []string{"20200101-000000", "20200102-000000"} {
+		os.WriteFile(filepath.Join(filepath.Dir(first.Path), "backtrackarr-"+n+ext), raw, 0o600)
+	}
+	st.DB.Exec(`UPDATE kv SET v='{"at":1,"ok":true}' WHERE k LIKE '%'||?`, first.Name)
+
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	err := eng.HealthCheck(run, false, func(msg string) {
+		if strings.HasPrefix(msg, "testing backup 2") {
+			stop()
+		}
+	})
+	if err == nil {
+		t.Fatal("it was cut off")
+	}
+	r := eng.LastHealth(ctx)
+	if r == nil || r.DeepFrom == 0 || r.LastDeep != 0 || r.Thorough || r.Stats.Size == 0 || r.Late() {
+		t.Fatalf("a cut-off check must leave tonight's result: %+v", r)
+	}
+	for _, b := range st.Backups(ctx) {
+		if b.Check != nil && !b.Check.OK {
+			t.Fatalf("a test that was cut off says nothing about the backup: %+v", b.Check)
+		}
+	}
+	var tested []string
+	if err := eng.HealthCheck(ctx, false, func(msg string) {
+		if strings.HasPrefix(msg, "testing backup") {
+			tested = append(tested, msg)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r = eng.LastHealth(ctx); r.DeepFrom != 0 || r.LastDeep == 0 || !r.Thorough {
+		t.Fatalf("finished: %+v", r)
+	}
+	if len(tested) == 0 || strings.HasPrefix(tested[0], "testing backup 1") || tested[len(tested)-1] != "testing backup 3 of 3" {
+		t.Fatalf("tested again: %q", tested)
+	}
+	if a := eng.Alerts(ctx); len(a) != 0 {
+		t.Fatalf("alerts: %q", a)
+	}
+	// Check now always tests everything.
+	tested = nil
+	if err := eng.HealthCheck(ctx, true, func(msg string) {
+		if strings.HasPrefix(msg, "testing backup") {
+			tested = append(tested, msg)
+		}
+	}); err != nil || len(tested) != 3 {
+		t.Fatalf("%v %q", err, tested)
+	}
+}
+
+func TestHealthCheckSaysWhenItCantSave(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _ := testEngine(t, newFakePlex("srvA"), &config.Config{})
+	st.DB.Exec(`CREATE TRIGGER nosave BEFORE INSERT ON kv WHEN new.k='health|report' BEGIN SELECT RAISE(ABORT,'disk trouble'); END`)
+	if err := eng.HealthCheck(ctx, false, noReport); err == nil || !strings.Contains(err.Error(), "couldn't be saved") {
+		t.Fatalf("a lost result must be reported: %v", err)
 	}
 }

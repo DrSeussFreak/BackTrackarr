@@ -61,6 +61,11 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 	if fl := s.frontarrLinkNow(ctx, false); fl.Paired || fl.Problem != "" {
 		data["Frontarr"] = fl
 	}
+	for _, j := range s.eng.Jobs.List() {
+		if j.Name == "health check" && j.Running {
+			data["Checking"] = true
+		}
+	}
 	if rep != nil && rep.GrowthDay > 0 {
 		sign := "+"
 		g := rep.Growth
