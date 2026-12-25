@@ -729,3 +729,94 @@ details.person[open] > summary { margin-bottom: 10px; }
 .permline { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; }
 .permline select { max-width: 11em; }
 table.requests td { vertical-align: top; }
+
+/* ---------- One layout for every page: heading, short intro, panels, folds ---------- */
+.head { margin: 0 0 var(--sp-3); }
+.head h1 { margin: 0; }
+.head .guide { margin-left: auto; }
+.head + p.muted { margin: 0 0 var(--sp-4); max-width: 78ch; }
+.panel > :last-child, .panel > form:last-child > :last-child, .fold > :last-child { margin-bottom: 0; }
+.panel > h2 + p, .panel > h2 + p.small { margin-top: 0; max-width: 90ch; }
+.row { margin-bottom: var(--sp-3); }
+/* A panel that folds: rare things, with what they are set to now in the summary. */
+details.panel { padding-top: 0; padding-bottom: 0; }
+details.panel > summary, details.fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; list-style: none; cursor: pointer; position: relative; padding: 14px 28px 14px 0; }
+details.panel > summary::-webkit-details-marker, details.fold > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after, details.fold > summary::after { content: ""; position: absolute; right: 6px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+details.panel[open] > summary::after, details.fold[open] > summary::after { transform: rotate(225deg); margin-top: -2px; }
+details.panel > summary > b { font-size: var(--fs-m); font-weight: 650; }
+details.panel > summary .muted, details.fold > summary .muted { margin-left: 0; }
+details.panel[open] { padding-bottom: 18px; }
+/* The same inside a panel or a form. */
+details.fold { border-top: 1px solid var(--line); margin: var(--sp-3) 0 0; }
+details.fold + details.fold { margin-top: 0; }
+details.fold > summary { padding: 10px 28px 10px 0; font-weight: 600; font-size: 14px; }
+details.fold[open] { padding-bottom: var(--sp-3); }
+/* Longer help, one tap away. */
+details.help { margin: 0 0 var(--sp-3); font-size: var(--fs-s); color: var(--muted); max-width: 90ch; }
+details.help > summary { cursor: pointer; width: fit-content; }
+details.help > summary:hover { color: var(--ink); }
+details.help p, details.help ul { margin: 6px 0; }
+.jump { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 var(--sp-4); font-size: 14px; }
+button.link.bad { color: var(--bad); }
+button.bad.ghost { color: var(--bad); }
+
+/* header: one row, menus in groups */
+@media (min-width: 761px) { header.top { flex-wrap: nowrap; gap: var(--sp-3); } header.top nav.watchnav { flex: 0 1 auto; } header.top .navsearch { margin-left: auto; } .bell { margin-left: 0; } .adminmenu { margin-left: 0; } }
+.navgroup { align-self: center; padding: 0 4px 0 10px; border-left: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; }
+.navmore .menu { min-width: 160px; right: auto; left: 0; }
+@media (max-width: 760px) {
+  header.top nav.watchnav { flex: 1 1 calc(100% - 96px); width: 0; }
+  header.top .navmore { order: 4; margin: var(--sp-1) 0 0; padding-bottom: var(--sp-2); }
+  header.top nav.adminnav { flex-basis: 100%; }
+  .navmore .menu { top: 92px; left: auto; right: var(--sp-3); }
+  .jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+}
+
+/* Removing one play is rare: with a mouse, its button shows on the row you point at. */
+@media (hover: hover) { table.playrows td:last-child button { opacity: 0; } table.playrows tr:hover td:last-child button, table.playrows td:last-child button:focus-visible { opacity: 1; } }
+
+/* Actions kept under More on a title */
+.pop .pop-body.actions { display: grid; gap: 4px; width: min(320px, calc(100vw - 32px)); padding: var(--sp-2); }
+.pop-body.actions form.inline { display: block; }
+.pop-body.actions form.inline > button, .pop-body.actions > a.btn, .pop-body.actions > button { display: block; width: 100%; text-align: left; color: var(--ink); background: transparent; border-color: transparent; }
+.pop-body.actions form.inline > button:hover, .pop-body.actions > a.btn:hover, .pop-body.actions > button:hover { background: var(--bg); }
+.pop-body.actions > details > summary { padding: 6px 12px; font-size: 14px; font-weight: 500; cursor: pointer; border-radius: var(--r-s); }
+.pop-body.actions > details > summary:hover { background: var(--bg); }
+.pop-body.actions > details[open] { padding: 0 12px 10px; border: 1px solid var(--line); border-radius: var(--r-s); }
+.pop-body.actions > details[open] > summary { padding: 6px 0; }
+
+/* Auto-delete */
+.morefilters > summary { cursor: pointer; font-size: 14px; color: var(--muted); padding: 6px 4px; }
+.morefilters[open] { flex: 1 1 100%; order: 5; }
+.morefilters .row { margin: 4px 0 0; }
+.showopts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+table.catalog tr:not(.on) .showopts { opacity: .65; }
+/* Tables that become a list of cards on a phone instead of scrolling sideways */
+@media (max-width: 760px) {
+  table.stack thead, table.catalog thead { display: none; }
+  table.stack, table.stack tbody, table.stack tr, table.stack td, table.catalog, table.catalog tbody, table.catalog tr, table.catalog td { display: block; }
+  table.stack tr, table.catalog tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.stack td, table.catalog td { border: 0; padding: 2px 0; }
+  table.stack td:empty, table.catalog td:empty { display: none; }
+  table.catalog tr.on { padding-left: 10px; border-left: 3px solid var(--accent); }
+  table.catalog tr.on td:first-child { border-left: 0; }
+  table.catalog tr:not(.on) td:nth-child(n+4) { display: none; }
+  .catalog-bar { position: static; }
+}
+
+/* Setup steps, title pages, Home */
+.step > summary .num { margin-right: 0; }
+form.whose { margin: 0 0 var(--sp-3); }
+.card .v.fit { font-size: 17px; line-height: 1.5; }
+.pop-body.actions > details { min-width: 0; }
+button.link.upd-more { padding: 2px 0; }
+@media (max-width: 760px) {
+  table.catalog tr.on td[data-h]::before { content: attr(data-h) " "; color: var(--muted); font-size: var(--fs-s); }
+  .jump a { padding-left: 0; }
+}
+@media (max-width: 640px) {
+  table.seasons td { padding-left: 4px; padding-right: 4px; }
+  table.seasons td:first-child { white-space: nowrap; }
+  table.seasons .nowrap.mono { white-space: normal; }
+}

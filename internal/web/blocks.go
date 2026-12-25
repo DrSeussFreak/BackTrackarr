@@ -271,6 +271,24 @@ func plainText(n *html.Node, noControls bool) string {
 	return b.String()
 }
 
+// summaryText is a fold's own words: its title, then what it is set to now
+// ("Limits · 20 files a day"), which the page only sets apart by its looks.
+func summaryText(n *html.Node) string {
+	var title, state strings.Builder
+	for k := n.FirstChild; k != nil; k = k.NextSibling {
+		if k.Type == html.ElementNode && k.DataAtom == atom.Span && hasClass(k, "small") {
+			state.WriteString(plainText(k, true) + " ")
+			continue
+		}
+		title.WriteString(plainText(k, true))
+	}
+	t, s := squeeze(title.String()), squeeze(state.String())
+	if t == "" || s == "" {
+		return t + s
+	}
+	return strings.TrimSuffix(t, " ·") + " · " + s
+}
+
 // headingText is a heading's own words, without its buttons and links-as-buttons.
 func headingText(n *html.Node) string {
 	var b strings.Builder
@@ -524,7 +542,7 @@ func (c *conv) block(n *html.Node, cls string) []Block {
 	case atom.Details:
 		var sum string
 		if s := find(n, func(k *html.Node) bool { return k.DataAtom == atom.Summary }); s != nil {
-			sum = squeeze(plainText(s, true))
+			sum = summaryText(s)
 		}
 		b := Block{T: "details", Text: sum, Open: hasAttr(n, "open"), ID: attr(n, "id")}
 		for k := n.FirstChild; k != nil; k = k.NextSibling {

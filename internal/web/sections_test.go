@@ -45,9 +45,10 @@ func pageJSON(t *testing.T, c *client, path string) map[string]any {
 	return out
 }
 
+// navHas: the menu bar links to path, in the bar itself or under its More.
 func navHas(body, path string) bool {
 	nav := body[strings.Index(body, `<nav class="watchnav"`):]
-	nav = nav[:strings.Index(nav, "</nav>")]
+	nav = nav[:strings.Index(nav, `<form class="navsearch`)]
 	return strings.Contains(nav, `href="`+path+`"`)
 }
 
