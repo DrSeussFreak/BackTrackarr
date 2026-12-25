@@ -357,6 +357,7 @@ var routePerms = map[string]string{
 	"POST /notifications/connection/test":   "settings",
 	"POST /notifications/discord":           "notifications",
 	"POST /notifications/discord/add":       "notifications",
+	"POST /notifications/limits":            "notifications",
 	"POST /notifications/mute":              "notifications",
 	"POST /notifications/test":              "notifications",
 

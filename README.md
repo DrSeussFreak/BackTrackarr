@@ -464,11 +464,12 @@ BackTrackarr's webhook, and BackTrackarr posts them: grabs, imports,
 upgrades, titles added or deleted, files deleted, renames, downloads that
 need you, health problems and recoveries, and app updates. Each app has its
 own channel, and any one kind of event can go to a different channel or be
-switched off. **Connect it** on that page adds the webhook to the app with
+switched off. **Connect it** under **Your apps** on that page adds the webhook to the app with
 everything switched on. A file auto-delete removes through one of these apps
 is announced by the app's own event, once.
 
-Discord channels are added by pasting a Discord webhook address, or, with a Discord
+Discord is in the menu at the top only while it has a channel or a bot, and
+otherwise under **Add connection**. Its channels are added by pasting a Discord webhook address, or, with a Discord
 bot of your own, picked from your server's channel list: BackTrackarr then
 makes the webhook itself. The bot needs only *View Channels* and *Manage
 Webhooks*; it reads no messages.

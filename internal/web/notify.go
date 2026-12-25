@@ -22,6 +22,7 @@ func (s *Server) routesNotify(admin *routeMux) {
 	admin.HandleFunc("POST /notifications/arr/hook", s.notifyArrHook)
 	admin.HandleFunc("POST /notifications/app/connect", s.notifyAppConnect)
 	admin.HandleFunc("POST /notifications/mute", s.notifyMute)
+	admin.HandleFunc("POST /notifications/limits", s.notifyLimits)
 	admin.HandleFunc("GET /api/notices", s.apiNotices)
 	s.routesNotifyConnections(admin)
 	s.routesNotices(admin)
@@ -127,7 +128,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r),
 		"HasBot": set.BotToken != "", "PickGroups": channelGroups(set.Channels, nil)}
 	data["CanSet"] = permsIn(ctx).can("settings")
-	data["HasConnections"] = len(set.Connections) > 0
+	data["Discord"] = len(set.Channels) > 0 || set.BotToken != "" // in the menu only while it is used, like the others
 	data["Here"], data["Sections"] = s.connSections(ctx, set)
 	kinds, everything := s.eng.NoticeKinds(ctx), core.NotifyConnection{Send: core.SendAll}
 	data["AllKinds"], data["LibraryKinds"] = connApps(kinds, set, everything, false), connApps(kinds, set, everything, true)
@@ -229,7 +230,7 @@ func (s *Server) notifyAppConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("tautulli webhook set from notifications")
-	s.flash(w, r, "/notifications", "Tautulli now tells BackTrackarr what happens. Switch it on below, pick its channel and tick the kinds you want.")
+	s.flash(w, r, "/notifications", "Tautulli now tells BackTrackarr what happens. Tick what to send under each place it goes.")
 }
 
 // recentNoticeRow is one of the latest notices, with its Mute button.
@@ -371,16 +372,10 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	set := s.eng.NotifySettings(ctx)
-	if h, err := strconv.Atoi(r.FormValue("digest_hour")); err == nil && h >= 0 && h < 24 {
-		set.DigestHour = h
-	}
 	on := 0
 	for _, ev := range core.NotifyEvents {
 		rule := core.NotifyRule{On: r.PostForm.Get("on|"+ev.ID) == "1", Channel: r.PostForm.Get("channel|" + ev.ID),
-			Mention: strings.TrimSpace(r.PostForm.Get("mention|" + ev.ID))}
-		if ev.PerPerson {
-			rule.People = r.PostForm["people|"+ev.ID]
-		}
+			Mention: strings.TrimSpace(r.PostForm.Get("mention|" + ev.ID)), People: set.Rules[ev.ID].People}
 		if rule.On {
 			on++
 		}
@@ -431,4 +426,34 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		msg += " " + strconv.Itoa(arrOn) + plural(arrOn, " app's", " apps'") + " own events are sent too."
 	}
 	s.flash(w, r, "/notifications", msg)
+}
+
+// notifyLimits saves what counts for every connection: the hour of the daily
+// notice, and whose plays are announced.
+func (s *Server) notifyLimits(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if err := r.ParseForm(); err != nil {
+		s.flash(w, r, "/notifications#apps", "Could not read the form.")
+		return
+	}
+	set := s.eng.NotifySettings(ctx)
+	if h, err := strconv.Atoi(r.FormValue("digest_hour")); err == nil && h >= 0 && h < 24 {
+		set.DigestHour = h
+	}
+	for _, ev := range core.NotifyEvents {
+		if !ev.PerPerson {
+			continue
+		}
+		rule, saved := set.Rules[ev.ID]
+		if !saved {
+			rule.On = core.NotifyOnByDefault(ev.ID)
+		}
+		rule.People = r.PostForm["people|"+ev.ID]
+		set.Rules[ev.ID] = rule
+	}
+	if err := s.eng.SetNotifySettings(ctx, set); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.flash(w, r, "/notifications#apps", "Saved.")
 }

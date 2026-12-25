@@ -75,7 +75,7 @@ func TestConnectionOffLeavesTheMenu(t *testing.T) {
 		i := strings.Index(p, `id="nsec-nav"`)
 		return p[i : i+strings.Index(p[i:], "</nav>")]
 	}
-	if m := menu(); strings.Contains(m, "#webhooks") || strings.Contains(m, "#telegram") || !strings.Contains(m, "#discord") {
+	if m := menu(); strings.Contains(m, "#webhooks") || strings.Contains(m, "#telegram") || strings.Contains(m, "#discord") || !strings.Contains(m, "#apps") {
 		t.Errorf("menu with nothing on: %s", m)
 	}
 	c.form("/notifications/connection", url.Values{"kind": {"webhook"}, "method": {"POST"}, "send": {"all"}})

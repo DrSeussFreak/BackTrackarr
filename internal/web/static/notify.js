@@ -62,5 +62,5 @@
     f.addEventListener("submit", (e) => { if (f.dataset.warn && f.elements.on.checked && !confirm(f.dataset.warn)) e.preventDefault(); });
   });
   // A service without a button at the top is opened from Add connection.
-  document.querySelectorAll('.nadd a, .nconn-kinds a[href="#discord"]').forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", a.hash); show(a.hash.slice(1), true); scrollTo(0, 0); }));
+  document.querySelectorAll('.nadd a, .nsec a[href="#apps"]').forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", a.hash); show(a.hash.slice(1), true); scrollTo(0, 0); }));
 })();

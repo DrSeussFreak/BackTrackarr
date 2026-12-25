@@ -4,12 +4,12 @@
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
 <nav id="nsec-nav" class="nsec-nav" aria-label="Where notifications go">
-  <a href="#backtrackarr">BackTrackarr</a><a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{range .Sections}}{{if .On}}<a href="#{{.ID}}">{{.Title}} <span>{{.On}}</span></a>{{end}}{{end}}<a href="#add">+ Add connection</a>
+  <a href="#backtrackarr">BackTrackarr</a><a href="#apps">Your apps</a>{{if .Discord}}<a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{end}}{{range .Sections}}{{if .On}}<a href="#{{.ID}}">{{.Title}} <span>{{.On}}</span></a>{{end}}{{end}}<a href="#add">+ Add connection</a>
 </nav>
 
 <div class="nsec" id="backtrackarr">
 <section class="panel">
-  <h2>In BackTrackarr</h2>
+  <h2{{if not .Channels}} id="events"{{end}}>In BackTrackarr</h2>
   <p>The <a href="/notices">notification center</a> and the Android app show every notice that is sent anywhere. Switch this on to also show the rest.</p>
   {{if .CanSet}}{{with .Here}}{{template "conn-form" .}}{{end}}{{end}}
 </section>
@@ -27,6 +27,37 @@
   </table></div>
 </section>
 {{end}}
+</div>
+
+<div class="nsec" id="apps">
+{{if .Arrs}}
+<section class="panel">
+  <h2>From your other apps</h2>
+  <p class="muted">These can tell BackTrackarr what they do. What is passed on is ticked under each place it goes.</p>
+  {{range .Arrs}}
+  <div class="nconn" id="{{if $.Channels}}app{{else}}n{{end}}-{{.Key}}">
+    <b>{{.Name}}</b>
+    {{if .App}}
+      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.{{if .CanConnect}} <button class="link" form="connect-{{.ID}}" title="Do this if its messages aren't arriving: it tells {{.Name}} what to say.">Not arriving? Connect it again</button>{{end}}</p>{{else if .CanConnect}}<p class="warn small">Nothing heard from it yet. <button class="ghost" form="connect-{{.ID}}">Connect it</button></p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
+      {{if .Address}}<details class="small"><summary>How to connect it</summary><p>{{.Steps}}</p><p><input readonly value="{{.Address}}" aria-label="Address for {{.Name}}" onfocus="this.select()" style="width:100%"></p><p class="muted">Anyone with this address can post here, so keep it private.</p></details>
+      {{else}}<p class="muted small">Sent through the webhook Plex already has, set on <a href="/setup#plex">Setup</a>. Plex only sends these with a Plex Pass.</p>{{end}}
+    {{else if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
+    {{else if eq .Hook.State "error"}}<p class="warn small">{{.Hook.Problem}}</p>
+    {{else}}<p class="warn small">{{.Name}} isn't telling BackTrackarr anything yet, so nothing can be sent. <button class="ghost" form="hook-{{.Name}}">Connect it</button></p>{{end}}
+  </div>
+  {{end}}
+</section>
+{{range .Arrs}}{{if not .App}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}{{end}}
+{{range .Arrs}}{{if .CanConnect}}<form method="post" action="/notifications/app/connect" id="connect-{{.ID}}" hidden><input type="hidden" name="app" value="{{.ID}}"></form>{{end}}{{end}}
+{{end}}
+<form method="post" action="/notifications/limits" class="panel" data-float-save="Notifications changed">
+  <h2>When, and about whom</h2>
+  <p class="muted">These count everywhere notices go.</p>
+  {{range .Events}}{{$ev := .}}{{if eq .ID "digest"}}<p><label>{{.Label}}: at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label></p>{{end}}{{end}}
+  {{if .People}}{{range .Events}}{{$ev := .}}{{if .PerPerson}}<p><label>{{.Label}}: only for<br><select name="people|{{.ID}}" multiple size="4">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select></label></p>{{end}}{{end}}
+  <p class="muted small">Pick nobody for everyone.</p>{{end}}
+  <button>Save</button>
+</form>
 </div>
 
 <div class="nsec" id="discord">
@@ -80,37 +111,28 @@
   </details>
 </section>
 
-{{if or .Channels .HasConnections}}
+{{if .Channels}}
 <form method="post" action="/notifications" class="panel" data-float-save="Notifications changed">
   <h2 id="events">What to send, and where</h2>
   <div class="scroll"><table class="stack events">
     <thead><tr><th>Send</th><th>To</th><th></th></tr></thead>
     <tbody>{{range .Events}}{{$ev := .}}<tr>
-      <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div>
-        {{if eq .ID "digest"}}<label class="small">at <select name="digest_hour">{{range $h := hourList}}<option value="{{$h}}" {{if eq $h $.DigestHour}}selected{{end}}>{{hourText $h}}</option>{{end}}</select></label>{{end}}</td>
+      <td><label class="check"><input type="checkbox" name="on|{{.ID}}" value="1" {{if .Rule.On}}checked{{end}}> <b>{{.Label}}</b></label><div class="muted small">{{.Help}}</div></td>
       <td><select name="channel|{{.ID}}" aria-label="Channel for {{.Label}}">{{range $.PickGroups}}<optgroup label="{{.Label}}">{{range .Options}}<option value="{{.Value}}" {{if (or (eq .Value $ev.Rule.Channel) (and (not $ev.Rule.Channel) (eq .Value $.DefaultChannel)))}}selected{{end}}>{{.Label}}{{if not .InUse}} (added when you save){{end}}</option>{{end}}</optgroup>{{end}}</select></td>
-      <td><details class="evmore"><summary class="small">{{if .Rule.Mention}}Mentions {{.Rule.Mention}}{{else}}{{if .PerPerson}}Mention or limit{{else}}Mention{{end}}{{end}}{{if .Rule.People}} · {{len .Rule.People}} {{if eq (len .Rule.People) 1}}person{{else}}people{{end}} only{{end}}</summary>
-        <label class="small">@mention <input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></label>
-        {{if .PerPerson}}<label class="small">Only for <select name="people|{{.ID}}" multiple size="3" aria-label="Only for these people">{{range $.People}}<option value="{{.}}" {{if inlist . $ev.Rule.People}}selected{{end}}>{{person .}}</option>{{end}}</select></label>{{end}}</details></td>
+      <td><details class="evmore"><summary class="small">{{if .Rule.Mention}}Mentions {{.Rule.Mention}}{{else}}Mention{{end}}</summary>
+        <label class="small">@mention <input name="mention|{{.ID}}" value="{{.Rule.Mention}}" size="12" placeholder="nobody" aria-label="Who to mention for {{.Label}}"></label></details></td>
     </tr>{{end}}</tbody>
   </table></div>
-  <details class="help"><summary>What to put in a mention</summary><p><code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). Under "Only for", pick nobody for everyone. The same event about the same title isn't repeated within 10 minutes.</p></details>
+  <details class="help"><summary>What to put in a mention</summary><p><code>@here</code>, <code>@everyone</code>, or a role's ID (right-click the role with Developer Mode on, Copy Role ID). The same event about the same title isn't repeated within 10 minutes.</p></details>
   {{if .Arrs}}
   <h2 id="arr">From your other apps</h2>
-  <p class="muted small">Switch on the apps you want to hear from. They need no Discord connection of their own.</p>
+  <p class="muted small">Switch on the apps whose notices go to Discord. An app nothing is heard from yet is connected under <a href="#apps">Your apps</a>.</p>
   {{range .Arrs}}{{$a := .}}
   <fieldset class="arr-notify{{if not .Rule.On}} off{{end}}" id="n-{{.Key}}">
     <input type="hidden" name="arr" value="{{.Key}}">
     <div class="row">
       <label class="check switch"><input type="checkbox" name="arr_on|{{.Key}}" value="1" {{if .Rule.On}}checked{{end}}> <span><b>{{.Name}}</b></span></label>
     </div>
-    {{if .App}}
-      {{if .LastSeen}}<p class="ok small">Last heard from {{ts .LastSeen}}.{{if .CanConnect}} <button class="link" form="connect-{{.ID}}" title="Do this if its messages aren't arriving: it tells {{.Name}} what to say.">Not arriving? Connect it again</button>{{end}}</p>{{else if .CanConnect}}<p class="warn small">Nothing heard from it yet. <button class="ghost" form="connect-{{.ID}}">Connect it</button></p>{{else if .Address}}<p class="warn small">Nothing heard from it yet.</p>{{end}}
-      {{if .Address}}<details class="small"><summary>How to connect it</summary><p>{{.Steps}}</p><p><input readonly value="{{.Address}}" aria-label="Address for {{.Name}}" onfocus="this.select()" style="width:100%"></p><p class="muted">Anyone with this address can post here, so keep it private.</p></details>
-      {{else}}<p class="muted small">Sent through the webhook Plex already has, set on <a href="/setup#plex">Setup</a>. Plex only sends these with a Plex Pass.</p>{{end}}
-    {{else if eq .Hook.State "on"}}{{if .Hook.Partial}}<p class="warn small">{{.Name}} only tells BackTrackarr about library changes so far, not grabs, health or updates. <button class="ghost" form="hook-{{.Name}}">Send everything</button></p>{{else}}<p class="ok small">{{.Name}} tells BackTrackarr everything it does.{{if .Hook.LastSeen}} Last heard from {{ts .Hook.LastSeen}}.{{end}}</p>{{end}}
-    {{else if eq .Hook.State "error"}}<p class="warn small">{{.Hook.Problem}}</p>
-    {{else}}<p class="warn small">{{.Name}} isn't telling BackTrackarr anything yet, so nothing can be sent. <button class="ghost" form="hook-{{.Name}}">Connect it</button></p>{{end}}
     <details>
       <summary class="small">What it sends, and where</summary>
       <div class="row" style="margin-top:8px">
@@ -130,8 +152,6 @@
   <button>Save</button>
   {{end}}
 </form>
-{{range .Arrs}}{{if not .App}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}{{end}}
-{{range .Arrs}}{{if .CanConnect}}<form method="post" action="/notifications/app/connect" id="connect-{{.ID}}" hidden><input type="hidden" name="app" value="{{.ID}}"></form>{{end}}{{end}}
 {{end}}
 </div>
 
@@ -164,11 +184,11 @@
 <section class="panel">
   <h2>Add connection</h2>
   <p class="muted">Pick where notices should go. Each one has its own switches for every app.</p>
-  <div class="nadd"><a href="#discord">Discord</a>{{range .Sections}}<a href="#{{.ID}}">{{if eq .Kind "webhook"}}Webhook{{else}}{{.Title}}{{end}}{{if .On}} <span class="ok small">On</span>{{else if .Rows}} <span class="muted small">Off</span>{{end}}</a>{{end}}</div>
+  <div class="nadd"><a href="#discord">Discord{{if .Discord}} <span class="ok small">On</span>{{end}}</a>{{range .Sections}}<a href="#{{.ID}}">{{if eq .Kind "webhook"}}Webhook{{else}}{{.Title}}{{end}}{{if .On}} <span class="ok small">On</span>{{else if .Rows}} <span class="muted small">Off</span>{{end}}</a>{{end}}</div>
 </section>
 </div>
 <style>
-.arr-notify .row{margin:0}.arr-notify p{margin:4px 0}.arr-notify.off>p,.arr-notify.off>details{opacity:.7}
+#apps .nconn p{margin:4px 0}.arr-notify .row{margin:0}.arr-notify p{margin:4px 0}.arr-notify.off>p,.arr-notify.off>details{opacity:.7}
 .evmore>summary{cursor:pointer;color:var(--muted);white-space:nowrap}.evmore label{display:grid;gap:3px;margin:6px 0}
 table.events td:nth-child(3){width:190px}
 .nadd{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.5rem}
@@ -176,7 +196,7 @@ table.events td:nth-child(3){width:190px}
 .nsec-nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
 .nsec-nav a{padding:.45rem 1rem;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--ink);text-decoration:none}
 .nsec-nav a.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.nsec-nav span{opacity:.7;font-size:.85em}
-.nconn{border-top:1px solid var(--line);padding:.8rem 0}.nconn-top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.nconn{border-top:1px solid var(--line);padding:.8rem 1rem}.nconn-top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
 .nconn>details,.nconn-add{margin-top:.5rem}.nconn-add{border-top:1px solid var(--line);padding-top:.8rem}
 .nconn-form{max-width:640px;margin:.6rem 0 0}:is(.nconn-form,.nconn-body,.nconn-body>div:not(.nconn-kinds),.nconn-body>details)>label:not(.check){display:block;margin:0 0 .8rem}
 :is(.nconn-form,.nconn-body,.nconn-body>div:not(.nconn-kinds),.nconn-body>details)>label:not(.check)>input,:is(.nconn-form,.nconn-body,.nconn-body>div:not(.nconn-kinds),.nconn-body>details)>label:not(.check)>textarea,:is(.nconn-form,.nconn-body,.nconn-body>div:not(.nconn-kinds),.nconn-body>details)>label:not(.check)>select{display:block;width:100%;margin-top:.25rem;box-sizing:border-box}
@@ -231,4 +251,4 @@ table.events td:nth-child(3){width:190px}
 {{define "conn-kinds"}}<div class="nconn-kinds">{{range .}}<details class="napp"><summary>{{.App}} <span class="muted small"><span class="napp-n">{{.On}}</span> of {{len .Kinds}} on</span></summary>
     <p class="napp-all" hidden><button type="button" class="ghost" data-all="1">All</button> <button type="button" class="ghost" data-all="">None</button></p>
     {{range .Kinds}}<label class="check"><input type="checkbox" name="kinds" value="{{.Key}}" {{if .On}}checked{{end}}> <span>{{.Label}}</span></label>{{end}}</details>{{end}}
-    <p class="muted small">An app that isn't sending BackTrackarr anything yet is connected under <a href="#discord">Discord</a>, in From your other apps.</p></div>{{end}}
+    <p class="muted small">An app that isn't sending BackTrackarr anything yet is connected under <a href="#apps">Your apps</a>.</p></div>{{end}}
