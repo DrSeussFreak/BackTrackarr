@@ -831,3 +831,13 @@ button.link.upd-more { padding: 2px 0; }
   table.stack.eps td { display: inline-block; margin-right: 8px; }
   table.stack.eps td:nth-child(2) { width: calc(100% - 44px); margin-right: 0; font-weight: 600; }
 }
+/* When the menu doesn't fit beside the search box (a narrow window, or larger
+   text), it gets a row of its own. layout.html sets .tworow. */
+@media (min-width: 761px) {
+  header.top .navsearch { flex-shrink: 100; }
+  header.top.tworow { flex-wrap: wrap; row-gap: 0; }
+  header.top.tworow nav.watchnav { order: 3; flex: 1 1 100%; flex-wrap: wrap; padding: var(--sp-1) 0; }
+  header.top.tworow nav.watchnav:has(+ .navmore) { flex: 0 1 auto; max-width: calc(100% - 140px); }
+  header.top.tworow .navmore { order: 4; }
+  header.top.tworow::after { content: ""; order: 2; flex: 0 0 100%; height: 0; }
+}

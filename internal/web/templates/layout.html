@@ -102,6 +102,9 @@
       <form method="post" action="/logout" class="signout"><button class="link" title="Sign out">Sign out</button></form>
     </div>
   </details>
+  <script>(function () { var h = document.querySelector("header.top"), n = h.querySelector(".watchnav"); if (!n) return;
+    function fit() { h.classList.remove("tworow"); if (n.scrollWidth > n.clientWidth + 1) h.classList.add("tworow"); }
+    fit(); if (window.ResizeObserver) { var o = new ResizeObserver(fit); o.observe(h); Array.prototype.forEach.call(n.children, function (a) { o.observe(a); }); } })();</script>
   <script>document.querySelectorAll("header .adminmenu").forEach(function (m) { document.addEventListener("click", function (e) { if (m.open && !m.contains(e.target)) m.open = false; }); document.addEventListener("keydown", function (e) { if (e.key === "Escape" && m.open) { m.open = false; m.querySelector("summary").focus(); } }); });</script>
   {{end}}
 </header>
