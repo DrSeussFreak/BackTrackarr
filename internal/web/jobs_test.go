@@ -20,7 +20,7 @@ import (
 // A template error stops a page partway, which drops its scripts. Every page
 // with a Jobs panel must render fully with a multi-file job listed.
 func TestPagesRenderWithMultiFileJob(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)

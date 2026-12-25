@@ -69,7 +69,7 @@ func TestImportPlexWaitsForWriterAndResumes(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"MediaContainer": map[string]any{"size": len(items), "Metadata": items}})
 	}))
 	defer srv.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

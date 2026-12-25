@@ -300,7 +300,7 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 	poll, back := appUpdatePoll, appReturnWait
 	appUpdatePoll, appReturnWait = time.Millisecond, 80*time.Millisecond
 	t.Cleanup(func() { registryBase = was; appUpdatePoll, appReturnWait = poll, back })
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -187,7 +187,7 @@ func testEngine(t *testing.T, f *fakePlex, cfg *config.Config) (*Engine, *store.
 	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

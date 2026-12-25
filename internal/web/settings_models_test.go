@@ -17,7 +17,7 @@ import (
 )
 
 func TestSettingsModelDropdowns(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

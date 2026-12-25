@@ -83,7 +83,7 @@ func TestConfirmTextFallsBack(t *testing.T) {
 
 // Every page the apps used to show as a website now answers as blocks.
 func TestEveryAdminPageAnswersAsBlocks(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

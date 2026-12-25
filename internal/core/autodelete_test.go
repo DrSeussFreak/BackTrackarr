@@ -75,7 +75,7 @@ func (f *fakeArr) writes() []string {
 
 func deleteEngine(t *testing.T, url string) (*Engine, *store.Store) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestPullHistorySources(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

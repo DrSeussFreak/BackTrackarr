@@ -23,7 +23,7 @@ func TestSettingsPage(t *testing.T) {
 	t.Setenv("BACKUP_KEEP", "3")
 	config.SetOverrides(nil)
 	t.Cleanup(func() { config.SetOverrides(nil) })
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSettingsAdoptPasswordAndBackup(t *testing.T) {
 	t.Setenv("BACKUP_KEEP", "4")
 	config.SetOverrides(nil)
 	t.Cleanup(func() { config.SetOverrides(nil) })
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestSettingsAdoptPasswordAndBackup(t *testing.T) {
 func TestSettingsSaveIsImmediateAndIgnoresStaleTabs(t *testing.T) {
 	config.SetOverrides(nil)
 	t.Cleanup(func() { config.SetOverrides(nil) })
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

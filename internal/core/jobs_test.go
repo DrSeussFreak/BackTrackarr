@@ -46,7 +46,7 @@ func waitJob(t *testing.T, e *Engine, id string, states ...string) JobStatus {
 
 func historyFiles(t *testing.T, n int) []ImportFile {
 	t.Helper()
-	dir := t.TempDir()
+	dir := storeDir(t)
 	out := make([]ImportFile, n)
 	for i := range out {
 		p := filepath.Join(dir, fmt.Sprintf("up%d", i))
@@ -70,7 +70,7 @@ func onlyJob(t *testing.T, e *Engine) string {
 
 // The important case: a new image restarts the app mid-import.
 func TestJobContinuesAfterRestart(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestJobContinuesAfterRestart(t *testing.T) {
 }
 
 func TestJobPauseResumeStopRemove(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ func TestJobPauseResumeStopRemove(t *testing.T) {
 }
 
 func TestJobPanicDoesNotCrashApp(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func TestJobPanicDoesNotCrashApp(t *testing.T) {
 }
 
 func TestOneBadFileDoesNotStopBatch(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)

@@ -17,7 +17,7 @@ import (
 )
 
 func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestRecsPageIgnoreRestoreAndLinks(t *testing.T) {
 }
 
 func TestRecsListPagesSortsAndBulk(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

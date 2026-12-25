@@ -48,7 +48,7 @@ func TestDiscordThroughBackTrackarr(t *testing.T) {
 	t.Cleanup(func() { core.DiscordAPI = old })
 
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80, Arr: []config.ArrInstance{{Kind: "sonarr", Name: "sonarr", URL: "http://127.0.0.1:1", APIKey: "k"}}}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

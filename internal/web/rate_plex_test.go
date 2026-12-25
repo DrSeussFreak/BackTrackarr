@@ -40,7 +40,7 @@ func TestOwnPlexOnly(t *testing.T) {
 		told <- r.Method + " " + r.URL.Path + " " + in["key"] + " " + in["what"] + " " + r.Header.Get("Authorization")
 	}))
 	defer fr.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestAStarReachesPlex(t *testing.T) {
 		}
 	}))
 	defer px.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

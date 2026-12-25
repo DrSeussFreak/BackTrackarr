@@ -53,7 +53,7 @@ func fakeTV(t *testing.T, machine, accepted, serverToken, uri string) *httptest.
 
 func plexManagerServer(t *testing.T, url, token, tv string) (*Server, *store.Store) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

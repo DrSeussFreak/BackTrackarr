@@ -18,7 +18,7 @@ import (
 // The Dangerous page shows what a purge would erase, does nothing without
 // the typed confirmation, and with it backs up first and then erases.
 func TestDangerousPurge(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)

@@ -37,7 +37,7 @@ func TestContinueWatching(t *testing.T) {
 		}
 	}))
 	defer arr.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

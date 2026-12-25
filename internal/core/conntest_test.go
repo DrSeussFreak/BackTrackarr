@@ -17,7 +17,7 @@ import (
 
 func connEngine(t *testing.T) *Engine {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

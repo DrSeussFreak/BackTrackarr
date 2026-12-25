@@ -15,7 +15,7 @@ import (
 // What the center says after changing a pair talks about both, as "they".
 func TestPairMessagesSayThey(t *testing.T) {
 	cfg := &config.Config{More: config.MoreArrs{ProwlarrURL: "http://localhost:9696", ProwlarrKey: "k"}}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -55,7 +55,7 @@ func (p *plainSink) RemoveHistory() {}
 
 func TestRemovePlaysQueuesRemovalForServices(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestRemovePlaysQueuesRemovalForServices(t *testing.T) {
 
 func TestRemovePlaysSkipsPeopleNotSentAndNonRemovers(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

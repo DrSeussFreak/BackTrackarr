@@ -14,7 +14,7 @@ import (
 // Pages read the alerts on every load. A save that waits behind another
 // writer must not make them wait too.
 func TestAlertsDontWaitForASlowSave(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

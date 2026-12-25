@@ -68,7 +68,7 @@ func TestExploreThroughBackTrackarr(t *testing.T) {
 
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80, TMDBKey: "k", TMDBURL: out.URL, TMDBImageURL: "https://image.example",
 		AniListURL: out.URL, MALClientID: "malid", MALURL: out.URL, SeerrURL: out.URL, SeerrKey: "sk"}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestExploreThroughBackTrackarr(t *testing.T) {
 // kept but never sent, and half a film isn't a play.
 func TestFrontarrWatchedOnce(t *testing.T) {
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80, PrivateLibraries: []string{"Private"}}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

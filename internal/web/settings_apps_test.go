@@ -21,7 +21,7 @@ import (
 func TestRemoveConnectedApp(t *testing.T) {
 	t.Setenv("CROSSWATCH_TOKEN", "from-the-stack") // must not come back on its own
 	ctx := context.Background()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

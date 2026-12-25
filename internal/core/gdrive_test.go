@@ -222,7 +222,7 @@ func driveEngine(t *testing.T) (*Engine, *store.Store, *fakeDrive) {
 	if err := os.WriteFile(key, []byte(strings.Repeat("ab", 32)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir := storeDir(t)
 	enc, err := store.PrepareEncryption(dir, key)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func TestDriveRejectsBadCopyAndKeepsLocal(t *testing.T) {
 }
 
 func TestDriveRefusesWithoutEncryption(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 // secret is never on the page again.
 func TestNotificationSections(t *testing.T) {
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

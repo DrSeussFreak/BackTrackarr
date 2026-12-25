@@ -29,7 +29,7 @@ func TestWarmOnlyMainHome(t *testing.T) {
 	old := warmDelay
 	warmDelay = 0
 	t.Cleanup(func() { warmDelay = old })
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

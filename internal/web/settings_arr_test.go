@@ -47,7 +47,7 @@ func TestSettingsArrOptions(t *testing.T) {
 	t.Setenv("SONARR_URL", arr.URL)
 	t.Setenv("SONARR_API_KEY", "saved-key")
 
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -63,7 +63,7 @@ func TestPullKodiAndMDBList(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestPullKodiAndMDBList(t *testing.T) {
 func TestPullKodiWrongPassword(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 401) }))
 	defer srv.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

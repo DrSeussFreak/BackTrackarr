@@ -17,7 +17,7 @@ import (
 
 func addressServer(t *testing.T, cfg *config.Config) (http.Handler, *client) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

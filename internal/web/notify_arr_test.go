@@ -17,7 +17,7 @@ import (
 // saves an app's channel, a trigger switched off, and a trigger's own channel.
 func TestNotificationsForArrEvents(t *testing.T) {
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80, Arr: []config.ArrInstance{{Kind: "sonarr", Name: "sonarr", URL: "http://127.0.0.1:1", APIKey: "k"}}}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

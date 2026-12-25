@@ -17,7 +17,7 @@ import (
 // be taken out; and its page has every app's switches.
 func TestServiceConnectionForm(t *testing.T) {
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestServiceConnectionForm(t *testing.T) {
 // saved one leaves the menu but stays under Add connection.
 func TestConnectionOffLeavesTheMenu(t *testing.T) {
 	cfg := &config.Config{WebhookToken: "hook", WatchedPercent: 80}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 // A file still inside its wait is listed with when the wait ends, unticked,
 // with its own Delete now, and the shared button is there to delete early.
 func TestWaitingFilesOnThePreview(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestWaitingFilesOnThePreview(t *testing.T) {
 // While the recorded-shows list is still loading, saving the DVR form keeps
 // the shows already ticked.
 func TestDVRFormKeepsShowsWhileLoading(t *testing.T) {
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

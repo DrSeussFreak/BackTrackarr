@@ -129,7 +129,7 @@ func newUpdStand(t *testing.T) (*updStand, *Engine) {
 	poll, back := appUpdatePoll, appReturnWait
 	appUpdatePoll, appReturnWait = time.Millisecond, 50*time.Millisecond
 	t.Cleanup(func() { appUpdatePoll, appReturnWait = poll, back })
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 
 func plexPushServer(t *testing.T, cfg *config.Config) (*store.Store, *client) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

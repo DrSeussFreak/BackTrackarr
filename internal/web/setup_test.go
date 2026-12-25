@@ -55,7 +55,7 @@ func TestSetupSignInWithPlex(t *testing.T) {
 		}
 	}))
 	defer fake.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestSetupConnectApp(t *testing.T) {
 		io.WriteString(w, `{"instanceName":"Radarr 4K"}`)
 	}))
 	defer fake.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestSetupSecondRadarrWithOptions(t *testing.T) {
 		}
 	}))
 	defer fake.Close()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

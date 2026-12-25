@@ -74,7 +74,7 @@ func (c *client) json(path string, v any) *httptest.ResponseRecorder {
 
 func newTestServer(t *testing.T, password string) (http.Handler, *store.Store) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +462,7 @@ func TestPasskeysNeedSecureAddress(t *testing.T) {
 // (cookies must not be marked Secure there), and HTTPS through a trusted
 // proxy enables passkeys for that domain.
 func TestCookiesAndOriginFollowTheRequest(t *testing.T) {
-	st, _ := store.Open(t.TempDir())
+	st, _ := store.Open(storeDir(t))
 	defer st.Close()
 	cfg := &config.Config{AdminUser: "admin", AdminPassword: "pw", SessionTTL: time.Hour, BaseURL: "https://bt.example.com", TrustProxy: true}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

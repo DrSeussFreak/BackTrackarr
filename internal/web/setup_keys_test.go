@@ -28,10 +28,10 @@ func TestSetupConnectsWithAKeyFromTheConfigFolder(t *testing.T) {
 		io.WriteString(w, `{"instanceName":"Sonarr","appName":"Sonarr"}`)
 	}))
 	defer fake.Close()
-	dir := t.TempDir()
+	dir := storeDir(t)
 	os.MkdirAll(filepath.Join(dir, "sonarr"), 0o755)
 	os.WriteFile(filepath.Join(dir, "sonarr", "config.xml"), []byte(`<Config><Port>8989</Port><ApiKey>key-from-file</ApiKey><InstanceName>Sonarr</InstanceName></Config>`), 0o600)
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

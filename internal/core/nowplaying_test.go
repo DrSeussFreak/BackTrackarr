@@ -50,7 +50,7 @@ func nowPlayingEngine(t *testing.T) (*Engine, *store.Store, *fakeSessions) {
 		json.NewEncoder(w).Encode(map[string]any{"MediaContainer": map[string]any{"size": len(f.items), "Metadata": f.items}})
 	}))
 	t.Cleanup(srv.Close)
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

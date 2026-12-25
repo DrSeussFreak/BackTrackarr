@@ -257,7 +257,7 @@ func TestWhereToWatchAndOnlyMine(t *testing.T) {
 }
 
 func TestCompressedBackup(t *testing.T) {
-	dir := t.TempDir()
+	dir := storeDir(t)
 	st, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)

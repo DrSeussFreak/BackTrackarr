@@ -56,7 +56,7 @@ func plezyServer(t *testing.T, on bool, machine string) (http.Handler, *store.St
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(px.Close)
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

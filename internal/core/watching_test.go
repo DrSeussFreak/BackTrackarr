@@ -50,7 +50,7 @@ func drainQueue(t *testing.T, st *store.Store, sink string) []*store.OutboxRow {
 
 func watchingEngine(t *testing.T, cfg *config.Config, all ...sinks.Sink) (*Engine, *store.Store) {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

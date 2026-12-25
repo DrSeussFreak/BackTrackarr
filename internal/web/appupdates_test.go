@@ -52,7 +52,7 @@ func TestAppUpdatesPage(t *testing.T) {
 	t.Setenv("RADARR_URL", app.URL)
 	t.Setenv("RADARR_API_KEY", "app-secret")
 	cfg := &config.Config{WebhookToken: "hook"}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

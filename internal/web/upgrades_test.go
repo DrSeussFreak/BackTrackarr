@@ -43,7 +43,7 @@ func TestUpgradesPanelAndSearchButton(t *testing.T) {
 	}))
 	defer arr.Close()
 	cfg := &config.Config{WebhookToken: "hook", Arr: []config.ArrInstance{{Kind: "sonarr", Name: "sonarr", URL: arr.URL, APIKey: "k"}}}
-	st, err := store.Open(t.TempDir())
+	st, err := store.Open(storeDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
