@@ -108,11 +108,11 @@ func TestSpecialsShareANumberOnThePage(t *testing.T) {
 	}
 	// Auto-delete: the old special's play says nothing about the new file.
 	r := store.DeleteRule{Kind: "series", TVDB: 5}
-	w, err := st.EpisodeWatches(ctx, r, map[int]int{17: 333})
+	w, err := st.EpisodeWatches(ctx, r, map[int]store.Special{17: {TVDB: 333}})
 	if err != nil || len(w[[2]int{0, 17}]) != 0 {
 		t.Errorf("%v %v", w, err)
 	}
-	if w, _ = st.EpisodeWatches(ctx, r, map[int]int{17: 222}); len(w[[2]int{0, 17}]) != 1 {
+	if w, _ = st.EpisodeWatches(ctx, r, map[int]store.Special{17: {TVDB: 222}}); len(w[[2]int{0, 17}]) != 1 {
 		t.Errorf("%v", w)
 	}
 }

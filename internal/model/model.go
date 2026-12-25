@@ -98,6 +98,18 @@ type Media struct {
 	ShowIDs   IDs    `json:"show_ids"`
 	PlexGUID  string `json:"plex_guid,omitempty"`
 	PlexKey   string `json:"plex_key,omitempty"`
+	Aired     string `json:"-"` // the day it aired (2006-01-02), when Plex just said so; not stored
+}
+
+// BeforeAiring reports whether a play is from well before the day something
+// aired (2006-01-02, or longer), so it can't have been a play of it. A month's
+// margin allows for early copies and dates that are a little off.
+func BeforeAiring(watched int64, aired string) bool {
+	if watched <= 0 || len(aired) < 10 {
+		return false
+	}
+	t, err := time.Parse("2006-01-02", aired[:10])
+	return err == nil && watched < t.AddDate(0, 0, -30).Unix()
 }
 
 func (m Media) Display() string {

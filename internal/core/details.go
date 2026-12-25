@@ -338,7 +338,10 @@ func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
 	var plexHit *store.PlexEntry
 	eps, _ := e.st.PlexEpisodes(ctx, m.ShowTitle)
 	for i, p := range eps {
-		if p.Season == m.Season && p.Episode == m.Episode && !(m.Season == 0 && plexIDs(p.Raw).Differs(m.IDs)) {
+		if p.Season == m.Season && p.Episode == m.Episode {
+			if m.Season == 0 && (plexIDs(p.Raw).Differs(m.IDs) || m.IDs.Empty() && m.PlexGUID == "" && e.st.PlayedBeforeAiring(ctx, m.ID, p.Released)) {
+				continue // an older special that had this number
+			}
 			plexHit = &eps[i]
 			info = plexInfo(p.Raw, p.RatingKey)
 			break

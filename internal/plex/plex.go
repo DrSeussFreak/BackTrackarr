@@ -63,6 +63,7 @@ type Metadata struct {
 	ParentIndex          int            `json:"parentIndex"`
 	Index                int            `json:"index"`
 	Year                 int            `json:"year"`
+	Aired                string         `json:"originallyAvailableAt"` // 2006-01-02
 	Duration             int64          `json:"duration"`
 	ViewOffset           int64          `json:"viewOffset"`
 	UserRating           Num            `json:"userRating"`
@@ -168,6 +169,7 @@ func ToMedia(md Metadata) (model.Media, bool) {
 	}
 	m.Title = md.Title
 	m.Year = md.Year
+	m.Aired = md.Aired
 	m.DurationS = int(md.Duration / 1000)
 	m.PlexKey = md.RatingKey
 	if strings.HasPrefix(md.GUID, "plex://") {
@@ -356,6 +358,9 @@ func (c *Client) Enrich(ctx context.Context, m *model.Media, md *Metadata) {
 			}
 			if m.Year == 0 {
 				m.Year = full.Year
+			}
+			if m.Aired == "" {
+				m.Aired = full.Aired
 			}
 			if gpKey == "" {
 				gpKey = full.GrandparentRatingKey

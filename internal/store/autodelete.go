@@ -335,10 +335,16 @@ const movieMatch = `((?1<>0 AND m.tvdb=?1) OR (?2<>0 AND m.tmdb=?2) OR (?3<>'' A
 	AND (?1=0 OR m.tvdb IS NULL OR m.tvdb=?1) AND (?2=0 OR m.tmdb IS NULL OR m.tmdb=?2)
 	AND (?3='' OR m.imdb IS NULL OR m.imdb=?3)`
 
+// Special is what Sonarr says has a special's number now.
+type Special struct {
+	TVDB  int
+	Aired string // RFC 3339 or 2006-01-02; empty when not known
+}
+
 // EpisodeWatches maps season and episode to each user's latest watch.
 // specials has the TVDB id Sonarr gives each special: a play of an older one
 // that had the same number doesn't count.
-func (s *Store) EpisodeWatches(ctx context.Context, r DeleteRule, specials map[int]int) (map[[2]int]map[string]int64, error) {
+func (s *Store) EpisodeWatches(ctx context.Context, r DeleteRule, specials map[int]Special) (map[[2]int]map[string]int64, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT m.season, m.episode, COALESCE(m.tvdb,0), lower(p.user), MAX(p.watched_at) FROM plays p JOIN media m ON m.id=p.media_id
 		WHERE m.kind='episode' AND m.season IS NOT NULL AND m.episode IS NOT NULL AND `+showMatch+` GROUP BY 1,2,3,4`, r.TVDB, r.TMDB, r.IMDB)
 	if err != nil {
@@ -353,7 +359,7 @@ func (s *Store) EpisodeWatches(ctx context.Context, r DeleteRule, specials map[i
 		if err := rows.Scan(&se, &ep, &tvdb, &user, &at); err != nil {
 			return nil, err
 		}
-		if se == 0 && tvdb != 0 && specials[ep] != 0 && specials[ep] != tvdb {
+		if sp := specials[ep]; se == 0 && (tvdb != 0 && sp.TVDB != 0 && sp.TVDB != tvdb || tvdb == 0 && model.BeforeAiring(at, sp.Aired)) {
 			continue
 		}
 		k := [2]int{se, ep}

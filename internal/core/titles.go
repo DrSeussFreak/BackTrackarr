@@ -175,7 +175,7 @@ func (e *Engine) ShowEpisodes(ctx context.Context, show, user string) ([]Episode
 	for _, r := range recorded {
 		ep := get(r.Season, r.Episode)
 		if r.Season == 0 { // an older special can have had the number of a newer one
-			for i := 1; ep.ids.Differs(r.IDs); i++ {
+			for i := 1; ep.ids.Differs(r.IDs) || r.IDs.Empty() && model.BeforeAiring(r.Last, ep.Released); i++ {
 				k := key{r.Season, r.Episode, i}
 				if all[k] == nil {
 					all[k] = &Episode{Season: r.Season, Number: r.Episode}

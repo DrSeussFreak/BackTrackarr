@@ -301,6 +301,15 @@ func (s *Store) findID(ctx context.Context, m *model.Media) (int64, error) {
 				return candidate{true, `SELECT id FROM media WHERE kind='episode' AND ` + col + `=? AND season=? AND episode=0 AND title=? LIMIT 1`, []any{v, m.Season, m.Title}}
 			}
 		}
+		byID := []candidate{
+			candidate{m.IDs.TVDB != 0, `SELECT id FROM media WHERE kind='episode' AND tvdb=? LIMIT 1`, []any{m.IDs.TVDB}},
+			candidate{m.IDs.IMDB != "", `SELECT id FROM media WHERE kind='episode' AND imdb=? LIMIT 1`, []any{m.IDs.IMDB}},
+			candidate{m.IDs.TMDB != 0, `SELECT id FROM media WHERE kind='episode' AND tmdb=? LIMIT 1`, []any{m.IDs.TMDB}},
+			candidate{m.IDs.Trakt != 0, `SELECT id FROM media WHERE kind='episode' AND trakt=? LIMIT 1`, []any{m.IDs.Trakt}},
+		}
+		if m.Season == 0 { // two specials can share a number, never an id
+			cs = append(cs, byID...)
+		}
 		if m.ShowIDs.TVDB != 0 {
 			cs = append(cs, se("show_tvdb", m.ShowIDs.TVDB))
 		}
@@ -313,11 +322,10 @@ func (s *Store) findID(ctx context.Context, m *model.Media) (int64, error) {
 		if m.ShowIDs.Trakt != 0 {
 			cs = append(cs, se("show_trakt", m.ShowIDs.Trakt))
 		}
+		if m.Season != 0 {
+			cs = append(cs, byID...)
+		}
 		cs = append(cs,
-			candidate{m.IDs.TVDB != 0, `SELECT id FROM media WHERE kind='episode' AND tvdb=? LIMIT 1`, []any{m.IDs.TVDB}},
-			candidate{m.IDs.IMDB != "", `SELECT id FROM media WHERE kind='episode' AND imdb=? LIMIT 1`, []any{m.IDs.IMDB}},
-			candidate{m.IDs.TMDB != 0, `SELECT id FROM media WHERE kind='episode' AND tmdb=? LIMIT 1`, []any{m.IDs.TMDB}},
-			candidate{m.IDs.Trakt != 0, `SELECT id FROM media WHERE kind='episode' AND trakt=? LIMIT 1`, []any{m.IDs.Trakt}},
 			// The same episode, imported by name before anything knew its ids.
 			candidate{m.ShowTitle != "" && m.Title != "" && m.Episode != 0, `SELECT id FROM media WHERE kind='episode' AND show_title=? AND season=? AND episode=? AND title=?
 				AND imdb IS NULL AND tmdb IS NULL AND tvdb IS NULL AND trakt IS NULL AND plex_guid IS NULL LIMIT 1`, []any{m.ShowTitle, m.Season, m.Episode, m.Title}},
@@ -355,7 +363,22 @@ func (s *Store) otherSpecial(ctx context.Context, m *model.Media, id int64) (boo
 		return false, nil
 	}
 	row, err := s.GetMedia(ctx, id)
-	return err == nil && m.IDs.Differs(row.IDs), err
+	if err != nil || m.IDs.Differs(row.IDs) {
+		return err == nil, err
+	}
+	return row.IDs.Empty() && row.PlexGUID == "" && s.PlayedBeforeAiring(ctx, id, m.Aired), nil
+}
+
+// PlayedBeforeAiring reports whether every play of a title is from well before
+// the given day: an entry with no ids of its own is then an older special that
+// had the number first.
+func (s *Store) PlayedBeforeAiring(ctx context.Context, id int64, aired string) bool {
+	if aired == "" {
+		return false
+	}
+	var last int64
+	err := s.q(ctx).QueryRowContext(ctx, `SELECT COALESCE(MAX(watched_at),0) FROM plays WHERE media_id=?`, id).Scan(&last)
+	return err == nil && model.BeforeAiring(last, aired)
 }
 
 var numberTitle = regexp.MustCompile(`^Episode \d+$`)

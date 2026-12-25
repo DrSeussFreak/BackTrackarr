@@ -93,10 +93,10 @@ func (e *Engine) wholeSeriesCandidate(ctx context.Context, a arrClient, r store.
 	if err := a.do(ctx, http.MethodGet, "/episode", url.Values{"seriesId": {id}}, nil, &eps); err != nil {
 		return nil, nil, err
 	}
-	specials := map[int]int{}
+	specials := map[int]store.Special{}
 	for _, ep := range eps {
 		if ep.SeasonNumber == 0 {
-			specials[ep.EpisodeNumber] = ep.TVDB
+			specials[ep.EpisodeNumber] = store.Special{TVDB: ep.TVDB, Aired: ep.AirDateUTC}
 		}
 	}
 	watches, err := e.st.EpisodeWatches(ctx, r, specials)
