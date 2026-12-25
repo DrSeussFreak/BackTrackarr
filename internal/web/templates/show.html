@@ -12,11 +12,6 @@
     <div class="hero-actions">
       {{with .Plezy}}<a class="btn" href="{{.}}" title="Opens Plezy and starts playing. Needs the Plezy app on this device." data-plezy>▶ Play in Plezy</a>{{end}}
       {{if and .Frontarr .Can.frontarr}}<a class="btn ghost" href="{{.Frontarr}}" target="_blank" rel="noopener" title="Opens this title in Frontarr, your own Plex front end.">▶ Play in Frontarr</a>{{end}}
-      {{if .CanSearch}}<form method="post" action="/arr/search" class="inline"><input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Asks Sonarr to search now. It prefers the release groups on Settings, Upgrades, once they are sent to it.">🔎 Search for releases</button></form>{{end}}
-      {{if and (not .IsSeason) (not $.Hide.watchlist)}}{{if .WatchID}}<form method="post" action="/watchlist/{{.WatchID}}/remove" class="inline"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="title" value="{{.Show}}"><button class="ghost on" title="On your watchlist. Press to take it off." data-key="w">★ On watchlist</button></form>
-      {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{.Show}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Add the show to your watchlist" data-key="w">☆ Want to watch</button></form>{{end}}{{end}}
-      {{if .Dropped}}<form method="post" action="/show/drop" class="inline"><input type="hidden" name="title" value="{{.Show}}"><input type="hidden" name="user" value="{{.User}}"><input type="hidden" name="undo" value="1"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost on" title="{{person .User}} dropped this show: no reminders about it. Press to undrop.">⊘ Dropped · Undrop</button></form>
-      {{else}}<form method="post" action="/show/drop" class="inline" onsubmit="return confirm('Drop {{.Show}} for {{person .User}}? It stops showing in Continue watching, coming soon and the calendar, and new episodes are not announced. Anything watched is still recorded. You can undrop it any time.')"><input type="hidden" name="title" value="{{.Show}}"><input type="hidden" name="user" value="{{.User}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Stop being reminded about this show">⊘ Drop show</button></form>{{end}}
       <details class="pop">
         <summary>✓ Mark as watched <span class="caret" aria-hidden="true">▾</span></summary>
         <div class="pop-body">
@@ -31,9 +26,15 @@
           </form>
         </div>
       </details>
-      {{if .Plays}}
+      {{if and (not .IsSeason) (not $.Hide.watchlist)}}{{if .WatchID}}<form method="post" action="/watchlist/{{.WatchID}}/remove" class="inline"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="title" value="{{.Show}}"><button class="ghost on" title="On your watchlist. Press to take it off." data-key="w">★ On watchlist</button></form>
+      {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{.Show}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Add the show to your watchlist" data-key="w">☆ Want to watch</button></form>{{end}}{{end}}
       <details class="pop">
-        <summary class="ghost">Mark as unwatched <span class="caret" aria-hidden="true">▾</span></summary>
+        <summary class="ghost">More <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body actions">
+      {{if .CanSearch}}<form method="post" action="/arr/search" class="inline"><input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="season" value="{{.Season}}">{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Asks Sonarr to search now. It prefers the release groups on Settings, Upgrades, once they are sent to it.">🔎 Search for releases</button></form>{{end}}
+      {{if .Plays}}
+      <details>
+        <summary>Mark as unwatched</summary>
         <div class="pop-body">
           <p>Removes every play of {{if .IsSeason}}this season{{else}}the whole show{{end}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
           <form method="get" action="/unmark" class="markform">
@@ -47,22 +48,26 @@
         </div>
       </details>
       {{end}}
-      <form method="get" class="inline">
-        <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
-        <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
-          <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
-          {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}'s plays</option>{{end}}
-        </select>
-      </form>
+      {{if .Dropped}}<form method="post" action="/show/drop" class="inline"><input type="hidden" name="title" value="{{.Show}}"><input type="hidden" name="user" value="{{.User}}"><input type="hidden" name="undo" value="1"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost on" title="{{person .User}} dropped this show: no reminders about it. Press to undrop.">⊘ Dropped · Undrop</button></form>
+      {{else}}<form method="post" action="/show/drop" class="inline" onsubmit="return confirm('Drop {{.Show}} for {{person .User}}? It stops showing in Continue watching, coming soon and the calendar, and new episodes are not announced. Anything watched is still recorded. You can undrop it any time.')"><input type="hidden" name="title" value="{{.Show}}"><input type="hidden" name="user" value="{{.User}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Stop being reminded about this show">⊘ Drop show</button></form>{{end}}
+        </div>
+      </details>
     </div>
   </div>
 </section>
 
+<form method="get" class="whose">
+  <input type="hidden" name="t" value="{{.Show}}">{{if .IsSeason}}<input type="hidden" name="s" value="{{.Season}}">{{end}}
+  <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
+    <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
+    {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}'s plays</option>{{end}}
+  </select>
+</form>
 <section class="cards">
     <div class="card"><div class="k">Episodes watched</div><div class="v">{{.Watched}} <span class="muted small">of {{.Total}}</span></div></div>
     <div class="card"><div class="k">Plays</div><div class="v">{{.Plays}}</div></div>
-    {{if .Last}}<div class="card"><div class="k">Last watched</div><div class="v small">{{ts .Last}}</div></div>{{end}}
-    {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, average of rated episodes</span></div></div>{{end}}
+    {{if .Last}}<div class="card"><div class="k">Last watched</div><div class="v fit">{{ts .Last}}</div></div>{{end}}
+    {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10</span></div><div class="small muted">average of rated episodes</div></div>{{end}}
 </section>
 {{if not .IsSeason}}{{template "titledetails" .Info}}{{end}}
 
@@ -88,7 +93,7 @@
 {{else}}
 <section class="panel">
   <h2>Seasons</h2>
-  <table class="plays">
+  <table class="plays seasons">
     <thead><tr><th>Season</th><th>Watched</th><th>Plays</th><th>Last watched</th></tr></thead>
     <tbody>
     {{range .Seasons}}

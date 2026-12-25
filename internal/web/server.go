@@ -376,7 +376,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	tm.mark("next")
 	hide := s.hidden(r)
 	home := visibleHome(s.homeLayout(r.Context(), s.homeOwner(r)), hide) // hidden sections' cards leave Home
-	data := M{"Title": "Dashboard", "Nav": "dash", "CanSearchAll": s.eng.CanSearch("show") || s.eng.CanSearch("movie"), "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
+	data := M{"Title": "Home", "Nav": "dash", "CanSearchAll": s.eng.CanSearch("show") || s.eng.CanSearch("movie"), "Next": next, "NextFor": nextFor, "Stats": stats, "StatsUpdating": updating, "Recent": recent, "Users": users, "User": user,
 		"NeedsSetup": s.cfg.PlexURL == "" || s.cfg.PlexToken == "", "Home": home, "HomeOwn": s.homeOwner(r) != "",
 		"PlexNeedsSignIn": s.plexStatus().State == plexStateSignIn}
 	tm.mark("layout")

@@ -13,9 +13,6 @@
       {{with .Plezy}}<a class="btn" href="{{.}}" title="Opens Plezy and starts playing. Needs the Plezy app on this device." data-plezy>▶ Play in Plezy</a>{{end}}
       {{if and .Frontarr .Can.frontarr}}<a class="btn ghost" href="{{.Frontarr}}" target="_blank" rel="noopener" title="Opens this title in Frontarr, your own Plex front end.">▶ Play in Frontarr</a>{{end}}
       {{if and .Can.requests (not .Can.upgrades) (not .Hide.requests)}}<a class="btn ghost" href="/requests?kind=download&amp;section={{if eq .Media.Kind "movie" "show" "episode"}}library{{end}}&amp;title={{if eq .Media.Kind "episode"}}{{.Media.ShowTitle}} S{{.Media.Season}}E{{.Media.Episode}}{{else}}{{.Media.Title}}{{if .Media.Year}} ({{.Media.Year}}){{end}}{{end}}#ask" title="Ask the admin to get this">🙋 Ask for this</a>{{end}}
-      {{if and .CanSearch .Can.upgrades}}<form method="post" action="/arr/search" class="inline">{{if eq .Media.Kind "episode"}}<input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{.Media.ShowTitle}}"><input type="hidden" name="season" value="{{.Media.Season}}"><input type="hidden" name="episode" value="{{.Media.Episode}}">{{else}}<input type="hidden" name="kind" value="movie"><input type="hidden" name="title" value="{{.Media.Title}}"><input type="hidden" name="year" value="{{.Media.Year}}">{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Asks {{if eq .Media.Kind "episode"}}Sonarr{{else}}Radarr{{end}} to search now. It prefers the release groups on Settings, Upgrades, once they are sent to it.">🔎 Search for releases</button></form>{{end}}
-      {{with .DropShow}}{{if $.Dropped}}<form method="post" action="/show/drop" class="inline"><input type="hidden" name="title" value="{{.}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="undo" value="1"><input type="hidden" name="back" value="{{$.Self}}"><button class="ghost on" title="{{person $.User}} dropped {{.}}: no reminders about it. Press to undrop.">⊘ Show dropped · Undrop</button></form>
-      {{else}}<form method="post" action="/show/drop" class="inline" onsubmit="return confirm('Drop {{.}} for {{person $.User}}? It stops showing in Continue watching, coming soon and the calendar, and new episodes are not announced. Anything watched is still recorded. You can undrop it any time.')"><input type="hidden" name="title" value="{{.}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="back" value="{{$.Self}}"><button class="ghost" title="Stop being reminded about this show">⊘ Drop show</button></form>{{end}}{{end}}
       {{if .CanMark}}
       <details class="pop">
         <summary>✓ Mark as watched <span class="caret" aria-hidden="true">▾</span></summary>
@@ -30,9 +27,38 @@
           </form>
         </div>
       </details>
+      {{end}}
+      {{if and .WatchTitle (not $.Hide.watchlist)}}
+      {{if .WatchID}}<form method="post" action="/watchlist/{{.WatchID}}/remove" class="inline"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><button class="ghost on" title="On your watchlist. Press to take it off." data-key="w">★ On watchlist</button></form>
+      {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}">{{if eq .WatchKind "movie"}}{{with .Media.IDs.IMDB}}<input type="hidden" name="imdb" value="{{.}}">{{end}}{{with .Media.IDs.TMDB}}<input type="hidden" name="tmdb" value="{{.}}">{{end}}{{else}}{{with .Media.ShowIDs.TVDB}}<input type="hidden" name="tvdb" value="{{.}}">{{end}}{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Add {{if eq .WatchKind "show"}}the show{{else}}it{{end}} to your watchlist" data-key="w">☆ Want to watch{{if eq .WatchKind "show"}} the show{{end}}</button></form>{{end}}
+      {{end}}
+      {{if .CanMark}}{{with .Checkin}}
+      <span class="checkin-on">▶ Watching now <span class="muted small">until {{clock .EndsAt}}</span></span>
+      <form method="post" action="/checkin/{{.ID}}/finish" class="inline"><input type="hidden" name="back" value="{{$.Back}}"><button title="Record it as watched now">✓ Finished</button></form>
+      <form method="post" action="/checkin/{{.ID}}/cancel" class="inline"><input type="hidden" name="back" value="{{$.Back}}"><button class="ghost" title="Stop the check-in without adding a play">Cancel check-in</button></form>
+      {{end}}{{end}}
+      {{if or (and .CanSearch .Can.upgrades) .CanMark .DropShow (and .WatchTitle (not .Hide.watchlist))}}<details class="pop">
+        <summary class="ghost">More <span class="caret" aria-hidden="true">▾</span></summary>
+        <div class="pop-body actions">
+      {{if .CanMark}}{{if not .Checkin}}<form method="post" action="/checkin" class="inline"><input type="hidden" name="id" value="{{.Media.ID}}"><input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Shows on Now playing and on Trakt or Simkl, and becomes a play when it ends" data-key="c">▶ I'm watching this now</button></form>{{end}}{{end}}
+      {{if and .WatchTitle (not .Hide.watchlist)}}<details>
+        <summary title="Put it on one of your lists">+ List</summary>
+        <div class="pop-body">
+          <p>Put {{if eq .WatchKind "show"}}{{.WatchTitle}}{{else}}this movie{{end}} on a list.</p>
+          <form method="post" action="/watchlist/add">
+            <input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}"><input type="hidden" name="back" value="{{.Back}}">
+            {{if .Lists}}<label class="small">List <select name="list">{{range .Lists}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+            <label class="small">…or a new list <input name="newlist" placeholder="e.g. Halloween" maxlength="100"></label>
+            {{else}}<label class="small">New list <input name="newlist" required placeholder="e.g. Halloween" maxlength="100"></label>{{end}}
+            <button>Add</button>
+          </form>
+        </div>
+      </details>{{end}}
+      {{if and .CanSearch .Can.upgrades}}<form method="post" action="/arr/search" class="inline">{{if eq .Media.Kind "episode"}}<input type="hidden" name="kind" value="show"><input type="hidden" name="title" value="{{.Media.ShowTitle}}"><input type="hidden" name="season" value="{{.Media.Season}}"><input type="hidden" name="episode" value="{{.Media.Episode}}">{{else}}<input type="hidden" name="kind" value="movie"><input type="hidden" name="title" value="{{.Media.Title}}"><input type="hidden" name="year" value="{{.Media.Year}}">{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Asks {{if eq .Media.Kind "episode"}}Sonarr{{else}}Radarr{{end}} to search now. It prefers the release groups on Settings, Upgrades, once they are sent to it.">🔎 Search for releases</button></form>{{end}}
+      {{if .CanMark}}
       {{if .Plays}}
-      <details class="pop">
-        <summary class="ghost">Mark as unwatched <span class="caret" aria-hidden="true">▾</span></summary>
+      <details>
+        <summary>Mark as unwatched</summary>
         <div class="pop-body">
           <p>Removes every play of this {{.Media.Kind}} from one person's history. You see what will be removed before anything changes. Plex isn't changed.</p>
           <form method="get" action="/unmark" class="markform">
@@ -46,40 +72,20 @@
       </details>
       {{end}}
       {{end}}
-      {{if and .WatchTitle (not $.Hide.watchlist)}}
-      {{if .WatchID}}<form method="post" action="/watchlist/{{.WatchID}}/remove" class="inline"><input type="hidden" name="back" value="{{.Back}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><button class="ghost on" title="On your watchlist. Press to take it off." data-key="w">★ On watchlist</button></form>
-      {{else}}<form method="post" action="/watchlist/add" class="inline"><input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}">{{if eq .WatchKind "movie"}}{{with .Media.IDs.IMDB}}<input type="hidden" name="imdb" value="{{.}}">{{end}}{{with .Media.IDs.TMDB}}<input type="hidden" name="tmdb" value="{{.}}">{{end}}{{else}}{{with .Media.ShowIDs.TVDB}}<input type="hidden" name="tvdb" value="{{.}}">{{end}}{{end}}<input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Add {{if eq .WatchKind "show"}}the show{{else}}it{{end}} to your watchlist" data-key="w">☆ Want to watch{{if eq .WatchKind "show"}} the show{{end}}</button></form>{{end}}
-      <details class="pop">
-        <summary class="ghost" title="Put it on one of your lists">+ List <span class="caret" aria-hidden="true">▾</span></summary>
-        <div class="pop-body">
-          <p>Put {{if eq .WatchKind "show"}}{{.WatchTitle}}{{else}}this movie{{end}} on a list.</p>
-          <form method="post" action="/watchlist/add">
-            <input type="hidden" name="kind" value="{{.WatchKind}}"><input type="hidden" name="title" value="{{.WatchTitle}}"><input type="hidden" name="year" value="{{.WatchYear}}"><input type="hidden" name="back" value="{{.Back}}">
-            {{if .Lists}}<label class="small">List <select name="list">{{range .Lists}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-            <label class="small">…or a new list <input name="newlist" placeholder="e.g. Halloween" maxlength="100"></label>
-            {{else}}<label class="small">New list <input name="newlist" required placeholder="e.g. Halloween" maxlength="100"></label>{{end}}
-            <button>Add</button>
-          </form>
+      {{with .DropShow}}{{if $.Dropped}}<form method="post" action="/show/drop" class="inline"><input type="hidden" name="title" value="{{.}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="undo" value="1"><input type="hidden" name="back" value="{{$.Self}}"><button class="ghost on" title="{{person $.User}} dropped {{.}}: no reminders about it. Press to undrop.">⊘ Show dropped · Undrop</button></form>
+      {{else}}<form method="post" action="/show/drop" class="inline" onsubmit="return confirm('Drop {{.}} for {{person $.User}}? It stops showing in Continue watching, coming soon and the calendar, and new episodes are not announced. Anything watched is still recorded. You can undrop it any time.')"><input type="hidden" name="title" value="{{.}}"><input type="hidden" name="user" value="{{$.User}}"><input type="hidden" name="back" value="{{$.Self}}"><button class="ghost" title="Stop being reminded about this show">⊘ Drop show</button></form>{{end}}{{end}}
         </div>
-      </details>
-      {{end}}
-      {{if .CanMark}}{{with .Checkin}}
-      <span class="checkin-on">▶ Watching now <span class="muted small">until {{clock .EndsAt}}</span></span>
-      <form method="post" action="/checkin/{{.ID}}/finish" class="inline"><input type="hidden" name="back" value="{{$.Back}}"><button title="Record it as watched now">✓ Finished</button></form>
-      <form method="post" action="/checkin/{{.ID}}/cancel" class="inline"><input type="hidden" name="back" value="{{$.Back}}"><button class="ghost" title="Stop the check-in without adding a play">Cancel check-in</button></form>
-      {{else}}
-      <form method="post" action="/checkin" class="inline"><input type="hidden" name="id" value="{{.Media.ID}}"><input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}"><button class="ghost" title="Shows on Now playing and on Trakt or Simkl, and becomes a play when it ends" data-key="c">▶ I'm watching this now</button></form>
-      {{end}}{{end}}
-      <form method="get" class="inline">
-        <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
-          <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
-          {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}'s plays</option>{{end}}
-        </select>
-      </form>
+      </details>{{end}}
     </div>
   </div>
 </section>
 
+<form method="get" class="whose">
+  <select name="user" onchange="this.form.submit()" aria-label="Whose plays">
+    <option value="all" {{if not .User}}selected{{end}}>Everyone's plays</option>
+    {{$cur := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}'s plays</option>{{end}}
+  </select>
+</form>
 <section class="cards">
   <div class="card"><div class="k">Watched</div><div class="v">{{len .Plays}}×</div></div>
   {{if .Stars}}<div class="card rate">
@@ -88,10 +94,10 @@
       <input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}">
       {{$r := .MyRating}}{{range .Stars}}<button name="rating" value="{{.}}" class="star{{if upto . $r}} on{{end}}" aria-label="Rate {{.}} of 10" title="{{.}} of 10">★</button>{{end}}
     </form>
-    <div class="small muted rate-msg" aria-live="polite">{{if $r}}<b>{{score $r}}</b> of 10{{else}}Tap a star to rate{{end}}{{if .RateTo}} · goes to {{range $i, $t := .RateTo}}{{if $i}}, {{end}}{{$t}}{{end}}{{end}}{{if $r}} · <button class="link small" name="rating" value="0" form="clear-rating">clear</button>{{end}}</div>
+    <div class="small muted rate-msg" aria-live="polite">{{if $r}}<b>{{score $r}}</b> of 10{{range .Ratings}}{{if eq .User $.RateFor}}, rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}{{end}}{{end}}{{else}}Tap a star to rate{{end}}{{if .RateTo}} · goes to {{range $i, $t := .RateTo}}{{if $i}}, {{end}}{{$t}}{{end}}{{end}}{{if $r}} · <button class="link small" name="rating" value="0" form="clear-rating">clear</button>{{end}}</div>
     <form method="post" action="/title/{{.Media.ID}}/rate" id="clear-rating" hidden><input type="hidden" name="user" value="{{.RateFor}}"><input type="hidden" name="back" value="{{.Back}}"></form>
   </div>{{end}}
-  {{range .Ratings}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10, rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}</span></div></div>{{end}}
+  {{range .Ratings}}{{if not (and $.Stars (eq .User $.RateFor))}}<div class="card"><div class="k">{{person .User}}'s rating</div><div class="v">{{score .Rating}} <span class="muted small">of 10</span></div><div class="small muted">rated {{ts .At}}{{with ratedfrom .Source}}, from {{.}}{{end}}</div></div>{{end}}{{end}}
   {{if and (not .Ratings) (not .Stars)}}<div class="card"><div class="k">Rating</div><div class="v none">No rating yet</div></div>{{end}}
 </section>
 
