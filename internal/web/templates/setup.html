@@ -99,7 +99,7 @@
   <p class="small"><a href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer">Download Netflix history ↗</a> · <a href="https://www.amazon.com/hz/privacy-central/data-requests/preview.html" target="_blank" rel="noopener noreferrer">Request Amazon data ↗</a> · then upload the file on <a href="/streaming">Streaming</a>.</p>
 </details>
 
-<details class="panel step"{{if eq .Next 6}} open{{end}}>
+<details class="panel step" id="extras">
   <summary>{{if .KeysSet}}<span class="num done">✓</span>{{else}}<span class="num">6</span>{{end}} <b>Optional extras</b> <span class="muted small">{{if .KeysSet}}{{.KeysSet}} added{{else}}add only what you use{{end}}</span></summary>
   <p class="muted small">Each link opens the page with your key.</p>
   <form method="post" action="/settings" autocomplete="off">

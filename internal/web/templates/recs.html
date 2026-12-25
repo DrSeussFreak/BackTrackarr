@@ -4,7 +4,8 @@
 
 <section class="panel">
   {{if not .Providers}}
-    <p class="warn">Set <code>GEMINI_API_KEY</code> (Gemini), <code>OPENAI_API_KEY</code> (OpenAI) and/or <code>ANTHROPIC_API_KEY</code> (Claude) to get recommendations.</p>
+    <div class="empty compact"><b>Add an AI service first</b><p>Gemini has a free key and is asked first. OpenAI and Claude work too.</p>{{if .Can.settings}}<div class="row"><a class="btn" href="/setup#extras">Add a key</a></div>{{end}}</div>
+    <p class="muted small">Or set <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code>.</p>
   {{else}}
   <form method="post" action="/recs" id="rec-form">
     <div class="row">

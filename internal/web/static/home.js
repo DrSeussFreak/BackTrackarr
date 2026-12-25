@@ -163,6 +163,7 @@
 
   start.addEventListener("click", begin);
   addStart?.addEventListener("click", () => {
+    addStart.closest("details")?.removeAttribute("open");
     begin();
     setGallery(true);
     bar.scrollIntoView({ block: "nearest" });

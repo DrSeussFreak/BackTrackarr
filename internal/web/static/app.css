@@ -820,3 +820,7 @@ button.link.upd-more { padding: 2px 0; }
   table.seasons td:first-child { white-space: nowrap; }
   table.seasons .nowrap.mono { white-space: normal; }
 }
+.pop-body.actions > details > summary { list-style: none; }
+.pop-body.actions > details > summary::-webkit-details-marker { display: none; }
+.pop-body.actions > details > summary::after { content: " ›"; color: var(--muted); }
+@media (max-width: 640px) { .pop.end .pop-body { right: var(--sp-3); } }
