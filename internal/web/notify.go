@@ -23,6 +23,7 @@ func (s *Server) routesNotify(admin *routeMux) {
 	admin.HandleFunc("POST /notifications/app/connect", s.notifyAppConnect)
 	admin.HandleFunc("POST /notifications/mute", s.notifyMute)
 	admin.HandleFunc("GET /api/notices", s.apiNotices)
+	s.routesNotifyConnections(admin)
 	s.routesNotices(admin)
 	s.registerUpgrades(admin)
 	s.registerAppUpdates(admin)
@@ -125,6 +126,9 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	data := M{"Title": "Notifications", "Nav": "notifications", "Channels": chans, "Picks": picks, "Recent": s.recentNoticeRows(ctx), "Events": events, "Arrs": arrs,
 		"DigestHour": set.DigestHour, "People": s.knownUsers(ctx), "HasBase": s.cfg.BaseURL != "", "Flash": takeFlash(w, r),
 		"HasBot": set.BotToken != "", "PickGroups": channelGroups(set.Channels, nil)}
+	data["CanSet"] = permsIn(ctx).can("settings")
+	data["HasConnections"] = len(set.Connections) > 0
+	data["Here"], data["Sections"] = s.connSections(ctx, set)
 	if len(chans) > 0 {
 		data["DefaultChannel"] = chans[0].ID // where anything with no channel of its own goes
 	}
@@ -378,6 +382,9 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		if rule.On {
 			on++
 		}
+		if rule.On { // ticked again: that undoes a mute
+			delete(set.Muted, "event|"+ev.ID)
+		}
 		set.Rules[ev.ID] = rule
 	}
 	// Each instance's own events. Only instances the form carried change.
@@ -393,12 +400,16 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		a := core.ArrNotify{On: r.PostForm.Get("arr_on|"+name) == "1", Channel: r.PostForm.Get("arr_channel|" + name),
 			Mention: strings.TrimSpace(r.PostForm.Get("arr_mention|" + name)), Triggers: map[string]core.ArrTriggerRule{}}
 		if !valid[a.Channel] {
-			a.Channel, a.On = "", false
+			// Without Discord, "on" still counts for the connections.
+			a.Channel, a.On = "", a.On && len(valid) == 0 && len(set.Connections) > 0
 		}
 		for _, t := range s.eng.SenderTriggers(ctx, name) {
 			tr := core.ArrTriggerRule{Off: r.PostForm.Get("arr_t|"+name+"|"+t.ID) != "1", Channel: r.PostForm.Get("arr_tc|" + name + "|" + t.ID)}
 			if !valid[tr.Channel] {
 				tr.Channel = ""
+			}
+			if !tr.Off {
+				delete(set.Muted, name+"|"+t.ID)
 			}
 			if tr.Off || tr.Channel != "" {
 				a.Triggers[t.ID] = tr

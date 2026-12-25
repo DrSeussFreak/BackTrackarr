@@ -421,8 +421,21 @@ one of the few things that makes Plex act; it changes nobody's watch history.
 
 ## Notifications
 
-The Notifications page posts to Discord when things happen: a watch, a new
-episode, an alert, a failed job. Each kind goes to the channel you choose.
+The Notifications page sends messages when things happen: a watch, a new
+episode, an alert, a failed job. It has a section for each place they can go:
+
+- **BackTrackarr**: its own notification center and the Android app.
+- **Discord**: each kind goes to the channel you choose.
+- **Webhooks**: JSON to any address by POST or PUT, with a user name and
+  password or your own headers. It has the fields Sonarr's and Radarr's
+  webhook sends (`eventType`, `instanceName`, `applicationUrl`, and for their
+  events everything they sent), plus `notice` with the title, message and link.
+- **Apprise**: your own Apprise API server, with a configuration key and tags,
+  or with stateless URLs.
+- **Telegram**: a bot of your own, to a chat, group or topic.
+
+Webhooks, Apprise and Telegram each send the same as Discord, everything, or
+only the kinds you pick, and each has a **Test** button.
 
 Sonarr, Radarr and Whisparr can also report through BackTrackarr rather than
 each having its own Discord connection. They send their events to
@@ -434,7 +447,7 @@ switched off. **Connect it** on that page adds the webhook to the app with
 everything switched on. A file auto-delete removes through one of these apps
 is announced by the app's own event, once.
 
-Channels are added by pasting a Discord webhook address, or, with a Discord
+Discord channels are added by pasting a Discord webhook address, or, with a Discord
 bot of your own, picked from your server's channel list: BackTrackarr then
 makes the webhook itself. The bot needs only *View Channels* and *Manage
 Webhooks*; it reads no messages.

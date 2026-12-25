@@ -9,15 +9,16 @@ import (
 // NoticeLog is one line of what happened to a notice: so "why didn't that
 // arrive?" has an answer on the Notifications page.
 type NoticeLog struct {
-	ID      int64  `json:"id"`
-	At      int64  `json:"at"`             // when it came in
-	Done    int64  `json:"done,omitempty"` // when it was sent, or given up on
-	Title   string `json:"title"`
-	From    string `json:"from"`
-	Channel string `json:"channel,omitempty"`
-	Status  string `json:"status"` // waiting | sent | not sent
-	Why     string `json:"why,omitempty"`
-	Mute    string `json:"mute,omitempty"` // the rule it came under; see Notice.mute
+	ID      int64        `json:"id"`
+	At      int64        `json:"at"`             // when it came in
+	Done    int64        `json:"done,omitempty"` // when it was sent, or given up on
+	Title   string       `json:"title"`
+	From    string       `json:"from"`
+	Channel string       `json:"channel,omitempty"`
+	Status  string       `json:"status"` // waiting | sent | not sent
+	Why     string       `json:"why,omitempty"`
+	Also    []NoticeAlso `json:"also,omitempty"` // the other places it went
+	Mute    string       `json:"mute,omitempty"` // the rule it came under; see Notice.mute
 
 	// The notice itself, for its page in the notification center.
 	Description string      `json:"desc,omitempty"`

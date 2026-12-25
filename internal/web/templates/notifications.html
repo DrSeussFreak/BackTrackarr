@@ -1,24 +1,36 @@
 {{define "content"}}
 <div class="head"><h1>Notifications</h1></div>
-<p class="muted">Messages to Discord when things happen: someone watches something, a new episode arrives, something needs attention, and everything Sonarr and Radarr do. Each kind can go to its own channel and @mention someone, as Notifiarr does, but BackTrackarr posts straight to Discord: nothing passes through anyone else.</p>
+<p class="muted">Messages when things happen: someone watches something, a new episode arrives, something needs attention, and everything your apps do. Pick a place below to set up what goes there. It all goes straight from BackTrackarr, with nobody in between.</p>
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
+<nav id="nsec-nav" class="nsec-nav" aria-label="Where notifications go">
+  <a href="#backtrackarr">BackTrackarr</a><a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{range .Sections}}<a href="#{{.ID}}">{{.Title}}{{with len .Rows}} <span>{{.}}</span>{{end}}</a>{{end}}
+</nav>
+
+<div class="nsec" id="backtrackarr">
+<section class="panel">
+  <h2>In BackTrackarr</h2>
+  <p>The <a href="/notices">notification center</a> and the BackTrackarr app on Android show every notice that is sent anywhere. Switch this on to also show kinds you send nowhere else.</p>
+  {{if .CanSet}}{{with .Here}}{{template "conn-form" .}}{{end}}{{end}}
+</section>
 {{if .Recent}}
 <section class="panel" id="recent">
   <h2>What happened to the latest notices</h2>
   <p class="small"><a href="/notices">Open the notification center</a> to dismiss notices, pause a kind for a while, or see every app's kinds in one place.</p>
-  <p class="muted small">Newest first. If something didn't arrive in Discord, find it here: it says whether it was sent, how long it took, or why it wasn't. Too many of one kind? Press <b>Mute this kind</b> beside it.</p>
+  <p class="muted small">Newest first. If something didn't arrive, find it here: it says whether it was sent, how long it took, or why it wasn't. Too many of one kind? Press <b>Mute this kind</b> beside it.</p>
   <div class="scroll" style="max-height:22rem"><table>
     <thead><tr><th>When</th><th>What</th><th>From</th><th>To</th><th>Result</th><th></th></tr></thead>
     <tbody>{{range .Recent}}<tr>
-      <td class="nowrap small">{{ts .At}}</td><td>{{.Title}}</td><td class="small">{{.From}}</td><td class="small">{{.Channel}}</td>
+      <td class="nowrap small">{{ts .At}}</td><td>{{.Title}}</td><td class="small">{{.From}}</td><td class="small">{{.Channel}}{{range .Also}}<div>{{.Name}}{{if eq .Status "not sent"}} <span class="bad">not sent{{with .Why}}: {{.}}{{end}}</span>{{else if eq .Status "waiting"}} <span class="warn">waiting</span>{{end}}</div>{{end}}</td>
       <td class="small">{{if eq .Status "sent"}}<span class="ok">Sent{{if gt .Took 5}}, after {{.Took}} seconds{{end}}</span>{{else if eq .Status "waiting"}}<span class="warn">Waiting to go{{with .Why}}: {{.}}{{end}}</span>{{else}}<span class="bad">Not sent</span>{{with .Why}}: {{.}}{{end}}{{end}}</td>
       <td class="nowrap">{{if .Ok}}<form method="post" action="/notifications/mute" class="inline"><input type="hidden" name="mute" value="{{.Mute}}">{{if .Muted}}<input type="hidden" name="off" value="0"><button class="ghost small" title="{{.Kind}} is muted">Turn back on</button>{{else}}<input type="hidden" name="off" value="1"><button class="ghost small" title="Stop sending &ldquo;{{.Kind}}&rdquo; from {{.From}}">Mute this kind</button>{{end}}</form>{{end}}</td>
     </tr>{{end}}</tbody>
   </table></div>
 </section>
 {{end}}
+</div>
 
+<div class="nsec" id="discord">
 <section class="panel">
   <h2>Discord channels</h2>
   {{if .Channels}}
@@ -65,7 +77,7 @@
   {{end}}
 </section>
 
-{{if .Channels}}
+{{if or .Channels .HasConnections}}
 <form method="post" action="/notifications" class="panel" data-float-save="Notifications changed">
   <h2 id="events">What to send, and where</h2>
   <div class="scroll"><table>
@@ -115,4 +127,74 @@
 {{range .Arrs}}{{if not .App}}<form method="post" action="/notifications/arr/hook" id="hook-{{.Name}}" hidden><input type="hidden" name="instance" value="{{.Name}}"></form>{{end}}{{end}}
 {{range .Arrs}}{{if .CanConnect}}<form method="post" action="/notifications/app/connect" id="connect-{{.ID}}" hidden><input type="hidden" name="app" value="{{.ID}}"></form>{{end}}{{end}}
 {{end}}
+</div>
+
+{{range .Sections}}
+<div class="nsec" id="{{.ID}}">
+<section class="panel">
+  <h2>{{.Title}}</h2>
+  {{if eq .Kind "webhook"}}<p class="muted">Posts JSON to any address, as Sonarr's and Radarr's own webhook does. Events from those apps keep every field they sent, so whatever reads their webhooks can read these.</p>
+  {{else if eq .Kind "apprise"}}<p class="muted">Hands notices to your own <a href="https://github.com/caronc/apprise-api" target="_blank" rel="noopener noreferrer">Apprise API ↗</a> server, which can pass them on to over a hundred services, such as email, Slack, Pushover and ntfy.</p>
+  {{else}}<ol class="muted">
+    <li>In Telegram, write to <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather ↗</a>, send <code>/newbot</code>, and copy the token it gives you.</li>
+    <li>Send your new bot any message, or add it to a group and write something there.</li>
+    <li>Add it below. Leave the chat ID empty and BackTrackarr finds it.</li>
+  </ol>{{end}}
+  {{$sec := .ID}}{{range .Rows}}
+  <div class="nconn">
+    <div class="nconn-top"><div><b>{{.Name}}</b> {{if .On}}<span class="ok small">● On</span>{{else}}<span class="muted small">Off</span>{{end}}
+      <div class="muted small">{{.Sends}}{{if $.CanSet}}{{with .Host}} to {{.}}{{end}}{{with .ChatID}} to chat {{.}}{{end}}{{end}}</div>
+      {{if ge .Failing 6}}<div class="bad small">Paused: {{.Failing}} failed in a row. Fix its settings, then press Test. It is also tried again by itself every 10 minutes.</div>{{else if .Failing}}<div class="warn small">The last {{.Failing}} failed.</div>{{end}}</div>
+      {{if $.CanSet}}<div class="nowrap"><form method="post" action="/notifications/connection/test" class="inline"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="section" value="{{$sec}}"><button class="ghost">Test</button></form>
+      <form method="post" action="/notifications/connection/remove" class="inline" onsubmit="return confirm(this.dataset.ask)" data-ask="Remove {{.Name}}?"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="section" value="{{$sec}}"><button class="ghost">Remove</button></form></div>{{end}}</div>
+    {{if $.CanSet}}<details><summary>Change</summary>{{template "conn-form" .}}</details>{{end}}
+  </div>{{end}}
+  {{if $.CanSet}}<details class="nconn-add"{{if not .Rows}} open{{end}}><summary>Add {{if eq .Kind "webhook"}}a webhook{{else if eq .Kind "apprise"}}an Apprise server{{else}}a Telegram bot{{end}}</summary>{{template "conn-form" .Blank}}</details>{{else if not .Rows}}<p class="muted">None yet. Adding one takes the Settings permission.</p>{{end}}
+</section>
+</div>
+{{end}}
+<style>
+.nsec-nav{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem}
+.nsec-nav a{padding:.45rem 1rem;border:1px solid var(--line);border-radius:var(--r-pill);color:var(--ink);text-decoration:none}
+.nsec-nav a.on{background:var(--accent);border-color:var(--accent);color:#1c1c1a}.nsec-nav span{opacity:.7;font-size:.85em}
+.nconn{border-top:1px solid var(--line);padding:.8rem 0}.nconn-top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.nconn>details,.nconn-add{margin-top:.5rem}.nconn-add{border-top:1px solid var(--line);padding-top:.8rem}
+.nconn-form{max-width:640px;margin:.6rem 0 0}.nconn-form>label:not(.check){display:block;margin:0 0 .8rem}
+.nconn-form>label:not(.check)>input,.nconn-form>label:not(.check)>textarea,.nconn-form>label:not(.check)>select{display:block;width:100%;margin-top:.25rem;box-sizing:border-box}
+.nconn-form>label.check{display:flex;margin:0 0 .8rem}.nconn-form .muted{font-weight:400}
+.nconn-kinds{margin:0 0 .9rem}.nconn-kinds details{border-top:1px solid var(--line);padding:.4rem 0}.nconn-kinds .check{display:flex;margin:.3rem 0 .3rem 1rem}
+</style>
+<script src="{{asset "notify.js"}}" defer></script>
+{{end}}
+
+{{define "conn-form"}}
+<form method="post" action="/notifications/connection" class="nconn-form" autocomplete="off">
+  <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
+  {{if ne .Kind "backtrackarr"}}<label>Name <input name="name" value="{{.Name}}" placeholder="{{if eq .Kind "webhook"}}Webhook{{else if eq .Kind "apprise"}}Apprise{{else}}Telegram{{end}}"></label>{{end}}
+  <label class="check"><input type="checkbox" name="on" value="1" {{if .On}}checked{{end}}> <span>{{if eq .Kind "backtrackarr"}}Show notices here even when they go nowhere else{{else}}On{{end}}</span></label>
+  {{if eq .Kind "webhook"}}
+  <label>Webhook URL <input name="url" type="password" autocomplete="new-password" placeholder="{{if .New}}https://example.com/webhook{{else}}Saved. Leave empty to keep it{{end}}" {{if .New}}required{{end}}></label>
+  <label>Method <select name="method"><option>POST</option><option {{if eq .Method "PUT"}}selected{{end}}>PUT</option></select></label>
+  {{else if eq .Kind "apprise"}}
+  <label>Server URL <input name="url" inputmode="url" value="{{.URL}}" placeholder="http://localhost:8000" autocapitalize="off" spellcheck="false" required></label>
+  <label>Configuration key <span class="muted small">The key you saved your services under in Apprise.</span><input name="config_key" value="{{.ConfigKey}}" pattern="[a-z0-9\-]*" autocapitalize="off" spellcheck="false"></label>
+  <label>Or stateless URLs <span class="muted small">Apprise addresses, separated by commas. Use these or a key, not both.</span><input name="stateless" type="password" autocomplete="new-password" placeholder="{{if .Stateless}}Saved. Leave empty to keep them{{end}}"></label>
+  <label>Notification type <select name="type"><option value="">Match each notice</option><option value="info" {{if eq .Type "info"}}selected{{end}}>Info</option><option value="success" {{if eq .Type "success"}}selected{{end}}>Success</option><option value="warning" {{if eq .Type "warning"}}selected{{end}}>Warning</option><option value="failure" {{if eq .Type "failure"}}selected{{end}}>Failure</option></select></label>
+  <label>Tags <span class="muted small">Only notify services with these tags. Works with a key only.</span><input name="tags" value="{{.Tags}}"></label>
+  {{else if eq .Kind "telegram"}}
+  <label>Bot token <input name="bot_token" type="password" autocomplete="new-password" placeholder="{{if .New}}123456789:AAE…{{else}}Saved. Leave empty to keep it{{end}}" {{if .New}}required{{end}}></label>
+  <label>Chat ID <span class="muted small">Leave empty to use the chat that last wrote to the bot.</span><input name="chat_id" value="{{.ChatID}}"></label>
+  <label>Topic ID <span class="muted small">Only for a group with topics.</span><input name="topic_id" inputmode="numeric" value="{{.Topic}}"></label>
+  <label class="check"><input type="checkbox" name="silent" value="1" {{if .Silent}}checked{{end}}> <span>Send silently, without a sound</span></label>
+  <label class="check"><input type="checkbox" name="app_name" value="1" {{if .AppName}}checked{{end}}> <span>Put "BackTrackarr" before the title</span></label>
+  {{end}}
+  {{if or (eq .Kind "webhook") (eq .Kind "apprise")}}
+  <label>User name <span class="muted small">Only if it asks for one.</span><input name="username" value="{{.Username}}" autocomplete="off"></label>
+  <label>Password <input name="password" type="password" autocomplete="new-password" placeholder="{{if .Password}}Saved. Leave empty to keep it{{end}}"></label>
+  {{end}}
+  {{if eq .Kind "webhook"}}<label>Headers <span class="muted small">One per line, like <code>X-Name: value</code>.</span><textarea name="headers" rows="2" spellcheck="false">{{.Headers}}</textarea></label>{{end}}
+  <label>What to send <select name="send"><option value="same">The same as Discord</option><option value="all" {{if eq .Send "all"}}selected{{end}}>Everything</option><option value="pick" {{if eq .Send "pick"}}selected{{end}}>Only what I pick</option></select></label>
+  <div class="nconn-kinds">{{range .Apps}}<details><summary>{{.App}}{{if .On}} <span class="ok small">{{.On}} picked</span>{{end}}</summary>{{range .Kinds}}<label class="check"><input type="checkbox" name="kinds" value="{{.Key}}" {{if .On}}checked{{end}}> <span>{{.Label}}</span></label>{{end}}</details>{{end}}</div>
+  <button>Save</button>
+</form>
 {{end}}

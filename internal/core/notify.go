@@ -86,6 +86,10 @@ type NotifySettings struct {
 	// BotToken lets BackTrackarr read your Discord servers' channels, so a
 	// channel is picked from a list rather than pasted. A secret.
 	BotToken string `json:"bot_token,omitempty"`
+	// Connections are the other places notices go; see notify_connections.go.
+	Connections []NotifyConnection `json:"connections,omitempty"`
+	// Muted kinds go to no connection, whatever each one picked.
+	Muted map[string]bool `json:"muted,omitempty"`
 }
 
 const (
@@ -169,7 +173,12 @@ type Notice struct {
 	logID  int64    // its line in the recent-notices log
 	mute   string   // the rule it came under, for the Mute button: "app:x|trigger", "Sonarr|grab" or "event|watched"
 	repeat []string // what it announces, one key each: when all were announced lately, it is a repeat
-	silent bool     // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
+	raw    []byte   // what a Sonarr, Radarr or Whisparr sent, for a webhook to pass on
+	// noMain: switched off under Discord, so only its connections get it.
+	noMain  bool
+	to      string // the connection it is queued for, "" for Discord
+	ownLine bool   // that connection is the first place it went, so its log line is about it
+	silent  bool   // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
 }
 
 type notifier struct {
@@ -197,7 +206,7 @@ func (nt *notifier) init() {
 
 // errTryLater: Discord asked to wait or couldn't be reached. The notice is
 // kept and tried again; it isn't the channel's fault.
-var errTryLater = errors.New("Discord is busy or unreachable")
+var errTryLater = errors.New("it will be tried again")
 
 const (
 	notifyKeepTrying = 15 * time.Minute // how long one notice is retried before it is given up on
@@ -219,8 +228,13 @@ func (e *Engine) Notify(n Notice) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ch, _, why := e.noticeRoute(ctx, n, "")
-	if ch == nil {
+	conns := e.connectionsFor(e.NotifySettings(ctx), n)
+	var ch *NotifyChannel
+	why := ""
+	if !n.noMain {
+		ch, _, why = e.noticeRoute(ctx, n, "")
+	}
+	if ch == nil && len(conns) == 0 {
 		if why != "" { // switched on, but nowhere to go
 			e.logNotice(ctx, n, "", "not sent", why)
 		}
@@ -235,34 +249,50 @@ func (e *Engine) Notify(n Notice) {
 		}
 		n.silent = q.Silent
 	}
-	if n.Dedupe != "" {
-		e.notes.mu.Lock()
-		last, seen := e.notes.recent[n.Event+"|"+n.Dedupe]
-		if seen && time.Since(last) < notifyCooldown {
-			e.notes.mu.Unlock()
-			return
+	var logID int64
+	if ch != nil && (n.Dedupe == "" || !e.sentLately(n.Event+"|"+n.Dedupe)) {
+		logID = e.logNotice(ctx, n, ch.Name, "waiting", "")
+		n.logID = logID
+		if !e.queueFor(ch.ID, n) {
+			e.updateNotice(ctx, n.logID, "not sent", "Too many at once for this channel, so this one was dropped")
 		}
-		e.notes.recent[n.Event+"|"+n.Dedupe] = time.Now()
-		for k, t := range e.notes.recent {
-			if time.Since(t) > notifyCooldown {
-				delete(e.notes.recent, k)
-			}
-		}
-		e.notes.mu.Unlock()
 	}
+	e.alsoSend(ctx, n, conns, logID)
+}
+
+// sentLately says whether the same thing went out within the cooldown, and
+// remembers it from now on.
+func (e *Engine) sentLately(key string) bool {
 	e.notes.mu.Lock()
-	q := e.notes.queues[ch.ID]
+	defer e.notes.mu.Unlock()
+	if last, seen := e.notes.recent[key]; seen && time.Since(last) < notifyCooldown {
+		return true
+	}
+	e.notes.recent[key] = time.Now()
+	for k, t := range e.notes.recent {
+		if time.Since(t) > notifyCooldown {
+			delete(e.notes.recent, k)
+		}
+	}
+	return false
+}
+
+// queueFor hands a notice to one channel's or connection's sender. false: a
+// flood, so it is dropped rather than holding anything up.
+func (e *Engine) queueFor(id string, n Notice) bool {
+	e.notes.mu.Lock()
+	q := e.notes.queues[id]
 	if q == nil {
 		q = make(chan Notice, 500)
-		e.notes.queues[ch.ID] = q
+		e.notes.queues[id] = q
 		go e.sendNotices(q)
 	}
 	e.notes.mu.Unlock()
-	n.logID = e.logNotice(ctx, n, ch.Name, "waiting", "")
 	select {
 	case q <- n:
-	default: // a flood: drop rather than hold anything up
-		e.updateNotice(ctx, n.logID, "not sent", "Too many at once for this channel, so this one was dropped")
+		return true
+	default:
+		return false
 	}
 }
 
@@ -274,9 +304,13 @@ func (e *Engine) sendNotices(q chan Notice) {
 		case <-e.ctx.Done():
 			return
 		case n := <-q:
-			queued := time.Now()
+			queued, name, busy := time.Now(), "", "Discord asked to wait; trying again"
+			if n.to != "" {
+				c, _ := e.connection(e.ctx, n.to)
+				name, busy = c.Name, c.Label()+" couldn't be reached; trying again"
+			}
 			if why := e.offSinceQueued(n); why != "" {
-				e.updateNotice(e.ctx, n.logID, "not sent", why)
+				e.noticeWent(e.ctx, n, name, "not sent", why)
 				continue
 			}
 			for try := 0; ; try++ {
@@ -284,14 +318,14 @@ func (e *Engine) sendNotices(q chan Notice) {
 				err := e.deliver(ctx, n, "")
 				cancel()
 				if err == nil {
-					e.updateNotice(e.ctx, n.logID, "sent", "")
+					e.noticeWent(e.ctx, n, name, "sent", "")
 					break
 				}
 				if !errors.Is(err, errTryLater) || time.Since(queued) > notifyKeepTrying {
-					e.updateNotice(e.ctx, n.logID, "not sent", strings.ToUpper(err.Error()[:1])+err.Error()[1:])
+					e.noticeWent(e.ctx, n, name, "not sent", strings.ToUpper(err.Error()[:1])+err.Error()[1:])
 					break
 				}
-				e.updateNotice(e.ctx, n.logID, "waiting", "Discord asked to wait; trying again")
+				e.noticeWent(e.ctx, n, name, "waiting", busy)
 				select {
 				case <-e.ctx.Done():
 					return
@@ -309,12 +343,11 @@ func (e *Engine) offSinceQueued(n Notice) string {
 	if key == "" {
 		return ""
 	}
-	muted := false
-	if ev, ok := strings.CutPrefix(key, "event|"); ok {
-		rule, set := e.NotifySettings(e.ctx).Rules[ev]
-		muted = !rule.On && (set || !notifyOnByDefault[ev])
-	} else {
-		_, muted, _ = e.MuteInfo(e.ctx, key)
+	set := e.NotifySettings(e.ctx)
+	muted := kindOff(set, key, false)
+	if n.to != "" {
+		c, _ := e.connection(e.ctx, n.to)
+		muted = set.Muted[key] || !c.wants(set, key)
 	}
 	if muted {
 		return "You muted this kind while it waited its turn"
@@ -358,6 +391,16 @@ func (e *Engine) noticeRoute(ctx context.Context, n Notice, onlyChannel string) 
 // deliver posts one notice. With onlyChannel set it goes there whatever the
 // rules say (the Test button).
 func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) error {
+	if n.to != "" {
+		c, ok := e.connection(ctx, n.to)
+		if !ok {
+			return errors.New("that connection was removed")
+		}
+		if e.stillPaused(ctx, c.ID) {
+			return errors.New("paused after repeated failures")
+		}
+		return e.sent(ctx, c.ID, c.Name, n, e.sendTo(ctx, c, n))
+	}
 	ch, mention, why := e.noticeRoute(ctx, n, onlyChannel)
 	if ch == nil {
 		if why != "" {
@@ -365,33 +408,46 @@ func (e *Engine) deliver(ctx context.Context, n Notice, onlyChannel string) erro
 		}
 		return nil
 	}
-	if onlyChannel == "" && e.ChannelFailing(ctx, ch.ID) >= notifyGiveUp {
-		// Paused, but tried again by itself now and then: a channel that
-		// was fixed in Discord starts working again without a press.
-		last, _ := e.st.GetKV(ctx, notifyProbeKey+ch.ID)
-		at, _ := strconv.ParseInt(last, 10, 64)
-		if time.Since(time.Unix(at, 0)) < notifyProbeEvery {
-			return errors.New("paused after repeated failures")
-		}
+	if onlyChannel == "" && e.stillPaused(ctx, ch.ID) {
+		return errors.New("paused after repeated failures")
 	}
-	err := e.postDiscord(ctx, ch.URL, n, mention)
+	return e.sent(ctx, ch.ID, ch.Name, n, e.postDiscord(ctx, ch.URL, n, mention))
+}
+
+// stillPaused: too many failed in a row. It is tried again by itself now and
+// then, so one that was fixed elsewhere works again without a press.
+func (e *Engine) stillPaused(ctx context.Context, id string) bool {
+	if e.ChannelFailing(ctx, id) < notifyGiveUp {
+		return false
+	}
+	last, _ := e.st.GetKV(ctx, notifyProbeKey+id)
+	at, _ := strconv.ParseInt(last, 10, 64)
+	return time.Since(time.Unix(at, 0)) < notifyProbeEvery
+}
+
+// sent counts how a channel or connection does, and passes err on.
+func (e *Engine) sent(ctx context.Context, id, name string, n Notice, err error) error {
 	if errors.Is(err, errTryLater) {
 		return err // not the channel's fault: nothing is counted against it
 	}
 	fails := 0
 	if err != nil {
-		fails = e.ChannelFailing(ctx, ch.ID) + 1
-		e.log.Warn("notification not sent", "channel", ch.Name, "event", n.Event, "err", err)
+		fails = e.ChannelFailing(ctx, id) + 1
+		e.log.Warn("notification not sent", "channel", name, "event", n.Event, "err", err)
 		if fails == notifyGiveUp {
-			e.setAlert(ctx, "notify|"+ch.ID, "Discord channel \""+ch.Name+"\" refused "+strconv.Itoa(notifyGiveUp)+" notifications in a row, so it is paused. Check its webhook on the Notifications page, then press Test. It is also tried again by itself every 10 minutes.")
+			what, fix := "Discord channel", "its webhook"
+			if _, ok := e.connection(ctx, id); ok {
+				what, fix = "Connection", "its settings"
+			}
+			e.setAlert(ctx, "notify|"+id, what+" \""+name+"\" refused "+strconv.Itoa(notifyGiveUp)+" notifications in a row, so it is paused. Check "+fix+" on the Notifications page, then press Test. It is also tried again by itself every 10 minutes.")
 		}
 		if fails >= notifyGiveUp {
-			_ = e.st.SetKV(context.WithoutCancel(ctx), notifyProbeKey+ch.ID, strconv.FormatInt(time.Now().Unix(), 10))
+			_ = e.st.SetKV(context.WithoutCancel(ctx), notifyProbeKey+id, strconv.FormatInt(time.Now().Unix(), 10))
 		}
-	} else if e.ChannelFailing(ctx, ch.ID) > 0 {
-		e.setAlert(ctx, "notify|"+ch.ID, "")
+	} else if e.ChannelFailing(ctx, id) > 0 {
+		e.setAlert(ctx, "notify|"+id, "")
 	}
-	_ = e.st.SetKV(context.WithoutCancel(ctx), notifyFailKey+ch.ID, strconv.Itoa(fails))
+	_ = e.st.SetKV(context.WithoutCancel(ctx), notifyFailKey+id, strconv.Itoa(fails))
 	return err
 }
 
@@ -607,7 +663,7 @@ func (e *Engine) RunNotifications(ctx context.Context) {
 		}
 		s := e.NotifySettings(ctx)
 		now := time.Now().Local()
-		if !s.Rules["digest"].On || now.Hour() != s.DigestHour {
+		if kindOff(s, "event|digest", false) && !s.elsewhere("event|digest") || now.Hour() != s.DigestHour {
 			continue
 		}
 		day := now.Format("2006-01-02")

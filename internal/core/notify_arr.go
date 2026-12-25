@@ -391,5 +391,6 @@ func (e *Engine) notifyArr(ctx context.Context, instance string, body []byte) {
 	if !ok {
 		return
 	}
+	n.raw = body
 	e.sendFrom(ctx, instance, trigger, n)
 }

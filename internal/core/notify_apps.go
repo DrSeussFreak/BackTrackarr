@@ -156,6 +156,9 @@ func (e *Engine) AppEventAs(ctx context.Context, name string, body []byte, actio
 		return "announced"
 	}
 	n, trigger, ok := arrNotice(sender.Name, body)
+	if ok {
+		n.raw = body // Lidarr, Readarr and Prowlarr send what Sonarr does
+	}
 	if !ok || trigger == "other" {
 		if n, ok = plainNotice(sender.Name, body); !ok {
 			e.noteSkipped(ctx, sender.Name, "A message with no title or text", "There was nothing in it to announce")
@@ -175,7 +178,13 @@ func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bo
 		return true // announced a moment ago; see arrRepeatKeys
 	}
 	n.mute = key + "|" + trigger
-	rule, ok := e.NotifySettings(ctx).Arr[key]
+	set := e.NotifySettings(ctx)
+	rule, ok := set.Arr[key]
+	n.noMain = !rule.On || rule.Channel == "" && rule.Triggers[trigger].Channel == "" || kindOff(set, n.mute, false)
+	if n.noMain && len(e.connectionsFor(set, n)) > 0 {
+		e.Notify(n) // off under Discord, but a connection wants it
+		return true
+	}
 	if !ok {
 		return false // its notices were never set up: nothing to say
 	}
@@ -186,8 +195,8 @@ func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bo
 		e.logNotice(ctx, n, "", "not sent", e.KindApp(ctx, key)+" is switched off on Notifications")
 		return false
 	}
-	t, set := rule.Triggers[trigger]
-	if t.Off || (!set && QuietUnlessTicked(key, trigger)) {
+	t, saved := rule.Triggers[trigger]
+	if t.Off || (!saved && QuietUnlessTicked(key, trigger)) {
 		label := trigger
 		for _, info := range e.SenderTriggers(ctx, key) {
 			if info.ID == trigger {

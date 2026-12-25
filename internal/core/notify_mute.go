@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -21,15 +22,14 @@ func (e *Engine) MuteInfo(ctx context.Context, mute string) (label string, muted
 	if kind == "event" {
 		for _, ev := range NotifyEvents {
 			if ev.ID == id {
-				return ev.Label, !set.Rules[id].On, true
+				return ev.Label, set.Muted[mute] || kindOff(set, mute, false) && !set.elsewhere(mute), true
 			}
 		}
 		return "", false, false
 	}
 	for _, t := range e.SenderTriggers(ctx, kind) {
 		if t.ID == id {
-			tr, saved := set.Arr[kind].Triggers[id]
-			return t.Label, tr.Off || (!saved && QuietUnlessTicked(kind, id)), true
+			return t.Label, set.Muted[mute] || kindOff(set, mute, false) && !set.elsewhere(mute), true
 		}
 	}
 	return "", false, false
@@ -48,7 +48,20 @@ func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
 	return e.SetNotifySettings(ctx, set)
 }
 
+// elsewhere: some connection sends this kind.
+func (s NotifySettings) elsewhere(key string) bool {
+	return slices.ContainsFunc(s.Connections, func(c NotifyConnection) bool { return c.wants(s, key) })
+}
+
 func setMutedIn(set *NotifySettings, mute string, muted bool) {
+	if muted {
+		if set.Muted == nil {
+			set.Muted = map[string]bool{}
+		}
+		set.Muted[mute] = true
+	} else {
+		delete(set.Muted, mute)
+	}
 	kind, id, _ := strings.Cut(mute, "|")
 	if kind == "event" {
 		if set.Rules == nil {

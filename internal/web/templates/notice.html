@@ -7,7 +7,8 @@
   {{with $n.Description}}<p class="notice-desc">{{.}}</p>{{end}}
   {{if $n.Fields}}<dl class="facts">{{range $n.Fields}}<dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}</dl>{{end}}
   <p class="small">{{if eq $n.Status "sent"}}<span class="ok">Sent{{with $n.Channel}} to {{.}}{{end}}{{if $n.Silent}}, silently{{end}}{{if gt $n.Took 5}}, after {{$n.Took}} seconds{{end}}.</span>{{if $n.Has}}{{if eq $n.Kind.State "muted"}} <span class="muted">That was before you muted this kind.</span>{{else if eq $n.Kind.State "paused"}} <span class="muted">That was before you paused this kind.</span>{{end}}{{end}}{{else if eq $n.Status "waiting"}}<span class="warn">Waiting to go{{with $n.Why}}: {{.}}{{end}}.</span>{{else if eq $n.Status "paused"}}<span class="warn">Not sent: {{$n.Why}}.</span>{{else}}<span class="bad">Not sent</span>{{with $n.Why}}: {{.}}{{end}}.{{end}}</p>
-  <div class="notice-actions">{{with $n.URL}}<a class="btn" href="{{.}}">Open what it's about</a>{{end}}
+  {{range $n.Also}}<p class="small">{{if eq .Status "sent"}}<span class="ok">Also sent to {{.Name}}.</span>{{else if eq .Status "waiting"}}<span class="warn">Waiting to go to {{.Name}}.</span>{{else}}<span class="bad">Not sent to {{.Name}}</span>{{with .Why}}: {{.}}{{end}}.{{end}}</p>
+  {{end}}  <div class="notice-actions">{{with $n.URL}}<a class="btn" href="{{.}}">Open what it's about</a>{{end}}
      {{with $n.Link}}<a class="btn ghost" href="{{.}}" target="_blank" rel="noopener">Open in {{if $n.Has}}{{$n.Kind.App}}{{else}}{{$n.From}}{{end}}</a>{{end}}
      {{if $n.Dismissed}}<form method="post" action="/notices/{{$n.ID}}/dismiss" class="inline"><input type="hidden" name="undo" value="1"><button class="ghost">Bring it back</button></form>
      {{else}}<form method="post" action="/notices/{{$n.ID}}/dismiss" class="inline"><button class="ghost">Dismiss</button></form>{{end}}</div>

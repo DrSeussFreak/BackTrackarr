@@ -349,10 +349,14 @@ var routePerms = map[string]string{
 	"POST /notifications/arr/hook":       "notifications",
 	"POST /notifications/channel":        "notifications",
 	"POST /notifications/channel/remove": "notifications",
-	"POST /notifications/discord":        "notifications",
-	"POST /notifications/discord/add":    "notifications",
-	"POST /notifications/mute":           "notifications",
-	"POST /notifications/test":           "notifications",
+	// A connection can post to any address, so it takes more than Notifications.
+	"POST /notifications/connection":        "settings",
+	"POST /notifications/connection/remove": "settings",
+	"POST /notifications/connection/test":   "settings",
+	"POST /notifications/discord":           "notifications",
+	"POST /notifications/discord/add":       "notifications",
+	"POST /notifications/mute":              "notifications",
+	"POST /notifications/test":              "notifications",
 
 	// Frontarr.
 	"GET /frontarr/pair":                  "frontarr",
