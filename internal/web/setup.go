@@ -141,17 +141,23 @@ func (s *Server) plexPeople(ctx context.Context) ([]setupPerson, []setupLibrary,
 	for _, l := range s.cfg.PrivateLibraries {
 		private[strings.ToLower(l)] = true
 	}
-	_, savedChoice := config.Lookup("PRIVATE_LIBRARIES")
-	if c, ok := config.Lookup("PRIVATE_LIBRARIES"); ok {
-		_, src := config.Current(c)
-		savedChoice = src != "default"
-	}
+	savedChoice := settingChosen("PRIVATE_LIBRARIES")
 	var libs []setupLibrary
 	for _, sec := range sections {
 		libs = append(libs, setupLibrary{Title: sec.Title, Type: sec.Type,
 			Private: private[strings.ToLower(sec.Title)] || (!savedChoice && adultName.MatchString(sec.Title))})
 	}
 	return people, libs, nil
+}
+
+// settingChosen: someone chose a value for this setting.
+func settingChosen(key string) bool {
+	st, ok := config.Lookup(key)
+	if !ok {
+		return false
+	}
+	_, src := config.Current(st)
+	return src != "default"
 }
 
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -218,12 +224,28 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		IsSet                 bool
 	}
 	var rows []keyRow
+	keysSet := 0
 	for _, k := range keys {
 		st, _ := config.Lookup(k.Key)
 		v, _ := config.Current(st)
 		rows = append(rows, keyRow{k.Key, k.Label, k.Why, k.Link, v != ""})
+		if v != "" {
+			keysSet++
+		}
 	}
-	data["Keys"] = rows
+	data["Keys"], data["KeysSet"], data["Subscribed"] = rows, keysSet, len(s.cfg.MyServices)
+	// What is done shows folded; the first step still to do is open. The extras
+	// are optional, so they never count as the next step.
+	peopleDone := data["PlexConnected"] == true && (len(s.cfg.ScrobbleUsers) > 0 || settingChosen("PRIVATE_LIBRARIES"))
+	data["PeopleDone"], data["SiteDone"] = peopleDone, s.cfg.BaseURL != ""
+	next := 0
+	for i, done := range []bool{data["PlexConnected"] == true, peopleDone, s.cfg.BaseURL != "", len(apps) > 0, len(s.cfg.MyServices) > 0} {
+		if !done {
+			next = i + 1
+			break
+		}
+	}
+	data["Next"] = next
 	s.render(w, "setup", data)
 }
 

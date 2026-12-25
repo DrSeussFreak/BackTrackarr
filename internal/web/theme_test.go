@@ -361,7 +361,7 @@ func TestThemeFileTitleRoundTrip(t *testing.T) {
 	// The page's download and load both carry the title.
 	h, _ := newTestServer(t, "")
 	body := newClient(t, h, "10.0.0.30").get("/appearance").Body.String()
-	for _, s := range []string{`class="preset-group">Colourful`, `class="preset-group">High contrast`, `name="title"`, `t.title = d.get("title")`, `f.elements.title.value = t.title`, "Previewing — not saved", `id="theme-discard"`, "beforeunload"} {
+	for _, s := range []string{`<summary>Colourful `, `<summary>High contrast `, `name="title"`, `t.title = d.get("title")`, `f.elements.title.value = t.title`, "Previewing — not saved", `id="theme-discard"`, "beforeunload"} {
 		if !strings.Contains(body, s) {
 			t.Errorf("appearance page lacks %q", s)
 		}

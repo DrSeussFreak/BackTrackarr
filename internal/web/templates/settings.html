@@ -1,5 +1,5 @@
 {{define "content"}}
-<div class="head"><h1>Settings</h1></div>
+<div class="head"><h1>Settings</h1>{{template "guide" "Settings-reference"}}</div>
 {{if .Ignored}}<p class="flash">SETTINGS_IGNORE is on, so saved settings are not being used. Remove it and restart when you're done.</p>{{end}}
 <nav class="tabs" id="settings-tabs" aria-label="Parts of Settings">
   <a href="#apps" data-tab="apps">Apps</a>
@@ -7,26 +7,23 @@
   <a href="#upgrades" data-tab="upgrades">Upgrades</a>
   <a href="#account" data-tab="account">Sign-in and backup</a>
   <a href="#all-settings" data-tab="all">All settings</a>
-  <a href="/appearance">Appearance ↗</a>
-  <a href="/notifications">Notifications ↗</a>
 </nav>
 <div class="tabpane" data-pane="apps">
 <section class="panel" id="apps">
   <h2>Connected apps</h2>
-  <p class="small">Every app and service BackTrackarr uses now. Stopped using one? Press <b>Remove</b>: its address, keys and sign-in are cleared everywhere, and nothing more is sent to it. History it already brought in stays.</p>
+  <p class="small">Everything BackTrackarr uses now. <a href="/setup">Add an app</a> · <a href="/connections">Test them all</a></p>
   {{if .Apps}}
   <table class="apps">
-    <thead><tr><th>App</th><th>What it does here</th><th>What is saved for it</th><th></th></tr></thead>
+    <thead><tr><th>App</th><th>What it does here</th><th></th></tr></thead>
     <tbody>{{range .Apps}}<tr>
       <td><b>{{.Name}}</b></td>
-      <td class="small">{{.Does}}</td>
-      <td class="small muted">{{range $i, $u := .Uses}}{{if $i}}, {{end}}{{$u}}{{end}}</td>
+      <td class="small" title="Saved for it: {{range $i, $u := .Uses}}{{if $i}}, {{end}}{{$u}}{{end}}">{{.Does}}</td>
       <td class="actions">{{if .Keys}}<button type="button" class="ghost show-app" data-app="{{appname (index .Keys 0)}}">Show settings</button>{{end}}
-        {{if .Fixed}}<a class="btn ghost" href="/setup">Change on Setup</a>{{else}}<form method="post" action="/settings/apps/remove" class="inline" data-name="{{.Name}}" data-uses="{{range $i, $u := .Uses}}{{if $i}}, {{end}}{{$u}}{{end}}" onsubmit="return confirm('Remove ' + this.dataset.name + '?\n\nThis clears: ' + this.dataset.uses + '.\n\nHistory it already brought in stays. To use it again, you would enter these again.')"><input type="hidden" name="app" value="{{.ID}}"><button class="ghost bad">Remove</button></form>{{end}}</td>
+        {{if .Fixed}}<a class="small" href="/setup">Change on Setup</a>{{else}}<form method="post" action="/settings/apps/remove" class="inline" data-name="{{.Name}}" data-uses="{{range $i, $u := .Uses}}{{if $i}}, {{end}}{{$u}}{{end}}" onsubmit="return confirm('Remove ' + this.dataset.name + '?\n\nThis clears: ' + this.dataset.uses + '.\n\nHistory it already brought in stays. To use it again, you would enter these again.')"><input type="hidden" name="app" value="{{.ID}}"><button class="link bad">Remove</button></form>{{end}}</td>
     </tr>{{end}}</tbody>
   </table>
   {{else}}<p class="muted">Nothing is connected yet. Start on <a href="/setup">Setup</a>.</p>{{end}}
-  <p class="muted small">Add an app on <a href="/setup">Setup</a>, or check that each one answers on <a href="/connections">Connections</a>.</p>
+  <p class="muted small"><b>Remove</b> clears an app's address, keys and sign-in everywhere. History it already brought in stays.</p>
 </section>
 
 {{if .EnvCount}}
@@ -52,9 +49,11 @@
 
 <section class="panel" id="people">
   <h2>People</h2>
-  <p class="small">Who appears in the app's lists of people. <b>{{.Shown}} shown, {{.Hidden}} hidden.</b> Hiding someone only takes their name out of the lists: their history stays, and still counts in totals for everyone.</p>
-  <p class="muted small">A person is shown when Plex shares your server with them now, when they watched something lately, or when they are the main user. Change anyone below to always show or never show.</p>
-  <p class="muted small"><b>Name to show</b> is yours to choose, and is what the rest of the app displays for that person. It changes nothing in Plex or in their history. Leave it blank to use their own name.</p>
+  <p class="small">Who appears in the app's lists of people. <b>{{.Shown}} shown, {{.Hidden}} hidden.</b> Hiding someone keeps their history.</p>
+  <details class="help"><summary>How people are chosen</summary>
+  <p>A person is shown when Plex shares your server with them now, when they watched something lately, or when they are the main user. Change anyone below to always show or never show.</p>
+  <p><b>Name to show</b> is yours to choose, and is what the rest of the app displays for that person. It changes nothing in Plex or in their history. Leave it blank to use their own name.</p>
+  </details>
   {{if not .HasPlex}}<p class="warn small">Plex isn't connected, so nobody can be checked for access. Connect it on <a href="/setup">Setup</a>.</p>
   {{else if not .PlexKnown}}<p class="warn small">Plex hasn't said who has access yet, so everyone is shown for now.</p>
   {{else}}<p class="muted small">Plex was last asked who has access at {{.PlexChecked}}.</p>{{end}}
@@ -72,20 +71,17 @@
       <label class="check"><input type="checkbox" name="show_everyone" value="1" {{if .Set.ShowEveryone}}checked{{end}}> Show everyone with history</label>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>Person</th><th>Name to show</th><th>Plays</th><th>Last watched</th><th>Plex access now</th><th>In lists</th><th>Why</th></tr></thead>
+      <thead><tr><th>Person</th><th>Name to show</th><th>Plays</th><th>In lists</th></tr></thead>
       <tbody>{{range .List}}<tr>
         <td><input type="hidden" name="name" value="{{.Name}}"><b>{{.Name}}</b>{{if .Main}} <span class="tag">main</span>{{end}}</td>
         <td><input name="alias" value="{{.Display}}" maxlength="40" size="14" placeholder="{{.Name}}" aria-label="Name to show for {{.Name}}"></td>
-        <td class="mono small">{{num .Plays}}</td>
-        <td class="mono small nowrap">{{if .LastPlay}}{{ts .LastPlay}}{{else}}never{{end}}</td>
-        <td class="small">{{if .Plex}}<span class="ok">yes</span>{{else}}no{{end}}</td>
+        <td class="small">{{num .Plays}}<div class="muted">{{if .LastPlay}}last {{ts .LastPlay}}{{else}}never watched{{end}}</div></td>
         <td><select name="choice" aria-label="Show {{.Name}} in lists">
           <option value="auto" {{if eq .Choice "auto"}}selected{{end}}>Automatic</option>
           <option value="show" {{if eq .Choice "show"}}selected{{end}}>Always show</option>
           <option value="hide" {{if eq .Choice "hide"}}selected{{end}}>Never show</option>
-        </select></td>
-        <td class="small {{if .Visible}}muted{{else}}warn{{end}}">{{if .Visible}}Shown{{else}}Hidden{{end}}: {{.Why}}</td>
-      </tr>{{else}}<tr><td colspan="7" class="muted">Nobody has any history yet.</td></tr>{{end}}</tbody>
+        </select><div class="small {{if .Visible}}muted{{else}}warn{{end}}">{{if .Visible}}Shown{{else}}Hidden{{end}}: {{.Why}}. {{if .Plex}}Has Plex access.{{else}}No Plex access now.{{end}}</div></td>
+      </tr>{{else}}<tr><td colspan="4" class="muted">Nobody has any history yet.</td></tr>{{end}}</tbody>
     </table></div>
     <div class="row">
       <button>Save</button>
@@ -99,7 +95,9 @@
 <div class="tabpane" data-pane="upgrades">
 <section class="panel" id="upgrades">
   <h2>Upgrades: preferred release groups</h2>
-  <p class="muted small">Best first. Sonarr and Radarr decide what counts as an upgrade; this tells them which release groups to prefer. When a copy from the first group arrives, BackTrackarr unmonitors that episode or movie so nothing replaces it. Nothing is marked unwatched.</p>
+  <p class="muted small">Which release groups Sonarr and Radarr should prefer.</p>
+  <details class="help"><summary>How upgrades work</summary><p>Sonarr and Radarr decide what counts as an upgrade. When a copy from the first group arrives, BackTrackarr unmonitors that episode or movie so nothing replaces it. Nothing is marked unwatched.</p>
+  <p>Sending adds a Custom Format for each group (the first scores highest) to every quality profile, and allows upgrades until the first group's copy is in.</p></details>
   <form method="post" action="/settings/upgrades" autocomplete="off">
     <label>Groups, best first <input name="groups" value="{{$.UpgradeGroups}}" size="40" placeholder="PSA, NeoNoir, Ivy" aria-label="Preferred release groups, best first"></label>
     <label class="check"><input type="checkbox" name="on" value="1" {{if $.Upgrade.On}}checked{{end}}> Look for a better group's copy of each <b>new</b> download, never while it's playing</label>
@@ -108,7 +106,7 @@
   <form method="post" action="/settings/upgrades/apply" class="inline" onsubmit="return confirm('Add these groups to every Sonarr and Radarr, with scores in every quality profile? Sonarr and Radarr may then also upgrade older titles by themselves, at any time.')">
     <button class="ghost">Send to Sonarr and Radarr</button>
   </form>
-  <p class="muted small">Send to Sonarr and Radarr adds a Custom Format for each group (PSA scores highest) to every quality profile and allows upgrades until the first group's copy is in. From then on, Sonarr and Radarr may also upgrade older titles by themselves, even while they're playing: BackTrackarr only holds back the searches it starts.{{if $.UpgradeWaiting}} <b>{{$.UpgradeWaiting}}</b> waiting for someone to stop watching.{{end}}</p>
+  <p class="muted small">After sending, Sonarr and Radarr may also upgrade older titles by themselves, even while they're playing.{{if $.UpgradeWaiting}} <b>{{$.UpgradeWaiting}}</b> waiting for someone to stop watching.{{end}}</p>
 </section>
 </div>
 <div class="tabpane" data-pane="account" id="account">
@@ -140,10 +138,10 @@
 
 <section class="panel danger-zone">
   <h2 class="bad">⚠ Advanced: Dangerous</h2>
-  <p class="small">Erase data for good: purge history, ratings, recommendations or any other section, for one person, several, or everyone, one section at a time or all at once. Also remove duplicate watches. Every action shows what it would erase first, needs a typed confirmation, and makes a backup before it starts.</p>
+  <p class="small">Erase history, ratings or other data for good, or remove duplicate watches. Each action shows what it would erase, asks you to type a confirmation, and makes a backup first.</p>
   <a class="btn ghost bad" href="/settings/dangerous">Open the Dangerous page</a>
 </section>
-<p class="muted small">Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p>
+<details class="help"><summary>Locked out?</summary><p>Only recovery switches stay outside the app. If a saved value locks you out, start once with <code>SETTINGS_IGNORE=true</code> and <code>ADMIN_PASSWORD</code> set. If you lose your authenticator, use <code>AUTH_RESET=true</code>.</p></details>
 </div>
 <div class="tabpane" data-pane="all">
 <h2 id="all-settings">All settings</h2>
@@ -200,7 +198,7 @@
         </td>
         <td class="small nowrap">
           {{if eq .Source "saved"}}<span class="ok">saved</span> <label class="small"><input type="checkbox" name="reset_{{.Key}}" value="1"> undo</label>
-          {{else if eq .Source "env"}}<span class="warn">from env</span>{{else}}<span class="muted">default</span>{{end}}
+          {{else if eq .Source "env"}}<span class="warn">from env</span>{{end}}
         </td>
       </tr>
       {{end}}

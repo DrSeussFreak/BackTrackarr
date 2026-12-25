@@ -1,41 +1,9 @@
 {{define "content"}}
-<div class="head"><h1>Appearance</h1><a class="btn ghost" href="/settings">← Settings</a></div>
-<p class="flash"><b>If the site ever looks broken,</b> add <code>?nocss=1</code> to the end of any page's address, like <a href="/appearance?nocss=1"><code>/appearance?nocss=1</code></a>. That page then opens in the standard look, with no theme and no custom CSS, so you can come back here and fix it.</p>
+<div class="head"><h1>Appearance</h1></div>
 
+<p class="muted">How this site looks. Changes show here at once and are kept when you press Save.</p>
 <form method="post" action="/appearance" id="appearance" class="look" autocomplete="off" data-presets="{{.PresetsJSON}}" data-default="{{.DefaultJSON}}" enctype="multipart/form-data">
 <input type="hidden" name="name" value="{{.Theme.Name}}">
-
-<section class="panel">
-  <h2>Site name</h2>
-  <label class="small" for="theme-title">Shown at the top of every page and in the browser tab. Leave it blank for <b>{{.DefaultTitle}}</b>.</label>
-  <input type="text" id="theme-title" name="title" value="{{.Theme.Title}}" maxlength="{{.MaxTitle}}" placeholder="{{.DefaultTitle}}" autocomplete="off" spellcheck="false" class="title-input">
-</section>
-
-<section class="panel" id="sections">
-  <h2>Sections</h2>
-  <p class="muted small">Untick anything you don't use. It leaves the menu, Home, search and the apps. Nothing is deleted, and syncing carries on. Home and History always stay.</p>
-  <input type="hidden" name="sections_form" value="1">
-  <fieldset class="choices sections" aria-label="Sections to show">
-    {{range .HideSections}}<label><input type="checkbox" name="show" value="{{.Key}}" {{if .Shown}}checked{{end}}> Show <b>{{.Label}}</b></label>{{end}}
-  </fieldset>
-</section>
-
-<section class="panel">
-  <h2>Start from a ready-made theme <span class="muted small">{{.PresetCount}} to choose from</span></h2>
-  <p class="muted small">Click one to try it on this page. Nothing changes for good until you press Save. Your site name and custom CSS stay as they are.</p>
-  {{range .PresetSections}}
-  <h3 class="preset-group">{{.Name}} <span class="muted small">{{len .Cards}}</span></h3>
-  <div class="presets">
-    {{range $p := .Cards}}
-    <button type="button" class="preset card-preset" data-preset="{{$p.Index}}" aria-pressed="false">
-      <span class="mini" aria-hidden="true" style="background:{{or $p.Bg "#f6f6f4"}}"><span class="mini-card" style="background:{{or $p.Panel "#ffffff"}};color:{{or $p.Ink "#1c1c1a"}}">Aa <i style="background:{{or $p.Accent "#c2410c"}}"></i></span></span>
-      <b>{{$p.Name}}</b>
-      <small class="muted">{{if eq $p.Mode "dark"}}Dark{{else if eq $p.Mode "light"}}Light{{else}}Light or dark{{end}}</small>
-    </button>
-    {{end}}
-  </div>
-  {{end}}
-</section>
 
 <section class="panel">
   <h2>Light or dark</h2>
@@ -46,8 +14,25 @@
   </div>
 </section>
 
-<section class="panel">
-  <h2>Colours</h2>
+<details class="panel" open>
+  <summary><b>Ready-made themes</b> <span class="muted small">{{.PresetCount}} to choose from</span></summary>
+  <p class="muted small">Click one to try it. Your site name and custom CSS stay as they are.</p>
+  {{range $i, $sec := .PresetSections}}
+  <details class="fold"{{if not $i}} open{{end}}><summary>{{.Name}} <span class="muted small">{{len .Cards}}</span></summary>
+  <div class="presets">
+    {{range $p := .Cards}}
+    <button type="button" class="preset card-preset" data-preset="{{$p.Index}}" aria-pressed="false">
+      <span class="mini" aria-hidden="true" style="background:{{or $p.Bg "#f6f6f4"}}"><span class="mini-card" style="background:{{or $p.Panel "#ffffff"}};color:{{or $p.Ink "#1c1c1a"}}">Aa <i style="background:{{or $p.Accent "#c2410c"}}"></i></span></span>
+      <b>{{$p.Name}}</b>
+      <small class="muted">{{if eq $p.Mode "dark"}}Dark{{else if eq $p.Mode "light"}}Light{{else}}Light or dark{{end}}</small>
+    </button>
+    {{end}}
+  </div></details>
+  {{end}}
+</details>
+
+<details class="panel">
+  <summary><b>Colours</b> <span class="muted small">{{$n := 0}}{{range .Colours}}{{if .Value}}{{$n = 1}}{{end}}{{end}}{{if $n}}your own{{else}}standard{{end}}</span></summary>
   <p class="muted small">The striped circle is the standard colour, which changes by itself between light and dark. A colour you pick is used in both.</p>
   {{range .Colours}}
   <fieldset class="swatches">
@@ -58,10 +43,10 @@
     <label class="sw any" title="Pick any colour"><input type="radio" name="{{.Key}}" value="custom" {{if .Custom}}checked{{end}} aria-label="Any colour"><input type="color" name="{{.Key}}_custom" value="{{or .Value .Fallback}}" aria-label="{{.Label}}: any colour"> Any colour</label>
   </fieldset>
   {{end}}
-</section>
+</details>
 
-<section class="panel">
-  <h2>Shape and text</h2>
+<details class="panel">
+  <summary><b>Shape and text</b> <span class="muted small">corners, font and size</span></summary>
   <fieldset>
     <legend>Corners</legend>
     <span class="small muted">Square</span>
@@ -83,10 +68,25 @@
     </div>
   </fieldset>
   <div class="sample" aria-hidden="true"><button type="button" tabindex="-1">A button</button> <a href="#appearance" tabindex="-1">A link</a> <span class="tag movie">movie</span> <span class="muted">Quieter text</span></div>
-</section>
+</details>
 
-<section class="panel">
-  <h2>Custom CSS <span class="muted small">for people who know CSS; leave blank otherwise</span></h2>
+<details class="panel">
+  <summary><b>Site name</b> <span class="muted small">{{or .Theme.Title .DefaultTitle}}</span></summary>
+  <label class="small" for="theme-title">Shown at the top of every page and in the browser tab. Leave it blank for <b>{{.DefaultTitle}}</b>.</label>
+  <input type="text" id="theme-title" name="title" value="{{.Theme.Title}}" maxlength="{{.MaxTitle}}" placeholder="{{.DefaultTitle}}" autocomplete="off" spellcheck="false" class="title-input">
+</details>
+
+<details class="panel" id="sections">
+  <summary><b>Sections</b> <span class="muted small">{{$h := 0}}{{range .HideSections}}{{if not .Shown}}{{if $h}}, {{end}}{{$h = 1}}{{.Label}}{{end}}{{end}}{{if $h}} hidden{{else}}all shown{{end}}</span></summary>
+  <p class="muted small">Untick anything you don't use. It leaves the menu, Home, search and the apps. Nothing is deleted, and syncing carries on. Home and History always stay.</p>
+  <input type="hidden" name="sections_form" value="1">
+  <fieldset class="choices sections" aria-label="Sections to show">
+    {{range .HideSections}}<label><input type="checkbox" name="show" value="{{.Key}}" {{if .Shown}}checked{{end}}> Show <b>{{.Label}}</b></label>{{end}}
+  </fieldset>
+</details>
+
+<details class="panel">
+  <summary><b>Custom CSS</b> <span class="muted small">{{if or .SiteCSS .UserCSS}}in use{{else}}none; for people who know CSS{{end}}</span></summary>
   <p class="muted small">This goes after the built-in styles, so it wins. The colours above are CSS variables (<code>--accent</code>, <code>--bg</code>, <code>--ink</code>, <code>--panel</code>, <code>--r-l</code>, <code>--font</code> and more) that you can use or change here. HTML tags are not allowed.</p>
   {{if .Can.settings}}<label class="small"><b>Whole site</b> <span class="muted">everyone sees this</span><br>
     <textarea name="css_site" spellcheck="false" autocapitalize="off" placeholder=".panel { border-width: 2px; }">{{.SiteCSS}}</textarea></label>{{end}}
@@ -95,19 +95,21 @@
   <label class="small"><b>Just for you</b> <span class="muted">signed in as {{person .Me}}; added after the whole-site CSS</span><br>
     <textarea name="css_user" spellcheck="false" autocapitalize="off" placeholder="body { letter-spacing: .01em; }">{{.UserCSS}}</textarea></label>
   {{end}}
-</section>
+</details>
 
-<section class="panel">
-  <h2>Share a theme</h2>
+<details class="panel">
+  <summary><b>Share a theme</b> <span class="muted small">save or load a file</span></summary>
   <p class="muted small">Save your look as a small file, or load one someone gave you. Loading a file only previews it until you press Save.</p>
   <div class="row">
     <button type="button" class="ghost" id="theme-export">Download this theme</button>
     <label class="btn ghost" for="theme-import">Load a theme file…</label>
     <input type="file" id="theme-import" accept=".json,application/json" hidden>
   </div>
-</section>
+</details>
 
-{{if .SignIn}}<p class="small">Your look is saved to your sign-in, so it follows you to every browser and device you sign in on.</p>
+<p class="muted small"><b>If the site ever looks broken,</b> add <code>?nocss=1</code> to the end of any page's address, like <a href="/appearance?nocss=1"><code>/appearance?nocss=1</code></a>. It then opens in the standard look, so you can fix it here.</p>
+
+{{if .SignIn}}<p class="muted small">Your look follows your sign-in to every browser and device.</p>
 {{if .Can.settings}}<label class="small"><input type="checkbox" name="everyone" value="1"> Also make this the look for everyone else and the sign-in page</label>{{end}}{{end}}
 <div class="savebar" id="theme-bar">
   <span class="previewing" id="theme-previewing" hidden><b>Previewing — not saved</b></span>

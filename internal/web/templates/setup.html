@@ -1,14 +1,14 @@
 {{define "content"}}
-<div class="head"><h1>Setup</h1></div>
-<p class="muted">Click through these in order. Anything you skip can be added later.</p>
+<div class="head"><h1>Setup</h1>{{template "guide" "First-setup"}}</div>
+<p class="muted">{{if .Next}}Six steps, in order. The next one is open. Skip anything you don't use.{{else}}Everything here is set up. Open a step to change it.{{end}}</p>
 
-<section class="panel step" id="plex">
-  <h2><span class="num {{if .PlexConnected}}done{{end}}">{{if .PlexConnected}}✓{{else}}1{{end}}</span> Connect Plex</h2>
+<details class="panel step" id="plex"{{if or (eq .Next 1) .PlexErr}} open{{end}}>
+  <summary>{{if .PlexConnected}}<span class="num done">✓</span>{{else}}<span class="num">1</span>{{end}} <b>Connect Plex</b> <span class="muted small">{{if .PlexErr}}not answering{{else if .PlexConnected}}connected{{else}}not connected yet{{end}}</span></summary>
   {{if .PlexConnected}}
     <p><span class="ok">Connected</span> <span class="muted mono small">{{.PlexURL}}</span></p>
     {{with .PlexErr}}<p class="bad">{{.}}</p>{{end}}
     <p id="plex-health" class="small muted" role="status">Checking…</p>
-    <p class="muted small">BackTrackarr checks this every 15 minutes and updates the key and address from Plex if they change.</p>
+    <p class="muted small">Checked every 15 minutes. If Plex's key or address changes, it is updated here.</p>
     <button class="ghost" id="plex-check" type="button">Check now</button>
     <button class="ghost" id="plex-signin">Sign in again</button>
     <script src="{{asset "plexhealth.js"}}" defer></script>
@@ -18,10 +18,10 @@
   {{end}}
   <p id="plex-status" class="small" role="status"></p>
   <div id="plex-servers"></div>
-</section>
+</details>
 
-<section class="panel step">
-  <h2><span class="num">2</span> Choose people and private libraries</h2>
+<details class="panel step"{{if eq .Next 2}} open{{end}}>
+  <summary>{{if .PeopleDone}}<span class="num done">✓</span>{{else}}<span class="num">2</span>{{end}} <b>People and private libraries</b> <span class="muted small">{{if .PeopleDone}}chosen{{else if .PlexConnected}}not chosen yet{{else}}after Plex{{end}}</span></summary>
   {{if not .People}}<p class="muted small">{{if .PlexConnected}}Your users and libraries will appear here when Plex can be reached.{{else}}Your users and libraries will appear here after you connect Plex.{{end}}</p>{{else}}
   <form method="post" action="/setup/plex/people">
     <input type="hidden" name="next" value="/setup">
@@ -40,10 +40,10 @@
     <button>Save</button>
   </form>
   {{end}}
-</section>
+</details>
 
-<section class="panel step">
-  <h2><span class="num">3</span> Check this site's details</h2>
+<details class="panel step"{{if eq .Next 3}} open{{end}}>
+  <summary>{{if .SiteDone}}<span class="num done">✓</span>{{else}}<span class="num">3</span>{{end}} <b>This site's address</b> <span class="muted small">{{if .SiteDone}}{{.BaseURL}}{{else}}not saved yet{{end}}</span></summary>
   <p class="muted small">Already filled in from your browser. Change anything that's wrong.</p>
   <form method="post" action="/settings" class="fields">
     <input type="hidden" name="next" value="/setup">
@@ -57,33 +57,33 @@
     <input type="hidden" name="TRUST_PROXY" value="{{if .BehindProxy}}true{{else}}false{{end}}">
     <button>Save</button>
   </form>
-</section>
+</details>
 
-<section class="panel step">
-  <h2><span class="num">4</span> Connect your other apps</h2>
-  {{if .Apps}}<ul class="connected">{{range .Apps}}<li><span class="ok">✓</span> {{.Label}} <span class="muted mono small">{{.URL}}</span></li>{{end}}</ul><p class="small">Stopped using one? <a href="/settings#apps">Remove it under Connected apps</a> on Settings.</p>{{end}}
-  <p>Finds Sonarr, Radarr, Jellyseerr, Jellyfin, Audiobookshelf and more on your network. Apps don't hand out their keys, so you paste one for each.</p>
-  <p class="muted small">No pasting for Sonarr, Radarr, Whisparr, Jellyseerr and Tautulli if their config folders are mounted read-only at <code>{{.AppConfigDir}}</code>: the key is read from each app's own config file.</p>
+<details class="panel step"{{if eq .Next 4}} open{{end}}>
+  <summary>{{if .Apps}}<span class="num done">✓</span>{{else}}<span class="num">4</span>{{end}} <b>Your other apps</b> <span class="muted small">{{if .Apps}}{{len .Apps}} connected{{else}}none yet{{end}}</span></summary>
+  {{if .Apps}}<ul class="connected">{{range .Apps}}<li><span class="ok">✓</span> {{.Label}} <span class="muted mono small">{{.URL}}</span></li>{{end}}</ul><p class="muted small">Stopped using one? <a href="/settings#apps">Remove it on Settings</a>.</p>{{end}}
+  <p class="muted small">Looks for Sonarr, Radarr, Jellyseerr and more on your network. You paste a key for each one found.</p>
+  <details class="help"><summary>Skip the pasting</summary><p>No pasting for Sonarr, Radarr, Whisparr, Jellyseerr and Tautulli if their config folders are mounted read-only at <code>{{.AppConfigDir}}</code>: the key is read from each app's own config file.</p></details>
   <button id="find-apps">Find my apps</button>
   <p id="find-status" class="small" role="status"></p>
   <div id="found-apps"></div>
-  <h3>Add one by hand</h3>
-  <p class="muted small">Use this for a second Sonarr or Radarr, or anything not found above.</p>
+  <details class="fold"><summary>Add one by hand <span class="muted small">a second Sonarr or Radarr, or anything not found</span></summary>
   <div class="row">
     <select id="add-kind" aria-label="App">{{range .AppKinds}}<option value="{{.Kind}}" data-path="{{.KeyPath}}" data-help="{{.KeyHelp}}">{{.Label}}</option>{{end}}</select>
     <input id="add-url" placeholder="http://localhost:7879" aria-label="App address">
     <button class="ghost" id="add-app" type="button">Add</button>
   </div>
   <div id="manual-apps"></div>
+  </details>
   {{if .HasArr}}
   <h3>Instant updates from Sonarr and Radarr</h3>
-  <p class="small">Each app tells BackTrackarr the moment something is added, imported, renamed or deleted. Turning it on adds a connection named <b>BackTrackarr</b> under Settings, Connect in that app, and nothing else there changes. The regular scan keeps running as a backup.</p>
+  <p class="small">Each app tells BackTrackarr the moment something changes. Turning it on adds a connection named <b>BackTrackarr</b> in that app; nothing else there changes.</p>
   <div id="arr-hooks" data-loading="1"><p class="muted small">Checking…</p></div>
   {{end}}
-</section>
+</details>
 
-<section class="panel step">
-  <h2><span class="num">5</span> Your streaming services</h2>
+<details class="panel step"{{if eq .Next 5}} open{{end}}>
+  <summary>{{if .Subscribed}}<span class="num done">✓</span>{{else}}<span class="num">5</span>{{end}} <b>Your streaming services</b> <span class="muted small">{{if .Subscribed}}{{.Subscribed}} chosen{{else}}none chosen{{end}}</span></summary>
   <form method="post" action="/setup/streaming">
     <input type="hidden" name="next" value="/setup">
     <fieldset class="services">
@@ -93,15 +93,15 @@
     <button>Save</button>
   </form>
   <h3>Track what you watch automatically</h3>
-  <p class="small">Install the <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a> browser extension, then add the scrobbler. It records plays on Netflix, Hulu, Prime Video and 20+ others in the browser you're already signed in to. BackTrackarr never sees those passwords.</p>
-  <a class="btn" href="/streaming/backtrackarr.user.js">Install scrobbler</a>
+  <p class="small">Install the <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a> browser extension, then add the scrobbler. It records plays on Netflix, Hulu, Prime Video and 20+ others. BackTrackarr never sees those passwords.</p>
+  <a class="btn ghost" href="/streaming/backtrackarr.user.js">Install scrobbler</a>
   <h3>Bring in your past history</h3>
   <p class="small"><a href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer">Download Netflix history ↗</a> · <a href="https://www.amazon.com/hz/privacy-central/data-requests/preview.html" target="_blank" rel="noopener noreferrer">Request Amazon data ↗</a> · then upload the file on <a href="/streaming">Streaming</a>.</p>
-</section>
+</details>
 
-<section class="panel step">
-  <h2><span class="num">6</span> Optional extras</h2>
-  <p class="muted small">Only add what you use. Each link opens the page with your key.</p>
+<details class="panel step"{{if eq .Next 6}} open{{end}}>
+  <summary>{{if .KeysSet}}<span class="num done">✓</span>{{else}}<span class="num">6</span>{{end}} <b>Optional extras</b> <span class="muted small">{{if .KeysSet}}{{.KeysSet}} added{{else}}add only what you use{{end}}</span></summary>
+  <p class="muted small">Each link opens the page with your key.</p>
   <form method="post" action="/settings" autocomplete="off">
     <input type="hidden" name="next" value="/setup">
     <table>
@@ -115,7 +115,7 @@
     </table>
     <button>Save</button>
   </form>
-  <p class="muted small">Everything else is on the <a href="/settings">Settings</a> page. Protect your sign-in on <a href="/security">Security</a>.</p>
-</section>
+  <p class="muted small">Everything else is on <a href="/settings">Settings</a>. Protect your sign-in on <a href="/security">Security</a>.</p>
+</details>
 <script src="{{asset "setup.js"}}" defer></script>
 {{end}}
