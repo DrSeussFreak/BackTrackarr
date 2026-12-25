@@ -1,0 +1,120 @@
+package store
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// plexSearchSQL finds the titles of one type in the copy of Plex. The index
+// holds all it reads, so no item's whole Plex record is opened.
+const plexSearchSQL = `SELECT id, title, COALESCE(year,0), COALESCE(guid,''), COALESCE(grandparent_title,''), COALESCE(section_id,'')
+	FROM plex_items INDEXED BY plex_items_report
+	WHERE deleted_at IS NULL AND type=?1 AND title LIKE ?2 ESCAPE '\'
+	AND (?4='' OR section_id IS NULL OR section_id NOT IN (SELECT value FROM json_each(?4)))
+	ORDER BY lower(title)=?3 DESC, substr(lower(title),1,length(?3))=?3 DESC, title, year`
+
+// searchPlex adds what is in Plex but has no record here: nobody played,
+// rated or listed it yet. Titles only in the hidden libraries, and those
+// gone from Plex, are left out. have is what was found already.
+func (s *Store) searchPlex(ctx context.Context, kind, q string, limit int, hidden []string, have []SearchHit) ([]SearchHit, error) {
+	if kind == "episode" && len([]rune(q)) < 3 {
+		return nil, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, plexSearchSQL, kind, likeArg(q), strings.ToLower(q), hiddenJSON(hidden))
+	if err != nil {
+		return nil, err
+	}
+	type found struct {
+		SearchHit
+		item          int64
+		guid, section string
+	}
+	var all []found
+	seen := map[string]bool{}
+	for rows.Next() {
+		f := found{SearchHit: SearchHit{Kind: kind, InPlex: true}}
+		if err := rows.Scan(&f.item, &f.Title, &f.Year, &f.guid, &f.Show, &f.section); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if kind != "episode" && kind != "album" {
+			f.Show = ""
+		}
+		all = append(all, f)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []SearchHit
+	for _, f := range all {
+		if len(out) == limit || ctx.Err() != nil {
+			break
+		}
+		key := strings.ToLower(f.Title)
+		known := `SELECT EXISTS(SELECT 1 FROM media WHERE plex_guid=?1 AND ?1<>'')
+			OR EXISTS(SELECT 1 FROM media WHERE kind='movie' AND title=?2 AND (?3=0 OR COALESCE(year,0) IN (0,?3)))`
+		args := []any{f.guid, f.Title, f.Year}
+		switch kind {
+		case "movie":
+			key += "|" + strconv.Itoa(f.Year)
+		case "show":
+			known, args = `SELECT EXISTS(SELECT 1 FROM media WHERE show_title=?1 AND kind='episode')`, []any{f.Title}
+		case "episode":
+			if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(parent_idx,0), COALESCE(idx,0) FROM plex_items WHERE id=?`, f.item).Scan(&f.Season, &f.Episode); err != nil {
+				return nil, err
+			}
+			f.Sub = f.Show
+			key = strings.ToLower(f.Show) + "|" + strconv.Itoa(f.Season) + "|" + strconv.Itoa(f.Episode)
+			known = `SELECT EXISTS(SELECT 1 FROM media WHERE plex_guid=?1 AND ?1<>'')
+				OR EXISTS(SELECT 1 FROM media WHERE show_title=?2 AND season=?3 AND episode=?4 AND kind='episode')`
+			args = []any{f.guid, f.Show, f.Season, f.Episode}
+		case "album":
+			if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(parent_title,'') FROM plex_items WHERE id=?`, f.item).Scan(&f.Sub); err != nil {
+				return nil, err
+			}
+			f.Show = ""
+			key += "|" + strings.ToLower(f.Sub)
+			// An audiobook in a Plex music library is also under Books.
+			known, args = `SELECT EXISTS(SELECT 1 FROM shelf_items WHERE title=?1 COLLATE NOCASE)`, []any{f.Title}
+		}
+		if seen[key] || slices.ContainsFunc(have, func(h SearchHit) bool {
+			return kind == "show" && h.Kind == kind && strings.EqualFold(h.Title, f.Title)
+		}) {
+			continue
+		}
+		seen[key] = true
+		var is bool
+		if err := s.DB.QueryRowContext(ctx, known, args...).Scan(&is); err != nil {
+			return nil, err
+		}
+		if !is {
+			f.Library = f.section
+			out = append(out, f.SearchHit)
+		}
+	}
+	return out, nil
+}
+
+// bestFirst puts the exact name first, then names starting with it, then the
+// most watched, and keeps limit of them.
+func bestFirst(hits []SearchHit, q string, limit int) []SearchHit {
+	rank := func(h SearchHit) int {
+		switch t := strings.ToLower(h.Title); {
+		case t == q:
+			return 0
+		case strings.HasPrefix(t, q):
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(hits, func(a, b SearchHit) int {
+		if d := rank(a) - rank(b); d != 0 {
+			return d
+		}
+		return b.Plays - a.Plays
+	})
+	return hits[:min(len(hits), limit)]
+}

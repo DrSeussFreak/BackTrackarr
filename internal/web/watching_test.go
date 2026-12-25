@@ -269,3 +269,82 @@ func TestSearch(t *testing.T) {
 		t.Error("every page has the search box")
 	}
 }
+
+// A new show in Plex that nobody watched is found, also behind a long row of
+// films with the same words, and every result opens.
+func TestSearchFindsNewPlexTitles(t *testing.T) {
+	ctx := context.Background()
+	s, h, st := newPermServer(t)
+	_ = s
+	for i := 1; i <= 12; i++ {
+		m := model.Media{Kind: model.Movie, Title: fmt.Sprintf("Harry Potter Film %d", i), Year: 2000 + i}
+		if err := st.UpsertMedia(ctx, &m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.DB.Exec(`INSERT INTO plex_items (server_id, rating_key, section_id, section_title, type, guid, title, year, grandparent_title, parent_title, parent_idx, idx, seen_at) VALUES
+		('s','1','1','TV','show','plex://show/1','Harry Potter',2026,NULL,NULL,NULL,NULL,1),
+		('s','2','1','TV','episode','plex://episode/2','The Boy Who Lived',2026,'Harry Potter','Season 1',1,1,1),
+		('s','3','2','Films','movie','plex://movie/3','Unseen Film',2024,NULL,NULL,NULL,NULL,1),
+		('s','4','3','Audiobooks','album','plex://album/4','Spoken Potter',2024,NULL,'A Reader',NULL,NULL,1)`); err != nil {
+		t.Fatal(err)
+	}
+	owner := signIn(t, h, "10.9.7.1", "admin", "s3cret-owner")
+	find := func(c *client, q string) []searchResult {
+		t.Helper()
+		var out struct {
+			Items []searchResult `json:"items"`
+		}
+		w := c.do("GET", "/api/search?q="+url.QueryEscape(q), nil, nil)
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return out.Items
+	}
+	l := find(owner, "harry potter")
+	if len(l) != 8 || l[0].Kind != "show" || l[0].URL != "/show?t=Harry+Potter" || l[0].Label != "Show · not watched yet" {
+		t.Fatalf("the show comes first: %+v", l)
+	}
+	if page := owner.get("/search?q=harry+potter").Body.String(); !strings.Contains(page, `href="/show?t=Harry&#43;Potter"`) && !strings.Contains(page, `href="/show?t=Harry+Potter"`) || !strings.Contains(page, "not watched yet") {
+		t.Error("the search page has the show")
+	}
+	if w := owner.get("/show?t=Harry+Potter"); w.Code != 200 {
+		t.Error("the show opens:", w.Code)
+	}
+	if l := find(owner, "boy who"); len(l) != 1 || l[0].URL != "/show?t=Harry+Potter&s=1" {
+		t.Errorf("the episode: %+v", l)
+	}
+	l = find(owner, "unseen film")
+	if len(l) != 1 {
+		t.Fatalf("the film: %+v", l)
+	}
+	w := owner.get(l[0].URL)
+	if to := w.Header().Get("Location"); w.Code != 303 || !strings.HasPrefix(to, "/title/") || owner.get(to).Code != 200 {
+		t.Fatalf("the film opens its page: %d %s", w.Code, to)
+	}
+	if l = find(owner, "unseen film"); len(l) != 1 || l[0].InPlex {
+		t.Errorf("once it has a page it is still there once: %+v", l)
+	}
+
+	// Someone the films library and Books are hidden from.
+	st.DB.Exec(`UPDATE plex_items SET guid='plex://movie/9', title='Secret Film' WHERE rating_key='3'`)
+	addAccount(t, st, "kim", roleMember, "kim-password-1")
+	a, _ := st.GetAccount(ctx, "kim")
+	a.Denies = []string{"books", "plexlib:2"}
+	if err := st.UpdateAccount(ctx, *a); err != nil {
+		t.Fatal(err)
+	}
+	kim := signIn(t, h, "10.9.7.2", "kim", "kim-password-1")
+	if l := find(kim, "secret film"); len(l) != 0 {
+		t.Errorf("hidden: %+v", l)
+	}
+	if w := kim.get("/find?kind=movie&title=Secret+Film&year=2024"); w.Code != 403 {
+		t.Error("a hidden film's address opens:", w.Code)
+	}
+	if l := find(kim, "spoken"); len(l) != 0 {
+		t.Errorf("an audiobook without Books: %+v", l)
+	}
+	if l := find(owner, "spoken"); len(l) != 1 || l[0].Kind != "album" {
+		t.Errorf("the owner's: %+v", l)
+	}
+}

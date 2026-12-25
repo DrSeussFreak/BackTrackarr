@@ -930,47 +930,109 @@ type searchResult struct {
 	store.SearchHit
 	URL   string `json:"url"`
 	Label string `json:"label"` // what it is, in words
+	// Unseen is a film, show or episode that is in Plex and nobody watched.
+	Unseen bool `json:"unseen,omitempty"`
 }
 
-// search finds titles, leaving out books, games and comics from sections
-// the person hid.
+// search finds titles, at most limit of each kind, leaving out what is hidden
+// from the person: sections, and Plex libraries.
 func (s *Server) search(ctx context.Context, q string, limit int, hide map[string]bool) ([]searchResult, error) {
+	p := permsIn(ctx)
+	libs := p.hiddenLibList()
 	ask := limit
-	if hide["books"] || hide["games"] || hide["comics"] {
+	if len(libs) > 0 {
 		ask = limit * 2 // room for the ones left out
 	}
-	hits, err := s.st.Search(ctx, q, ask)
+	hits, err := s.st.Search(ctx, q, ask, libs...)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]searchResult, 0, len(hits))
+	each := map[string]int{}
 	for _, h := range hits {
-		if shelfKindHidden(hide, h.Kind) {
+		if shelfKindHidden(hide, h.Kind) || each[h.Kind] == limit {
 			continue
 		}
-		if len(out) == limit {
-			break
-		}
-		if (h.Kind == model.Movie || h.Kind == model.Episode) && s.mediaHidden(ctx, permsIn(ctx), h.ID) {
+		if h.ID > 0 && (h.Kind == model.Movie || h.Kind == model.Episode) && s.mediaHidden(ctx, p, h.ID) {
 			continue // in a Plex library hidden from them
 		}
-		if h.Kind == "show" && s.libFilterFor(ctx, permsIn(ctx)).show(h.Title) {
+		if h.Kind == "show" && s.libFilterFor(ctx, p).show(h.Title) {
+			continue
+		}
+		if h.Kind == "album" && hide["books"] && s.bookLibrary(ctx, h.Library) {
 			continue
 		}
 		r := searchResult{SearchHit: h}
 		switch h.Kind {
 		case model.Movie:
 			r.URL, r.Label = "/title/"+strconv.FormatInt(h.ID, 10), "Movie"
+			if h.InPlex {
+				r.URL = kindURL("movie", h.Title, h.Year)
+			}
 		case model.Episode:
 			r.URL, r.Label = "/title/"+strconv.FormatInt(h.ID, 10), fmt.Sprintf("Episode · %s S%02dE%02d", h.Show, h.Season, h.Episode)
+			if h.InPlex {
+				r.URL = showURL(h.Show, h.Season)
+			}
 		case "show":
 			r.URL, r.Label = showURL(h.Title, -1), "Show"
+		case "album":
+			r.URL, r.Label = "/library?"+url.Values{"q": {h.Title}, "type": {"album"}}.Encode(), "Album"
 		default:
 			r.URL, r.Label = "/item/"+strconv.FormatInt(h.ID, 10), strings.ToUpper(h.Kind[:1])+h.Kind[1:]
 		}
+		if h.InPlex && h.Kind != "album" {
+			r.Unseen = true
+			r.Label += " · not watched yet"
+		}
+		each[h.Kind]++
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// bookLibrary says whether a Plex library is one for books: audiobooks are
+// kept in a music library, so only its name tells.
+func (s *Server) bookLibrary(ctx context.Context, section string) bool {
+	libs, err := s.st.PlexLibraries(ctx)
+	if err != nil {
+		return true // better one title too few than one that is hidden
+	}
+	for _, l := range libs {
+		if l.ID == section {
+			return strings.Contains(strings.ToLower(l.Title), "book")
+		}
+	}
+	return false
+}
+
+// quickResults picks n for the search box: the exact name first, then a turn
+// for each kind, so a long row of films doesn't push out a show.
+func quickResults(all []searchResult, q string, n int) []searchResult {
+	q = strings.TrimSpace(q)
+	pick := map[int]bool{}
+	for i, r := range all {
+		if strings.EqualFold(r.Title, q) && len(pick) < n {
+			pick[i] = true
+		}
+	}
+	for turn := 0; len(pick) < min(n, len(all)); turn++ {
+		seen := map[string]int{}
+		for i, r := range all {
+			if seen[r.Kind]++; seen[r.Kind] == turn+1 && len(pick) < n {
+				pick[i] = true
+			}
+		}
+	}
+	out := make([]searchResult, 0, len(pick))
+	for _, exact := range []bool{true, false} {
+		for i, r := range all {
+			if pick[i] && strings.EqualFold(r.Title, q) == exact {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
 }
 
 func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
@@ -984,7 +1046,7 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 	groups := []struct {
 		Name  string
 		Items []searchResult
-	}{{"Movies", nil}, {"Shows", nil}, {"Episodes", nil}, {"Books and games", nil}}
+	}{{"Movies", nil}, {"Shows", nil}, {"Episodes", nil}, {"Books and games", nil}, {"Albums", nil}}
 	if hide["books"] {
 		groups[3].Name = "Games"
 	} else if hide["games"] {
@@ -999,6 +1061,8 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 			i = 1
 		case model.Episode:
 			i = 2
+		case "album":
+			i = 4
 		}
 		groups[i].Items = append(groups[i].Items, h)
 	}
@@ -1006,13 +1070,14 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
-	res, err := s.search(r.Context(), r.URL.Query().Get("q"), 5, s.hidden(r))
+	q := r.URL.Query().Get("q")
+	res, err := s.search(r.Context(), q, 8, s.hidden(r))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"items": res})
+	writeJSON(w, M{"items": quickResults(res, q, 8)})
 }
 
 // ---------- app shell (PWA) ----------

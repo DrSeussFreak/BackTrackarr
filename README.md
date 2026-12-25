@@ -544,7 +544,7 @@ Adult content is supported, and kept private:
 ## Watching: ratings, watchlist, calendar, year in review
 
 The top bar has **Watchlist**, **Calendar** and a **search box** on every page.
-None of these write anything to Plex.
+Only your ratings go to Plex; the rest writes nothing there.
 
 - **Rate a title.** Each movie and episode page has ten stars. Tap one to
   rate it 1 to 10 (tap *clear* to remove it). The rating is kept in
@@ -603,8 +603,9 @@ Exceptions: the webhook and scrobble endpoints below use the webhook token in th
 - `GET /api/history?user=&kind=movie|episode&q=&limit=&before=<cursor>`
   returns `{items, next}`
 - `GET /api/export` streams every play as NDJSON
-- `GET /api/search?q=` returns `{items}`: movies, shows, episodes, books and
-  games whose title matches, each with a `url`
+- `GET /api/search?q=` returns `{items}`: up to 8 movies, shows, episodes, albums,
+  books and games whose title matches, each with a `url`. What is in Plex counts
+  even when nobody watched it (`in_plex`)
 - `POST /title/{id}/rate` with `rating=1..10` (`0` clears) and optional
   `user`; send `Accept: application/json` for a JSON answer
 - `GET /ical/{secret}.ics` is the calendar feed. Like the webhooks, it needs

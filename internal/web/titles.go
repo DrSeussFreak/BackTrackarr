@@ -255,6 +255,14 @@ func (s *Server) findTitle(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/title/"+strconv.FormatInt(m.ID, 10), http.StatusSeeOther)
 		return
 	}
+	if s.libFilterOf(r).movie(title, year) {
+		s.forbidTitle(w, r, "movie", title)
+		return
+	}
+	if id := s.eng.RecordPlexMovie(r.Context(), title, year); id > 0 { // in Plex, and nobody watched it yet
+		http.Redirect(w, r, "/title/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/history?q="+url.QueryEscape(title), http.StatusSeeOther)
 }
 

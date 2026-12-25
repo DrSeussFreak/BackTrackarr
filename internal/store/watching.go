@@ -493,7 +493,7 @@ func (s *Store) CloseCheckin(ctx context.Context, id int64, state string) (bool,
 
 // SearchHit is one result of the global search.
 type SearchHit struct {
-	Kind    string `json:"kind"` // movie | show | episode | book | audiobook | game
+	Kind    string `json:"kind"` // movie | show | episode | album | book | audiobook | game
 	Title   string `json:"title"`
 	Year    int    `json:"year,omitempty"`
 	Sub     string `json:"sub,omitempty"` // the show of an episode, a book's author
@@ -502,6 +502,8 @@ type SearchHit struct {
 	Season  int    `json:"season,omitempty"`
 	Episode int    `json:"episode,omitempty"`
 	Plays   int    `json:"plays"`
+	InPlex  bool   `json:"in_plex,omitempty"` // known only from Plex: nobody played it, and ID is 0
+	Library string `json:"-"`                 // the Plex library of such a title
 }
 
 func likeArg(q string) string {
@@ -509,10 +511,11 @@ func likeArg(q string) string {
 	return "%" + r.Replace(q) + "%"
 }
 
-// Search finds movies, shows, episodes and books or games whose title holds
-// q, best matches first (titles starting with it, then the most watched).
-// Each group has at most limit hits.
-func (s *Store) Search(ctx context.Context, q string, limit int) ([]SearchHit, error) {
+// Search finds movies, shows, episodes, albums and books or games whose title
+// holds q, best matches first (titles starting with it, then the most
+// watched). What is in Plex counts too when nobody played it yet, except in
+// the hidden libraries. Each group has at most limit hits.
+func (s *Store) Search(ctx context.Context, q string, limit int, hidden ...string) ([]SearchHit, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return nil, nil
@@ -537,12 +540,22 @@ func (s *Store) Search(ctx context.Context, q string, limit int) ([]SearchHit, e
 		}
 		return rows.Err()
 	}
+	from := 0
+	plex := func(kind string) error { // adds Plex's own to the group just read
+		l, err := s.searchPlex(ctx, kind, q, limit, hidden, out[from:])
+		out = append(out[:from], bestFirst(append(out[from:], l...), prefix, limit)...)
+		from = len(out)
+		return err
+	}
 	err := add(`SELECT m.id, m.title, COALESCE(m.year,0), (SELECT COUNT(*) FROM plays p WHERE p.media_id=m.id) n
 		FROM media m WHERE m.kind='movie' AND m.title LIKE ?1 ESCAPE '\'
 		ORDER BY substr(lower(m.title),1,length(?2))=?2 DESC, n DESC, m.title LIMIT ?3`, func(r *sql.Rows) (SearchHit, error) {
 		h := SearchHit{Kind: "movie"}
 		return h, r.Scan(&h.ID, &h.Title, &h.Year, &h.Plays)
 	}, like, prefix, limit)
+	if err == nil {
+		err = plex("movie")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -552,6 +565,9 @@ func (s *Store) Search(ctx context.Context, q string, limit int) ([]SearchHit, e
 		h := SearchHit{Kind: "show"}
 		return h, r.Scan(&h.Title, &h.Plays)
 	}, like, prefix, limit)
+	if err == nil {
+		err = plex("show")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +579,13 @@ func (s *Store) Search(ctx context.Context, q string, limit int) ([]SearchHit, e
 		h.Sub = h.Show
 		return h, err
 	}, like, prefix, limit)
+	if err == nil {
+		err = plex("episode")
+	}
 	if err != nil {
+		return nil, err
+	}
+	if err = plex("album"); err != nil {
 		return nil, err
 	}
 	err = add(`SELECT id, media_type, title, COALESCE(creator,''), COALESCE(year,0) FROM shelf_items
