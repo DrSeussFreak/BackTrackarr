@@ -44,6 +44,10 @@ type Store struct {
 	dir string
 	enc *Encryption // nil when encryption is off
 
+	names     *names // what search looks through; nil until they are read
+	namesUsed bool   // someone searched since
+	namesMu   sync.Mutex
+
 	// gen counts writes to plays and media. Stats results are cached per user
 	// and reused until gen changes, so dashboard loads stay cheap on large
 	// histories.

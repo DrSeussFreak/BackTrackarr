@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
@@ -1071,7 +1072,15 @@ func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
-	res, err := s.search(r.Context(), q, 8, s.hidden(r))
+	var mu sync.Mutex
+	t := newSteps() // the lookups run side by side, so each is timed on its own
+	ctx := store.WithSearchTimes(r.Context(), func(kind string, took time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		t.parts = append(t.parts, fmt.Sprintf("%s;dur=%d", kind, took.Milliseconds()))
+	})
+	res, err := s.search(ctx, q, 8, s.hidden(r))
+	t.header(w)
 	if err != nil {
 		s.fail(w, err)
 		return

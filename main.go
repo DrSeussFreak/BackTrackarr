@@ -187,6 +187,7 @@ func run() (bool, error) {
 		}
 	}
 	heavy(func() { eng.RunAppUpdates(ctx) }) // does nothing until Portainer is connected
+	later(func() { st.KeepNames(ctx) })      // search looks through these
 	later(func() { st.StatsNow(ctx, "") })   // have home page totals ready after a restart
 	if px != nil && cfg.PlexArchiveEvery > 0 {
 		heavy(func() { eng.RunArchiver(ctx) })

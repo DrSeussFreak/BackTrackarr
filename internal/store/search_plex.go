@@ -29,35 +29,51 @@ func (s *Store) searchPlex(ctx context.Context, kind, q string, limit int, hidde
 	if err != nil {
 		return nil, err
 	}
-	type found struct {
-		SearchHit
-		item          int64
-		guid, section string
-		recorded      bool
-	}
-	var all []found
-	seen := map[string]bool{}
+	var all []plexFound
 	for rows.Next() {
-		f := found{SearchHit: SearchHit{Kind: kind, InPlex: true}}
+		f := plexFound{SearchHit: SearchHit{Kind: kind, InPlex: true}}
 		var known sql.NullBool
 		if err := rows.Scan(&f.item, &f.Title, &f.Year, &f.guid, &f.Show, &f.section, &known); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		f.recorded = known.Bool
-		if kind != "episode" && kind != "album" {
-			f.Show = ""
-		}
 		all = append(all, f)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	return s.plexHits(ctx, kind, limit, have, len(all), func(i int) (plexFound, bool, error) { return all[i], true, nil }, func(int) {})
+}
+
+// plexFound is a title in Plex with the text searched for.
+type plexFound struct {
+	SearchHit
+	item          int64
+	guid, section string
+	recorded      bool
+}
+
+// plexHits picks the first of n titles found in Plex that aren't recorded
+// here. at reads one, or says to pass it over; recorded hears which were.
+func (s *Store) plexHits(ctx context.Context, kind string, limit int, have []SearchHit, n int,
+	at func(int) (plexFound, bool, error), recorded func(int)) ([]SearchHit, error) {
+	seen := map[string]bool{}
 	var out []SearchHit
-	for _, f := range all {
+	for i := range n {
 		if len(out) == limit || ctx.Err() != nil {
 			break
+		}
+		f, ok, err := at(i)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if kind != "episode" && kind != "album" {
+			f.Show = ""
 		}
 		key := strings.ToLower(f.Title)
 		known := `SELECT EXISTS(SELECT 1 FROM media WHERE plex_guid=?1 AND ?1<>'')
@@ -102,7 +118,9 @@ func (s *Store) searchPlex(ctx context.Context, kind, q string, limit int, hidde
 		if err := s.DB.QueryRowContext(ctx, known, args...).Scan(&is); err != nil {
 			return nil, err
 		}
-		if !is {
+		if is {
+			recorded(i)
+		} else {
 			f.Library = f.section
 			out = append(out, f.SearchHit)
 		}

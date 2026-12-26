@@ -4,6 +4,7 @@ package store
 // search and the year in review read and write here.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -532,6 +533,14 @@ const (
 		ORDER BY substr(lower(title),1,length(?2))=?2 DESC, COALESCE(last_activity,0) DESC LIMIT ?3`
 )
 
+type searchTimesKey struct{}
+
+// WithSearchTimes has a search tell note how long each kind took. It may be
+// called from several goroutines at once.
+func WithSearchTimes(ctx context.Context, note func(kind string, took time.Duration)) context.Context {
+	return context.WithValue(ctx, searchTimesKey{}, note)
+}
+
 // searchAtOnce is how many of a search's lookups run side by side: enough to
 // answer sooner, and few enough to leave connections for everyone else.
 const searchAtOnce = 3
@@ -599,8 +608,19 @@ func (s *Store) Search(ctx context.Context, q string, limit int, hidden ...strin
 		wg.Go(func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
+			if note, ok := ctx.Value(searchTimesKey{}).(func(string, time.Duration)); ok {
+				start := time.Now()
+				defer func() { note(cmp.Or(g.plex, "shelf"), time.Since(start)) }()
+			}
 			var hits, more []SearchHit
 			var err error
+			if g.plex != "" {
+				var ok bool
+				if hits, ok, err = s.searchNames(ctx, g.plex, q, limit, hidden); ok || err != nil {
+					found[i], errs[i] = bestFirst(hits, prefix, limit), err
+					return
+				}
+			}
 			if g.sql != "" {
 				hits, err = read(ctx, g.sql, g.scan)
 			}
