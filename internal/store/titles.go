@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
@@ -30,12 +31,55 @@ type EpisodePlays struct {
 }
 
 // ShowEpisodes lists the episodes of a show that are in the database.
+//
+// Only specials come with their ids. Reading those means opening an episode's
+// whole record; all the rest is in the indexes. For a show with 800 watched
+// episodes that alone took seconds on a slow disk.
+//
+// The last few shows are kept until something is played or changed, so going
+// from season to season doesn't read them again.
 func (s *Store) ShowEpisodes(ctx context.Context, show, user string) ([]EpisodePlays, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT m.id, COALESCE(m.season,0), COALESCE(m.episode,0), m.title, COALESCE(m.tmdb,0), COALESCE(m.tvdb,0),
-		COUNT(p.id), COALESCE(MIN(p.watched_at),0), COALESCE(MAX(p.watched_at),0)
-		FROM media m LEFT JOIN plays p ON p.media_id=m.id AND (?2='' OR p.user=?2)
-		WHERE m.kind='episode' AND m.show_title=?1
-		GROUP BY m.id ORDER BY 2, 3, m.id`, show, user)
+	key := fmt.Sprintf("%d|%s|%s", s.gen.Load(), user, show)
+	k := &s.keptShows
+	k.mu.Lock()
+	i := slices.IndexFunc(k.shows, func(o keptShow) bool { return o.key == key && time.Since(o.at) < yearKept })
+	if i >= 0 {
+		defer k.mu.Unlock()
+		return slices.Clone(k.shows[i].eps), nil
+	}
+	k.mu.Unlock()
+	eps, err := s.showEpisodes(ctx, show, user)
+	if err != nil {
+		return nil, err
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.shows) >= 5 {
+		k.shows = slices.Delete(k.shows, 0, 1)
+	}
+	k.shows = append(k.shows, keptShow{key, time.Now(), slices.Clone(eps)})
+	return eps, nil
+}
+
+type keptShow struct {
+	key string
+	at  time.Time
+	eps []EpisodePlays
+}
+
+type keptShows struct {
+	mu    sync.Mutex
+	shows []keptShow // the oldest first
+}
+
+const showEpisodesSQL = `SELECT m.id, COALESCE(m.season,0), COALESCE(m.episode,0), m.title,
+	COUNT(p.id), COALESCE(MIN(p.watched_at),0), COALESCE(MAX(p.watched_at),0)
+	FROM media m INDEXED BY media_episodes LEFT JOIN plays p ON p.media_id=m.id AND (?2='' OR p.user=?2)
+	WHERE m.kind='episode' AND m.show_title=?1
+	GROUP BY m.id ORDER BY 2, 3, m.id`
+
+func (s *Store) showEpisodes(ctx context.Context, show, user string) ([]EpisodePlays, error) {
+	rows, err := s.DB.QueryContext(ctx, showEpisodesSQL, show, user)
 	if err != nil {
 		return nil, err
 	}
@@ -43,12 +87,23 @@ func (s *Store) ShowEpisodes(ctx context.Context, show, user string) ([]EpisodeP
 	var out []EpisodePlays
 	for rows.Next() {
 		var e EpisodePlays
-		if err := rows.Scan(&e.MediaID, &e.Season, &e.Episode, &e.Title, &e.IDs.TMDB, &e.IDs.TVDB, &e.Plays, &e.First, &e.Last); err != nil {
+		if err := rows.Scan(&e.MediaID, &e.Season, &e.Episode, &e.Title, &e.Plays, &e.First, &e.Last); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if e := &out[i]; e.Season == 0 {
+			err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(tmdb,0), COALESCE(tvdb,0) FROM media WHERE id=?`, e.MediaID).Scan(&e.IDs.TMDB, &e.IDs.TVDB)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // ShowExists reports whether any episode of a show is recorded or archived.

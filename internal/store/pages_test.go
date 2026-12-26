@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,5 +96,53 @@ func TestRecentShelfEventsByKind(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: %v, want %v", kind, got, want)
 		}
+	}
+}
+
+func TestShowEpisodesOpensOnlySpecials(t *testing.T) {
+	ctx := context.Background()
+	st, do := namesDB(t)
+	do(`INSERT INTO media(id,kind,title,show_title,season,episode,tmdb,tvdb,updated_at) VALUES
+		(1,'episode','Pilot','Show',1,1,11,12,1),(2,'episode','Extra','Show',0,1,21,22,1),(3,'episode','Other','Else',1,1,31,32,1)`)
+	do(`INSERT INTO plays(media_id,user,watched_at,source) VALUES(1,'a',100,'x'),(1,'a',300,'x'),(1,'b',200,'x')`)
+	rows, err := st.DB.Query("EXPLAIN QUERY PLAN "+showEpisodesSQL, "Show", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a, b, c int
+		var step string
+		if err := rows.Scan(&a, &b, &c, &step); err != nil {
+			t.Fatal(err)
+		}
+		if (strings.HasPrefix(step, "SEARCH") || strings.HasPrefix(step, "SCAN")) && !strings.Contains(step, "COVERING INDEX") {
+			t.Errorf("opens records: %s", step)
+		}
+	}
+	look := func(user string, plays, last int) {
+		t.Helper()
+		eps, err := st.ShowEpisodes(ctx, "Show", user)
+		if err != nil || len(eps) != 2 {
+			t.Fatalf("%+v %v", eps, err)
+		}
+		if sp, ep := eps[0], eps[1]; sp.Title != "Extra" || sp.IDs.TMDB != 21 || sp.IDs.TVDB != 22 || sp.Plays != 0 ||
+			ep.Title != "Pilot" || ep.Plays != plays || ep.First != 100 && user != "b" || int(ep.Last) != last {
+			t.Errorf("%q: %+v", user, eps)
+		}
+		eps[1].Plays = 99 // a caller's change stays its own
+	}
+	look("a", 2, 300)
+	look("a", 2, 300)
+	look("b", 1, 200)
+	look("", 3, 300)
+	do(`INSERT INTO plays(media_id,user,watched_at,source) VALUES(1,'a',400,'x')`)
+	st.changed(ctx)
+	look("a", 3, 400)
+	for i := range 9 {
+		_, _ = st.ShowEpisodes(ctx, fmt.Sprint("Show ", i), "")
+	}
+	if n := len(st.keptShows.shows); n > 5 {
+		t.Errorf("%d shows kept", n)
 	}
 }

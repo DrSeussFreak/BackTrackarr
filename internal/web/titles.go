@@ -112,9 +112,12 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		s.forbidTitle(w, r, "show", show)
 		return
 	}
+	tm := newSteps()
 	users, _ := s.visibleUsers(ctx)
+	tm.mark("people")
 	user := s.pickUser(r, s.defaultUser(users))
 	eps, err := s.eng.ShowEpisodes(ctx, show, user)
+	tm.mark("episodes")
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -128,7 +131,9 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "Now": time.Now().Format("2006-01-02T15:04")}
 	data["Dropped"] = s.st.IsDropped(ctx, user, show)
 	data["Ratings"], _ = s.st.ShowRatings(ctx, show)
+	tm.mark("ratings")
 	info := s.eng.ShowInfo(ctx, show, 0)
+	tm.mark("about")
 	if r.URL.Query().Get("s") == "" {
 		info.AutoDelete = s.eng.TitleDelete(ctx, info)
 	}
@@ -159,6 +164,8 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 		data["Watched"], data["Total"], data["Plays"] = watched, len(list), plays
 		data["Back"] = showURL(show, season)
 		s.setPlezy(ctx, data, s.eng.SeasonPlex(ctx, show, season))
+		tm.mark("rest")
+		tm.header(w)
 		s.render(w, "show", data)
 		return
 	}
@@ -192,6 +199,8 @@ func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
 	data["Seasons"], data["Watched"], data["Total"], data["Plays"], data["Last"] = seasons, watched, len(eps), plays, last
 	data["Back"] = showURL(show, -1)
 	s.setPlezy(ctx, data, info.Plex)
+	tm.mark("rest")
+	tm.header(w)
 	s.render(w, "show", data)
 }
 

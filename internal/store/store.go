@@ -47,6 +47,8 @@ type Store struct {
 	lastYear keptYear // the year in review worked out last
 	yearMu   sync.Mutex
 
+	keptShows keptShows // the shows looked at last
+
 	names     *names // what search looks through; nil until they are read
 	namesUsed bool   // someone searched since
 	namesMu   sync.Mutex
