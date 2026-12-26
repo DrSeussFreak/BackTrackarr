@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -511,12 +513,28 @@ func likeArg(q string) string {
 	return "%" + r.Replace(q) + "%"
 }
 
-// showSearchSQL finds the shows with a play or another record here. The index
-// holds every name it looks through: opening each episode for it made a search
-// of a long history take over ten seconds.
-const showSearchSQL = `SELECT m.show_title, COUNT(p.id) n FROM media m INDEXED BY media_shows LEFT JOIN plays p ON p.media_id=m.id
-	WHERE m.kind='episode' AND m.show_title LIKE ?1 ESCAPE '\' GROUP BY m.show_title
-	ORDER BY substr(lower(m.show_title),1,length(?2))=?2 DESC, n DESC, m.show_title LIMIT ?3`
+// These find films, shows, episodes, books and games with a record here. The
+// indexes hold every name looked through and all that is sorted by: opening each
+// episode for it made a search of a long history take over ten seconds.
+const (
+	movieSearchSQL = `SELECT m.id, m.title, COALESCE(m.year,0), (SELECT COUNT(*) FROM plays p WHERE p.media_id=m.id) n
+		FROM media m WHERE m.kind='movie' AND m.title LIKE ?1 ESCAPE '\'
+		ORDER BY substr(lower(m.title),1,length(?2))=?2 DESC, n DESC, m.title LIMIT ?3`
+	showSearchSQL = `SELECT m.show_title, COUNT(p.id) n FROM media m INDEXED BY media_episodes LEFT JOIN plays p ON p.media_id=m.id
+		WHERE m.kind='episode' AND m.show_title LIKE ?1 ESCAPE '\' GROUP BY m.show_title
+		ORDER BY substr(lower(m.show_title),1,length(?2))=?2 DESC, n DESC, m.show_title LIMIT ?3`
+	episodeSearchSQL = `SELECT m.id, m.title, COALESCE(m.show_title,''), COALESCE(m.season,0), COALESCE(m.episode,0)
+		FROM media m INDEXED BY media_episodes
+		WHERE m.kind='episode' AND m.title LIKE ?1 ESCAPE '\' AND length(?2) >= 3
+		ORDER BY substr(lower(m.title),1,length(?2))=?2 DESC, m.show_title, m.season, m.episode LIMIT ?3`
+	shelfSearchSQL = `SELECT id, media_type, title, COALESCE(creator,''), COALESCE(year,0) FROM shelf_items
+		WHERE id IN (SELECT id FROM shelf_items INDEXED BY shelf_items_recent WHERE title LIKE ?1 ESCAPE '\')
+		ORDER BY substr(lower(title),1,length(?2))=?2 DESC, COALESCE(last_activity,0) DESC LIMIT ?3`
+)
+
+// searchAtOnce is how many of a search's lookups run side by side: enough to
+// answer sooner, and few enough to leave connections for everyone else.
+const searchAtOnce = 3
 
 // Search finds movies, shows, episodes, albums and books or games whose title
 // holds q, best matches first (titles starting with it, then the most
@@ -531,74 +549,81 @@ func (s *Store) Search(ctx context.Context, q string, limit int, hidden ...strin
 		limit = 8
 	}
 	like, prefix := likeArg(q), strings.ToLower(q)
-	var out []SearchHit
-	add := func(query string, scan func(*sql.Rows) (SearchHit, error), args ...any) error {
-		rows, err := s.DB.QueryContext(ctx, query, args...)
+	read := func(ctx context.Context, query string, scan func(*sql.Rows) (SearchHit, error)) ([]SearchHit, error) {
+		rows, err := s.DB.QueryContext(ctx, query, like, prefix, limit)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer rows.Close()
+		var out []SearchHit
 		for rows.Next() {
 			h, err := scan(rows)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			out = append(out, h)
 		}
-		return rows.Err()
+		return out, rows.Err()
 	}
-	from := 0
-	plex := func(kind string) error { // adds Plex's own to the group just read
-		l, err := s.searchPlex(ctx, kind, q, limit, hidden, out[from:])
-		out = append(out[:from], bestFirst(append(out[from:], l...), prefix, limit)...)
-		from = len(out)
-		return err
+	// Each group is what is recorded here, then what is only in Plex.
+	groups := []struct {
+		plex, sql string
+		scan      func(*sql.Rows) (SearchHit, error)
+	}{
+		{"movie", movieSearchSQL, func(r *sql.Rows) (SearchHit, error) {
+			h := SearchHit{Kind: "movie"}
+			return h, r.Scan(&h.ID, &h.Title, &h.Year, &h.Plays)
+		}},
+		{"show", showSearchSQL, func(r *sql.Rows) (SearchHit, error) {
+			h := SearchHit{Kind: "show"}
+			return h, r.Scan(&h.Title, &h.Plays)
+		}},
+		{"episode", episodeSearchSQL, func(r *sql.Rows) (SearchHit, error) {
+			h := SearchHit{Kind: "episode"}
+			err := r.Scan(&h.ID, &h.Title, &h.Show, &h.Season, &h.Episode)
+			h.Sub = h.Show
+			return h, err
+		}},
+		{plex: "album"},
+		{"", shelfSearchSQL, func(r *sql.Rows) (SearchHit, error) {
+			var h SearchHit
+			return h, r.Scan(&h.ID, &h.Kind, &h.Title, &h.Sub, &h.Year)
+		}},
 	}
-	err := add(`SELECT m.id, m.title, COALESCE(m.year,0), (SELECT COUNT(*) FROM plays p WHERE p.media_id=m.id) n
-		FROM media m WHERE m.kind='movie' AND m.title LIKE ?1 ESCAPE '\'
-		ORDER BY substr(lower(m.title),1,length(?2))=?2 DESC, n DESC, m.title LIMIT ?3`, func(r *sql.Rows) (SearchHit, error) {
-		h := SearchHit{Kind: "movie"}
-		return h, r.Scan(&h.ID, &h.Title, &h.Year, &h.Plays)
-	}, like, prefix, limit)
-	if err == nil {
-		err = plex("movie")
+	ctx, stop := context.WithCancel(ctx) // one that fails stops the rest
+	defer stop()
+	found, errs := make([][]SearchHit, len(groups)), make([]error, len(groups))
+	turn := make(chan struct{}, searchAtOnce)
+	var wg sync.WaitGroup
+	for i, g := range groups {
+		wg.Go(func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			var hits, more []SearchHit
+			var err error
+			if g.sql != "" {
+				hits, err = read(ctx, g.sql, g.scan)
+			}
+			if err == nil && g.plex != "" {
+				more, err = s.searchPlex(ctx, g.plex, q, limit, hidden, hits)
+				hits = bestFirst(append(hits, more...), prefix, limit)
+			}
+			if found[i], errs[i] = hits, err; err != nil {
+				stop()
+			}
+		})
 	}
-	if err != nil {
-		return nil, err
+	wg.Wait()
+	var first error // the failure itself, not the lookups it stopped
+	for _, err := range errs {
+		if err != nil && (first == nil || errors.Is(first, context.Canceled)) {
+			first = err
+		}
 	}
-	err = add(showSearchSQL, func(r *sql.Rows) (SearchHit, error) {
-		h := SearchHit{Kind: "show"}
-		return h, r.Scan(&h.Title, &h.Plays)
-	}, like, prefix, limit)
-	if err == nil {
-		err = plex("show")
+	if first != nil {
+		return nil, first
 	}
-	if err != nil {
-		return nil, err
-	}
-	err = add(`SELECT m.id, m.title, COALESCE(m.show_title,''), COALESCE(m.season,0), COALESCE(m.episode,0) FROM media m
-		WHERE m.kind='episode' AND m.title LIKE ?1 ESCAPE '\' AND length(?2) >= 3
-		ORDER BY substr(lower(m.title),1,length(?2))=?2 DESC, m.show_title, m.season, m.episode LIMIT ?3`, func(r *sql.Rows) (SearchHit, error) {
-		h := SearchHit{Kind: "episode"}
-		err := r.Scan(&h.ID, &h.Title, &h.Show, &h.Season, &h.Episode)
-		h.Sub = h.Show
-		return h, err
-	}, like, prefix, limit)
-	if err == nil {
-		err = plex("episode")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err = plex("album"); err != nil {
-		return nil, err
-	}
-	err = add(`SELECT id, media_type, title, COALESCE(creator,''), COALESCE(year,0) FROM shelf_items
-		WHERE title LIKE ?1 ESCAPE '\' ORDER BY substr(lower(title),1,length(?2))=?2 DESC, COALESCE(last_activity,0) DESC LIMIT ?3`, func(r *sql.Rows) (SearchHit, error) {
-		var h SearchHit
-		return h, r.Scan(&h.ID, &h.Kind, &h.Title, &h.Sub, &h.Year)
-	}, like, prefix, limit)
-	return out, err
+	return slices.Concat(found...), nil
 }
 
 // ---------- year in review ----------

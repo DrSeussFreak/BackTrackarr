@@ -34,8 +34,10 @@ CREATE INDEX IF NOT EXISTS media_show_title ON media(show_title, season, episode
 CREATE INDEX IF NOT EXISTS media_title ON media(kind, title, year);
 CREATE INDEX IF NOT EXISTS media_mbid  ON media(mbid) WHERE mbid IS NOT NULL;
 CREATE INDEX IF NOT EXISTS media_track ON media(show_title, album, title) WHERE kind = 'track';
--- Search finds shows by name in this alone, without opening every episode.
-CREATE INDEX IF NOT EXISTS media_shows ON media(show_title) WHERE kind = 'episode';
+-- Search finds shows and episodes by name in this alone, without opening every
+-- episode. It takes the place of media_shows, which had only the shows' names.
+DROP INDEX IF EXISTS media_shows;
+CREATE INDEX IF NOT EXISTS media_episodes ON media(show_title, season, episode, title) WHERE kind = 'episode';
 
 CREATE TABLE IF NOT EXISTS plays (
   id          INTEGER PRIMARY KEY,

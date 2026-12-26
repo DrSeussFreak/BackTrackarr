@@ -2,14 +2,17 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 // plexSearchSQL finds the titles of one type in the copy of Plex. The index
-// holds all it reads, so no item's whole Plex record is opened.
-const plexSearchSQL = `SELECT id, title, COALESCE(year,0), COALESCE(guid,''), COALESCE(grandparent_title,''), COALESCE(section_id,'')
+// holds all it reads, so no item's whole Plex record is opened. The last
+// column says it is recorded here under the same Plex id, as most are.
+const plexSearchSQL = `SELECT id, title, COALESCE(year,0), COALESCE(guid,''), COALESCE(grandparent_title,''), COALESCE(section_id,''),
+	guid<>'' AND EXISTS(SELECT 1 FROM media WHERE plex_guid=plex_items.guid)
 	FROM plex_items INDEXED BY plex_items_report
 	WHERE deleted_at IS NULL AND type=?1 AND title LIKE ?2 ESCAPE '\'
 	AND (?4='' OR section_id IS NULL OR section_id NOT IN (SELECT value FROM json_each(?4)))
@@ -30,15 +33,18 @@ func (s *Store) searchPlex(ctx context.Context, kind, q string, limit int, hidde
 		SearchHit
 		item          int64
 		guid, section string
+		recorded      bool
 	}
 	var all []found
 	seen := map[string]bool{}
 	for rows.Next() {
 		f := found{SearchHit: SearchHit{Kind: kind, InPlex: true}}
-		if err := rows.Scan(&f.item, &f.Title, &f.Year, &f.guid, &f.Show, &f.section); err != nil {
+		var known sql.NullBool
+		if err := rows.Scan(&f.item, &f.Title, &f.Year, &f.guid, &f.Show, &f.section, &known); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		f.recorded = known.Bool
 		if kind != "episode" && kind != "album" {
 			f.Show = ""
 		}
@@ -63,6 +69,9 @@ func (s *Store) searchPlex(ctx context.Context, kind, q string, limit int, hidde
 		case "show":
 			known, args = `SELECT EXISTS(SELECT 1 FROM media WHERE show_title=?1 AND kind='episode')`, []any{f.Title}
 		case "episode":
+			if f.recorded {
+				continue // before its number is looked up in the whole record
+			}
 			if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(parent_idx,0), COALESCE(idx,0) FROM plex_items WHERE id=?`, f.item).Scan(&f.Season, &f.Episode); err != nil {
 				return nil, err
 			}
@@ -86,6 +95,9 @@ func (s *Store) searchPlex(ctx context.Context, kind, q string, limit int, hidde
 			continue
 		}
 		seen[key] = true
+		if f.recorded {
+			continue
+		}
 		var is bool
 		if err := s.DB.QueryRowContext(ctx, known, args...).Scan(&is); err != nil {
 			return nil, err
