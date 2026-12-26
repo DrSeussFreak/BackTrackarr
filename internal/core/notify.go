@@ -109,6 +109,9 @@ func ValidWebhook(u string) bool { return discordWebhook.MatchString(strings.Tri
 var webhookAllowed = ValidWebhook
 
 func (e *Engine) NotifySettings(ctx context.Context) NotifySettings {
+	if l := lookOf(ctx); l != nil {
+		return l.settings()
+	}
 	s := NotifySettings{Rules: map[string]NotifyRule{}, DigestHour: 8}
 	if v, _ := e.st.GetKV(ctx, notifyKey); v != "" {
 		_ = json.Unmarshal([]byte(v), &s)

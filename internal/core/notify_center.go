@@ -43,6 +43,9 @@ func noticeKind(n Notice) string {
 }
 
 func (e *Engine) quietKinds(ctx context.Context) map[string]KindQuiet {
+	if l := lookOf(ctx); l != nil {
+		return l.quiet()
+	}
 	m := map[string]KindQuiet{}
 	if v, _ := e.st.GetKV(ctx, noticeQuietKey); v != "" {
 		_ = json.Unmarshal([]byte(v), &m)
@@ -210,6 +213,7 @@ type NoticeApp struct {
 // NoticeKinds lists every app's kinds with what is done to each:
 // BackTrackarr's own first, then Sonarr, Radarr and Whisparr, then the rest.
 func (e *Engine) NoticeKinds(ctx context.Context) []NoticeApp {
+	ctx = e.NoticeLook(ctx)
 	var out []NoticeApp
 	add := func(app, key string, ids []string) {
 		g := NoticeApp{App: app, Key: key}

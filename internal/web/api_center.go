@@ -107,7 +107,7 @@ func (s *Server) centerNoticeFor(ctx context.Context, row noticeRow) centerNotic
 // apiNoticeCenter is the center's list: show is "" (to do), "dismissed" or
 // "all". seen=1 marks everything listed as seen, as opening the page does.
 func (s *Server) apiNoticeCenter(w http.ResponseWriter, r *http.Request) {
-	ctx, q := r.Context(), r.URL.Query()
+	ctx, q := s.eng.NoticeLook(r.Context()), r.URL.Query()
 	user := permsOf(r).user
 	seen := s.noticeSeen(ctx, user)
 	show := q.Get("show")

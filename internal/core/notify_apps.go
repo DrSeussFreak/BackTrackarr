@@ -50,6 +50,9 @@ var plexTriggers = []ArrTriggerInfo{
 // AppSenders lists the apps that can report, connected ones first and a
 // catch-all last.
 func (e *Engine) AppSenders(ctx context.Context) []AppSender {
+	if l := lookOf(ctx); l != nil {
+		return l.senders()
+	}
 	m := e.cfg.More
 	var out []AppSender
 	add := func(on bool, a AppSender) {

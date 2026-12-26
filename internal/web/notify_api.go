@@ -23,7 +23,7 @@ type apiNotice struct {
 }
 
 func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := s.eng.NoticeLook(r.Context())
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	out := struct {
 		Notices []apiNotice `json:"notices"`

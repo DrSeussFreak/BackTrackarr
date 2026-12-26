@@ -69,7 +69,7 @@ func (s *Server) noticeRowFor(ctx context.Context, l core.NoticeLog, seen int64)
 }
 
 func (s *Server) noticesPage(w http.ResponseWriter, r *http.Request) {
-	ctx, q := r.Context(), r.URL.Query()
+	ctx, q := s.eng.NoticeLook(r.Context()), r.URL.Query()
 	user := permsOf(r).user
 	seen := s.noticeSeen(ctx, user)
 	// Dismissed notices are kept, and still count in the API and on
