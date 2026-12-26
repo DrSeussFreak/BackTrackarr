@@ -22,6 +22,8 @@ object WhatsNew {
     class Release(val version: String, vararg val items: String)
 
     private val releases = listOf(
+        Release("2.11.1",
+            "Parts of a page you opened, such as those in Settings and Notifications, stay open after you save"),
         Release("2.11.0",
             "Admin now has every page the website has: App updates, People, Downloads, Requests, Frontarr and the Notification center"),
         Release("2.10.0",

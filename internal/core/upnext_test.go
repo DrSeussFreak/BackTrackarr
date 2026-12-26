@@ -90,8 +90,10 @@ func TestContinueWatching(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Radarr shouts the name; the record made from Plex has it as people write it.
 	movie(1, "Heat", 1995, 101, true, 9, "Heat Collection")
-	movie(2, "Heat 2", 1999, 102, true, 9, "Heat Collection")
+	movie(2, "HEAT 2", 1999, 102, true, 9, "Heat Collection")
+	st.UpsertMedia(ctx, &model.Media{Kind: model.Movie, Title: "Heat 2", Year: 1999, IDs: model.IDs{TMDB: 102}})
 	movie(3, "Heat 3", 2004, 103, false, 9, "Heat Collection")
 	movie(4, "Before Heat", 1990, 104, true, 9, "Heat Collection")
 	movie(5, "Other One", 2001, 201, true, 8, "Other Collection")

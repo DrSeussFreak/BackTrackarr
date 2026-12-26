@@ -124,6 +124,9 @@ func pageBlocksFiltered(doc []byte, filter blocksFilter) ([]Block, error) {
 	filter.prune(main)
 	c := &conv{labels: map[string]string{}, filter: filter}
 	c.collectLabels(main)
+	if !filter.on() { // the filter shows one part only, already picked out
+		c.tabs = pageTabs(main)
+	}
 	out := c.children(main, "")
 	if out == nil {
 		out = []Block{}
@@ -150,8 +153,51 @@ func (f blocksFilter) startAtSettings(out []Block) []Block {
 	return out
 }
 
+// tabNav is a row of tabs that switches between parts of the same page.
+func tabNav(n *html.Node) bool {
+	if n.DataAtom != atom.Nav || (!hasClass(n, "tabs") && !hasClass(n, "nsec-nav")) {
+		return false
+	}
+	a := find(n, func(k *html.Node) bool { return k.DataAtom == atom.A })
+	return a != nil && strings.HasPrefix(attr(a, "href"), "#")
+}
+
+// pageTabs reads the names off such a row. The website shows one part at a
+// time with its script; the apps get each part as a fold with the tab's name.
+func pageTabs(main *html.Node) map[string]string {
+	nav := find(main, tabNav)
+	if nav == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, a := range findAll(nav, func(k *html.Node) bool { return k.DataAtom == atom.A }) {
+		id := attr(a, "data-tab")
+		if id == "" {
+			id = strings.TrimPrefix(attr(a, "href"), "#")
+		}
+		out[id] = strings.TrimPrefix(summaryText(a), "+ ")
+	}
+	return out
+}
+
+// partOf is the tab a part of the page belongs to, or "".
+func (c *conv) partOf(n *html.Node) string {
+	switch {
+	case c.tabs == nil:
+		return ""
+	case hasClass(n, "tabpane"):
+		return c.tabs[attr(n, "data-pane")]
+	case hasClass(n, "nsec"):
+		return c.tabs[attr(n, "id")]
+	}
+	return ""
+}
+
 type conv struct {
 	labels map[string]string // label text by the id of its control (<label for=…>)
+	tabs   map[string]string // the page's own tabs: what each part of the page is called, by its id
+	parts  int               // how many of those parts are drawn so far
+	extra  []Block           // parts with no tab yet, kept for the Add connection part
 	inForm int               // how many forms the walk is inside
 	filter blocksFilter      // what the Settings page's filter shows
 }
@@ -216,7 +262,10 @@ func skipped(n *html.Node) bool {
 		return false
 	}
 	switch n.DataAtom {
-	case atom.Script, atom.Style, atom.Template, atom.Noscript, atom.Svg, atom.Canvas, atom.Link, atom.Meta, atom.Iframe, atom.Dialog:
+	case atom.Script, atom.Style, atom.Template, atom.Noscript, atom.Svg, atom.Canvas, atom.Link, atom.Meta, atom.Iframe, atom.Dialog, atom.Datalist:
+		return true
+	}
+	if tabNav(n) { // its tabs name the folds instead (pageTabs)
 		return true
 	}
 	if hasAttr(n, "hidden") || attr(n, "aria-hidden") == "true" || hasClass(n, "jump") { // links down the same page do nothing in an app
@@ -229,7 +278,7 @@ func skipped(n *html.Node) bool {
 func (c *conv) collectLabels(n *html.Node) {
 	if n.Type == html.ElementNode && n.DataAtom == atom.Label {
 		if f := attr(n, "for"); f != "" {
-			c.labels[f] = squeeze(plainText(n, true))
+			c.labels[f] = labelText(n)
 		}
 	}
 	for k := n.FirstChild; k != nil; k = k.NextSibling {
@@ -287,6 +336,27 @@ func summaryText(n *html.Node) string {
 		return t + s
 	}
 	return strings.TrimSuffix(t, " ·") + " · " + s
+}
+
+// labelText is a label's own words, with the small explanation some have after
+// them set apart: "Auto · follow my device".
+func labelText(n *html.Node) string {
+	hint := find(n, func(k *html.Node) bool {
+		return k.DataAtom == atom.Span && hasClass(k, "small") && hasClass(k, "muted")
+	})
+	if hint == nil {
+		return squeeze(plainText(n, true))
+	}
+	const mark = "\x00"
+	first := &html.Node{Type: html.TextNode, Data: mark}
+	hint.InsertBefore(first, hint.FirstChild)
+	before, after, _ := strings.Cut(plainText(n, true), mark)
+	hint.RemoveChild(first)
+	before, after = squeeze(before), squeeze(after)
+	if before == "" || after == "" || strings.HasPrefix(after, "(") || strings.HasPrefix(after, "·") {
+		return squeeze(before + " " + after)
+	}
+	return before + " · " + after
 }
 
 // headingText is a heading's own words, without its buttons and links-as-buttons.
@@ -554,7 +624,7 @@ func (c *conv) block(n *html.Node, cls string) []Block {
 		}
 		return []Block{{T: "h", Level: 3, Text: t}}
 	case atom.Table:
-		return []Block{c.table(n, own)}
+		return c.table(n, own)
 	case atom.Ul, atom.Ol, atom.Dl:
 		return c.list(n, own)
 	case atom.Form:
@@ -581,6 +651,31 @@ func (c *conv) block(n *html.Node, cls string) []Block {
 		}
 		return kids
 	case atom.Div:
+		if hasClass(n, "nadd") && c.tabs != nil { // its links open the parts below, which are here as folds
+			return nil
+		}
+		if c.tabs != nil && hasClass(n, "nsec") && c.partOf(n) == "" {
+			// A service not set up yet: on the website it opens from Add
+			// connection, so that is where its fold goes.
+			if h := find(n, func(k *html.Node) bool { return k.DataAtom == atom.H2 }); h != nil {
+				if kids := c.children(n, own); len(kids) > 0 {
+					c.extra = append(c.extra, Block{T: "details", Text: squeeze(headingText(h)), ID: attr(n, "id"), Children: kids})
+				}
+				return nil
+			}
+		}
+		if name := c.partOf(n); name != "" {
+			kids := c.children(n, own)
+			if attr(n, "id") == "add" {
+				kids = append(kids, c.extra...)
+				c.extra = nil
+			}
+			if len(kids) == 0 {
+				return nil
+			}
+			c.parts++
+			return []Block{{T: "details", Text: name, ID: attr(n, "id"), Open: c.parts == 1, Children: kids}}
+		}
 		if hasClass(n, "panel") || hasClass(n, "card") || hasClass(n, "flash") {
 			kids := c.children(n, own)
 			if len(kids) == 0 {
@@ -634,7 +729,7 @@ func buttonStyle(n *html.Node) string {
 	return strings.Join(s, " ")
 }
 
-func (c *conv) table(n *html.Node, cls string) Block {
+func (c *conv) table(n *html.Node, cls string) []Block {
 	b := Block{T: "table", Cls: cls}
 	var rows []*html.Node
 	var walk func(*html.Node)
@@ -662,6 +757,11 @@ func (c *conv) table(n *html.Node, cls string) Block {
 		}
 	}
 	walk(n)
+	if len(rows) == 1 { // nothing to list: one cell across the whole table says so
+		if td := onlyCell(rows[0]); td != nil && hasAttr(td, "colspan") {
+			return c.children(td, joinCls(cls, textClasses(td)))
+		}
+	}
 	for _, tr := range rows {
 		var row []Block
 		allTH := true
@@ -685,7 +785,16 @@ func (c *conv) table(n *html.Node, cls string) Block {
 		}
 		b.Rows = append(b.Rows, row)
 	}
-	return b
+	return []Block{b}
+}
+
+// onlyCell is a row's cell when it has just one.
+func onlyCell(tr *html.Node) *html.Node {
+	cells := findAll(tr, func(k *html.Node) bool { return k.DataAtom == atom.Td || k.DataAtom == atom.Th })
+	if len(cells) != 1 {
+		return nil
+	}
+	return cells[0]
 }
 
 func cellText(b Block) string {
@@ -766,7 +875,7 @@ func (c *conv) form(n *html.Node, cls string) Block {
 }
 
 func (c *conv) label(n *html.Node) []Block {
-	words := squeeze(plainText(n, true))
+	words := labelText(n)
 	var out []Block
 	var fields []*html.Node
 	var walk func(*html.Node)

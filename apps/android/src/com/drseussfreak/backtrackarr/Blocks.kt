@@ -44,6 +44,8 @@ class BlocksScreen(app: MainActivity, start: String) : DataScreen<Api.Answer>(ap
     private val forms = HashMap<String, FormState>()        // by the form's id
     private val outside = ArrayList<Pair<String, FormState.() -> Unit>>() // fields with form="id", added once all are drawn
     private val radios = HashMap<String, ArrayList<RadioButton>>()
+    /** Folds the person opened or closed, by name, so saving something doesn't close them again. */
+    private val folds = HashMap<String, Boolean>()
 
     /** Set after a form is sent: some saves restart the server, so the page waits for it to come back. */
     @Volatile private var afterSend = false
@@ -190,14 +192,17 @@ class BlocksScreen(app: MainActivity, start: String) : DataScreen<Api.Answer>(ap
 
     private fun details(b: JSONObject, form: FormState?): View {
         val box = ui.vbox()
-        val body = ui.vbox().apply { visibility = if (b.optBoolean("open")) View.VISIBLE else View.GONE }
-        val head = ui.text((if (b.optBoolean("open")) "▾ " else "▸ ") + b.optString("text").ifEmpty { "More" }, 16f, C.INK, true).apply {
+        val name = b.optString("id") + "|" + b.optString("text").substringBefore(" · ") // what follows is what it is set to, which saving changes
+        val open = folds[name] ?: b.optBoolean("open")
+        val body = ui.vbox().apply { visibility = if (open) View.VISIBLE else View.GONE }
+        val head = ui.text((if (open) "▾ " else "▸ ") + b.optString("text").ifEmpty { "More" }, 16f, C.INK, true).apply {
             minHeight = ui.dp(44)
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
         }
         head.setOnClickListener {
             val show = body.visibility != View.VISIBLE
+            folds[name] = show
             body.visibility = if (show) View.VISIBLE else View.GONE
             head.text = (if (show) "▾ " else "▸ ") + b.optString("text").ifEmpty { "More" }
         }

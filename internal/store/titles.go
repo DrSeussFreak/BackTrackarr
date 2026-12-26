@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -116,10 +119,18 @@ func (s *Store) ShowRatings(ctx context.Context, show string) ([]UserRating, err
 }
 
 // FindMovie returns a recorded movie by title and (when not 0) year.
+//
+// The name as written is looked up first, from the index. Services write the
+// same name with other capitals ("THE FURTHER MIS-ADVENTURES OF CLIFF BOOTH"
+// in Radarr), so only when that finds nothing are capitals ignored.
 func (s *Store) FindMovie(ctx context.Context, title string, year int) (model.Media, bool) {
+	const q = `SELECT id FROM media WHERE kind='movie' AND title=?1%s AND (?2=0 OR COALESCE(year,0) IN (0,?2))
+		ORDER BY COALESCE(year,0)=?2 DESC, id LIMIT 1`
 	var id int64
-	err := s.DB.QueryRowContext(ctx, `SELECT id FROM media WHERE kind='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2))
-		ORDER BY COALESCE(year,0)=?2 DESC, id LIMIT 1`, title, year).Scan(&id)
+	err := s.DB.QueryRowContext(ctx, fmt.Sprintf(q, ""), title, year).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = s.DB.QueryRowContext(ctx, fmt.Sprintf(q, " COLLATE NOCASE"), title, year).Scan(&id)
+	}
 	if err != nil {
 		return model.Media{}, false
 	}
@@ -179,9 +190,26 @@ func (s *Store) PlexEpisodes(ctx context.Context, show string) ([]PlexEntry, err
 	return s.plexEntries(ctx, `type='episode' AND grandparent_title=? ORDER BY parent_idx, idx, id`, show)
 }
 
-// PlexMovies returns archived Plex movies matching a title and year.
+// MovieByTMDB finds a recorded movie by its TMDB number.
+func (s *Store) MovieByTMDB(ctx context.Context, tmdb int) (model.Media, bool) {
+	var id int64
+	if tmdb == 0 || s.DB.QueryRowContext(ctx, `SELECT id FROM media WHERE kind='movie' AND tmdb=? ORDER BY id LIMIT 1`, tmdb).Scan(&id) != nil {
+		return model.Media{}, false
+	}
+	m, err := s.GetMedia(ctx, id)
+	return m, err == nil
+}
+
+// PlexMovies returns archived Plex movies matching a title and year; when the
+// name as written finds none, capitals are ignored (see FindMovie). The inner
+// SELECT is answered from an index, without opening the items.
 func (s *Store) PlexMovies(ctx context.Context, title string, year int) ([]PlexEntry, error) {
-	return s.plexEntries(ctx, `type='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2)) ORDER BY id`, title, year)
+	l, err := s.plexEntries(ctx, `type='movie' AND title=?1 AND (?2=0 OR COALESCE(year,0) IN (0,?2)) ORDER BY id`, title, year)
+	if err != nil || len(l) > 0 {
+		return l, err
+	}
+	return s.plexEntries(ctx, `id IN (SELECT id FROM plex_items WHERE deleted_at IS NULL AND type='movie' AND title=?1 COLLATE NOCASE
+		AND (?2=0 OR COALESCE(year,0) IN (0,?2))) ORDER BY id`, title, year)
 }
 
 // ArrRecord is a series or movie as a Sonarr/Radarr instance last reported it.

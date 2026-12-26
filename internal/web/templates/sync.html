@@ -63,7 +63,7 @@
       <span class="muted small">Safe to run again; duplicates are skipped.</span>
     </form>
     <form method="post" action="/import/trakt" class="row">
-      <input name="user" value="{{.DefaultUser}}" size="12" placeholder="local user" required>
+      <input name="user" value="{{.DefaultUser}}" size="12" placeholder="local user" aria-label="Whose history" required>
       <button class="ghost">Import Trakt history</button>
       <span class="muted small">Needs Trakt connected.</span>
     </form>

@@ -402,7 +402,16 @@ func (e *Engine) nextMovies(ctx context.Context, user string) ([]NextMovie, erro
 		if name == "" {
 			name = "the same series"
 		}
-		out = append(out, NextMovie{Title: m.Title, Year: m.Year, Series: name, Kind: kind, After: members[latest.i].Title, seen: latest.at})
+		// Radarr may write a name differently from Plex. The name on record here
+		// is the one that leads to the movie's poster and page.
+		after := members[latest.i].Title
+		if rec, ok := e.st.MovieByTMDB(ctx, m.TMDB); ok && rec.Title != "" {
+			m.Title = rec.Title
+		}
+		if rec, ok := e.st.MovieByTMDB(ctx, members[latest.i].TMDB); ok && rec.Title != "" {
+			after = rec.Title
+		}
+		out = append(out, NextMovie{Title: m.Title, Year: m.Year, Series: name, Kind: kind, After: after, seen: latest.at})
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].seen > out[b].seen })
 	if len(out) > upNextMax {
