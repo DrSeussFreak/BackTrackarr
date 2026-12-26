@@ -663,7 +663,35 @@ type YearPlay struct {
 // including) to, oldest first, for one person ("" for everyone). Private
 // plays count: this is only shown here. Plays of titles only in the
 // hidden Plex libraries are left out.
+//
+// The last answer is kept until something is played or changed. With hidden
+// libraries it never is: what they hold can change without that.
 func (s *Store) PlaysBetween(ctx context.Context, from, to time.Time, user string, hidden ...string) ([]YearPlay, error) {
+	key := fmt.Sprintf("%d|%d|%d|%s", s.gen.Load(), from.Unix(), to.Unix(), s.canonical(ctx, user))
+	s.yearMu.Lock()
+	last := s.lastYear
+	s.yearMu.Unlock()
+	if len(hidden) == 0 && last.key == key && time.Since(last.at) < yearKept {
+		return last.plays, nil
+	}
+	plays, err := s.playsBetween(ctx, from, to, user, hidden)
+	if err == nil && len(hidden) == 0 {
+		s.yearMu.Lock()
+		s.lastYear = keptYear{key, time.Now(), plays}
+		s.yearMu.Unlock()
+	}
+	return plays, err
+}
+
+const yearKept = 30 * time.Minute
+
+type keptYear struct {
+	key   string
+	at    time.Time
+	plays []YearPlay
+}
+
+func (s *Store) playsBetween(ctx context.Context, from, to time.Time, user string, hidden []string) ([]YearPlay, error) {
 	ids, err := s.HiddenMedia(ctx, hidden)
 	if err != nil {
 		return nil, err
@@ -692,7 +720,8 @@ func (s *Store) PlaysBetween(ctx context.Context, from, to time.Time, user strin
 // episode play (0, 0 with none).
 func (s *Store) PlayYearRange(ctx context.Context) (int, int) {
 	var lo, hi sql.NullInt64
-	_ = s.DB.QueryRowContext(ctx, `SELECT MIN(watched_at), MAX(watched_at) FROM plays WHERE watched_at > 0`).Scan(&lo, &hi)
+	// One at a time, each is a single step in the index; together, SQLite reads every play.
+	_ = s.DB.QueryRowContext(ctx, `SELECT (SELECT MIN(watched_at) FROM plays WHERE watched_at > 0), (SELECT MAX(watched_at) FROM plays WHERE watched_at > 0)`).Scan(&lo, &hi)
 	if !lo.Valid {
 		return 0, 0
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // Every title is a link: a show opens the show, a season its season, an
@@ -105,7 +106,7 @@ func (s *Server) pickUser(r *http.Request, def string) string {
 }
 
 func (s *Server) showPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := store.ReadEpisodesOnce(r.Context())
 	show := strings.TrimSpace(r.URL.Query().Get("t"))
 	if s.libFilterOf(r).show(show) {
 		s.forbidTitle(w, r, "show", show)

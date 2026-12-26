@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -219,4 +220,56 @@ func (e *Engine) discordUseChannel(ctx context.Context, channelID string) (none 
 	ch := NotifyChannel{ID: newNotifyID(), Name: name, URL: hookURL, DiscordID: channelID}
 	set.Channels = append(set.Channels, ch)
 	return ch, e.SetNotifySettings(ctx, set)
+}
+
+// How long Discord's answer is shown again: asked in the background when it is
+// older than discordFresh, waited for when older than discordKept.
+const (
+	discordFresh = 30 * time.Second
+	discordKept  = 10 * time.Minute
+)
+
+// keptServers is what Discord answered last, for one bot.
+type keptServers struct {
+	mu      sync.Mutex
+	token   string
+	at      time.Time
+	servers []DiscordServer
+	asking  bool
+}
+
+// DiscordServersKept is DiscordServers for a page: Discord is asked about each
+// server in turn, over a second with several, so the last answer is shown and
+// a new one fetched for the next visit.
+func (e *Engine) DiscordServersKept(ctx context.Context) ([]DiscordServer, error) {
+	k, token := &e.notes.servers, e.NotifySettings(ctx).BotToken
+	k.mu.Lock()
+	age := time.Since(k.at)
+	if token != "" && k.token == token && age < discordKept {
+		defer k.mu.Unlock()
+		if age > discordFresh && !k.asking {
+			k.asking = true
+			go func() {
+				bg, stop := context.WithTimeout(e.ctx, 30*time.Second)
+				defer stop()
+				servers, err := e.DiscordServers(bg)
+				k.mu.Lock()
+				defer k.mu.Unlock()
+				if k.asking = false; err != nil {
+					k.at = time.Time{} // the next visit asks, and shows what is wrong
+				} else if k.token == token {
+					k.at, k.servers = time.Now(), servers
+				}
+			}()
+		}
+		return k.servers, nil
+	}
+	k.mu.Unlock()
+	servers, err := e.DiscordServers(ctx)
+	if err == nil {
+		k.mu.Lock()
+		k.token, k.at, k.servers = token, time.Now(), servers
+		k.mu.Unlock()
+	}
+	return servers, err
 }

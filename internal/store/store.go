@@ -44,6 +44,9 @@ type Store struct {
 	dir string
 	enc *Encryption // nil when encryption is off
 
+	lastYear keptYear // the year in review worked out last
+	yearMu   sync.Mutex
+
 	names     *names // what search looks through; nil until they are read
 	namesUsed bool   // someone searched since
 	namesMu   sync.Mutex

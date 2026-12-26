@@ -370,7 +370,8 @@ CREATE TABLE IF NOT EXISTS shelf_events (
   raw         BLOB,
   UNIQUE (item_id, ext_id)
 );
-CREATE INDEX IF NOT EXISTS shelf_events_at   ON shelf_events(at);
+DROP INDEX IF EXISTS shelf_events_at;
+CREATE INDEX IF NOT EXISTS shelf_events_recent ON shelf_events(at, item_id, kind); -- the latest of one kind of item, without opening the others
 CREATE INDEX IF NOT EXISTS shelf_events_kind ON shelf_events(kind, at);
 CREATE INDEX IF NOT EXISTS shelf_events_item ON shelf_events(item_id, kind);
 

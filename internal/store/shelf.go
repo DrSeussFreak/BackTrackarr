@@ -297,7 +297,9 @@ func (s *Store) RecentShelfEvents(ctx context.Context, mediaType string, limit i
 	if limit <= 0 || limit > 200 {
 		limit = 20
 	}
-	where := `i.media_type IN ` + shelfTypes(mediaType)
+	// Goes by the item's number, so another kind's items aren't opened one by
+	// one to learn that they are.
+	where := `e.item_id IN (SELECT id FROM shelf_items WHERE media_type IN ` + shelfTypes(mediaType) + `)`
 	if mediaType == "all" {
 		where = `1=1`
 	}

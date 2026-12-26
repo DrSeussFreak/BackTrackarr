@@ -197,7 +197,8 @@ type notifier struct {
 	logSeq int64
 	logGot bool
 
-	quietMu sync.Mutex // the paused and silent kinds
+	servers keptServers // the bot's Discord servers, for the settings page
+	quietMu sync.Mutex  // the paused and silent kinds
 }
 
 func (nt *notifier) init() {

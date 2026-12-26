@@ -65,7 +65,7 @@ type notifyEventRow struct {
 }
 
 func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx := s.eng.NoticeLook(r.Context())
 	set := s.eng.NotifySettings(ctx)
 	var chans []notifyChannelRow
 	for _, c := range set.Channels {
@@ -137,7 +137,7 @@ func (s *Server) notifyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if set.BotToken != "" {
 		dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		servers, err := s.eng.DiscordServers(dctx)
+		servers, err := s.eng.DiscordServersKept(dctx)
 		if err != nil {
 			data["BotProblem"] = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
 		}

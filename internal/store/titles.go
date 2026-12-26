@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
@@ -187,7 +189,36 @@ func (s *Store) PlexShows(ctx context.Context, show string) ([]PlexEntry, error)
 
 // PlexEpisodes returns a show's archived episodes, in order.
 func (s *Store) PlexEpisodes(ctx context.Context, show string) ([]PlexEntry, error) {
-	return s.plexEntries(ctx, `type='episode' AND grandparent_title=? ORDER BY parent_idx, idx, id`, show)
+	page, _ := ctx.Value(pageEpisodesKey{}).(*pageEpisodes)
+	if page != nil {
+		page.mu.Lock()
+		defer page.mu.Unlock()
+		if eps := page.shows[show]; len(eps) > 0 {
+			return slices.Clone(eps), nil
+		}
+	}
+	eps, err := s.plexEntries(ctx, `type='episode' AND grandparent_title=? ORDER BY parent_idx, idx, id`, show)
+	if page != nil && err == nil {
+		page.shows[show] = eps // none is asked again: Plex may be looked in first
+		return slices.Clone(eps), nil
+	}
+	return eps, err
+}
+
+// pageEpisodes keeps the Plex episodes read for one page. Each carries its
+// whole Plex record, and a show's page asks for them several times: with 400
+// episodes that took over a second.
+type pageEpisodes struct {
+	mu    sync.Mutex
+	shows map[string][]PlexEntry
+}
+
+type pageEpisodesKey struct{}
+
+// ReadEpisodesOnce returns a context, for building one page, in which each
+// show's Plex episodes are read only once.
+func ReadEpisodesOnce(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pageEpisodesKey{}, &pageEpisodes{shows: map[string][]PlexEntry{}})
 }
 
 // MovieByTMDB finds a recorded movie by its TMDB number.
