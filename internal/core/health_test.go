@@ -102,24 +102,28 @@ func TestBackupFailureRaisesAnAlert(t *testing.T) {
 func TestNextHealthIsInTheSmallHours(t *testing.T) {
 	loc := time.FixedZone("x", -6*3600)
 	now := time.Date(2026, 11, 29, 15, 0, 0, 0, loc)
-	if d := nextHealth(0, now); d != 10*time.Minute {
+	if d := nextHealth(0, false, now); d != 10*time.Minute {
 		t.Fatalf("first check: %v", d)
 	}
 	// Checked at 4 this morning: next is 4 tomorrow morning.
 	last := time.Date(2026, 11, 29, 4, 0, 0, 0, loc)
-	if got := now.Add(nextHealth(last.Unix(), now)); !got.Equal(time.Date(2026, 11, 30, 4, 0, 0, 0, loc)) {
+	if got := now.Add(nextHealth(last.Unix(), false, now)); !got.Equal(time.Date(2026, 11, 30, 4, 0, 0, 0, loc)) {
 		t.Fatalf("next: %v", got)
 	}
 	// Checked by hand at 3 this afternoon: tonight's is skipped, not doubled up.
-	if got := now.Add(nextHealth(now.Unix(), now)); !got.Equal(time.Date(2026, 12, 1, 4, 0, 0, 0, loc)) {
+	if got := now.Add(nextHealth(now.Unix(), false, now)); !got.Equal(time.Date(2026, 12, 1, 4, 0, 0, 0, loc)) {
 		t.Fatalf("after a manual check: %v", got)
 	}
+	// That one was cut off by a restart: tonight carries on with it.
+	if got := now.Add(nextHealth(now.Unix(), true, now)); !got.Equal(time.Date(2026, 11, 30, 4, 0, 0, 0, loc)) {
+		t.Fatalf("after a check that was cut off: %v", got)
+	}
 	// A night was missed: it runs soon after start, at any hour.
-	if got := nextHealth(last.AddDate(0, 0, -4).Unix(), now); got != 10*time.Minute {
+	if got := nextHealth(last.AddDate(0, 0, -4).Unix(), false, now); got != 10*time.Minute {
 		t.Fatalf("missed nights: %v", got)
 	}
 	// Long overdue: it runs soon rather than waiting for 4 a.m.
-	if got := nextHealth(last.AddDate(0, 0, -5).Unix(), time.Date(2026, 11, 29, 3, 55, 0, 0, loc)); got != 10*time.Minute {
+	if got := nextHealth(last.AddDate(0, 0, -5).Unix(), false, time.Date(2026, 11, 29, 3, 55, 0, 0, loc)); got != 10*time.Minute {
 		t.Fatalf("overdue near 4: %v", got)
 	}
 }

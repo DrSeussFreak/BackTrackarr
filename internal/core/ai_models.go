@@ -420,7 +420,10 @@ func (e *Engine) AIModelInUse(ctx context.Context, provider string) (string, boo
 	return pickModel(e.AIModelChoice(ctx, provider), setting, fallback, e.AIModels(ctx, provider))
 }
 
-// modelChain is the model to ask, followed by one to fall back to.
+// flashTries is how many of Gemini's Flash models are asked before giving up.
+const flashTries = 3
+
+// modelChain is the model to ask, followed by those to fall back to.
 func (e *Engine) modelChain(ctx context.Context, provider, choice string) []string {
 	list := e.freshAIModels(ctx, provider)
 	setting, fallback := e.configuredModel(provider)
@@ -432,15 +435,20 @@ func (e *Engine) modelChain(ctx context.Context, provider, choice string) []stri
 			break
 		}
 	}
-	// Gemini's free allowance is separate for Flash models, and is often the
-	// only one a free key has, so a Flash model is always the last resort.
+	// Gemini's free allowance is separate for each Flash model, and is often
+	// the only one a free key has. The newest is also the one most often too
+	// busy to answer, so the ones before it are asked too.
 	if provider == "gemini" {
+		n := 0
 		for _, m := range list {
+			if n == flashTries {
+				break
+			}
 			if strings.Contains(m.ID, "-flash") {
-				if m.ID != chain[len(chain)-1] && m.ID != first {
+				n++
+				if !slices.Contains(chain, m.ID) {
 					chain = append(chain, m.ID)
 				}
-				break
 			}
 		}
 	}

@@ -214,9 +214,10 @@ func (e *Engine) RefreshRecs(user string) bool {
 
 const recRetryKey = "rec_retry:"
 
-// recRetryAfter is how long after a failed automatic run it's tried again,
-// at most recRetriesADay times in 24 hours; after that it waits for the
-// usual refresh.
+// recRetryAfter is how long after a failed automatic run it's tried again.
+// Each further wait is twice as long, so one busy evening can't use them all
+// up. There are at most recRetriesADay in 24 hours; after that it waits for
+// the usual refresh.
 var recRetryAfter = 90 * time.Minute
 
 const recRetriesADay = 3
@@ -262,7 +263,7 @@ func (e *Engine) recFailed(ctx context.Context, user string, now time.Time) time
 	}
 	r.Tries, r.Next = tries, 0
 	if len(tries) < recRetriesADay {
-		r.Next = now.Add(recRetryAfter).Unix()
+		r.Next = now.Add(recRetryAfter << len(tries)).Unix()
 	}
 	e.recRetrySave(ctx, user, r)
 	if r.Next == 0 {

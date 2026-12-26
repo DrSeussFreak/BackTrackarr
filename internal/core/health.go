@@ -151,13 +151,14 @@ func (e *Engine) LastHealth(ctx context.Context) *HealthReport {
 }
 
 // nextHealth is the next 4 a.m. at least 20 hours after the last check; a
-// first check, or one that was missed, runs a few minutes after start.
-func nextHealth(last int64, now time.Time) time.Duration {
+// first check, or one that was missed, runs a few minutes after start. One that
+// was cut off carries on at the very next 4 a.m.
+func nextHealth(last int64, cutOff bool, now time.Time) time.Duration {
 	if last == 0 || now.Sub(time.Unix(last, 0)) > healthLate {
 		return 10 * time.Minute
 	}
 	t := time.Unix(last, 0).Add(20 * time.Hour)
-	if t.Before(now) {
+	if cutOff || t.Before(now) {
 		t = now
 	}
 	at := time.Date(t.Year(), t.Month(), t.Day(), healthHour, 0, 0, 0, now.Location())
@@ -169,11 +170,11 @@ func nextHealth(last int64, now time.Time) time.Duration {
 
 // RunHealth checks the database daily.
 func (e *Engine) RunHealth(ctx context.Context) {
-	last := int64(0)
+	last, cutOff := int64(0), false
 	if r := e.LastHealth(ctx); r != nil {
-		last = r.At
+		last, cutOff = r.At, r.DeepFrom > 0
 	}
-	t := time.NewTimer(nextHealth(last, time.Now()))
+	t := time.NewTimer(nextHealth(last, cutOff, time.Now()))
 	defer t.Stop()
 	for {
 		select {
@@ -186,7 +187,7 @@ func (e *Engine) RunHealth(ctx context.Context) {
 		}) {
 			e.log.Warn("health: tonight's check didn't start, because an earlier one is still running")
 		}
-		t.Reset(nextHealth(time.Now().Unix(), time.Now()))
+		t.Reset(nextHealth(time.Now().Unix(), false, time.Now()))
 	}
 }
 
