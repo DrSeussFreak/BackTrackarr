@@ -355,7 +355,7 @@ func (e *Engine) EpisodeInfo(ctx context.Context, m model.Media) TitleInfo {
 				continue // an older special that had this number
 			}
 			plexHit = &eps[i]
-			info = plexInfo(p.Raw, p.RatingKey)
+			info = plexInfo(e.st.PlexRecord(ctx, p.ServerID, p.RatingKey), p.RatingKey)
 			break
 		}
 	}

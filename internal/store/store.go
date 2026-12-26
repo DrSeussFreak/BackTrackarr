@@ -47,7 +47,8 @@ type Store struct {
 	lastYear keptYear // the year in review worked out last
 	yearMu   sync.Mutex
 
-	keptShows keptShows // the shows looked at last
+	longShows chan string // shows whose episodes took reading one by one (show_lists.go)
+	keptShows keptShows   // the shows looked at last
 
 	names     *names // what search looks through; nil until they are read
 	namesUsed bool   // someone searched since
@@ -138,7 +139,7 @@ func OpenWith(dir string, enc *Encryption) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{DB: db, dir: dir, enc: enc, CompressBackups: true}, nil
+	return &Store{DB: db, dir: dir, enc: enc, CompressBackups: true, longShows: make(chan string, 20)}, nil
 }
 
 // maxConns is the size of the connection pool. WAL lets readers run beside

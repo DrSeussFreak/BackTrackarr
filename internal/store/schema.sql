@@ -157,6 +157,23 @@ CREATE INDEX IF NOT EXISTS plex_items_ts ON plex_items(server_id, section_id, gr
 CREATE INDEX IF NOT EXISTS plex_items_title   ON plex_items(title);
 CREATE INDEX IF NOT EXISTS plex_items_show    ON plex_items(grandparent_title, parent_idx, idx) WHERE type = 'episode';
 
+-- A long show's episodes in one piece (show_lists.go), worked out from
+-- plex_items. The triggers drop a list when any of its episodes changes; rev
+-- keeps one that was being made meanwhile from being saved. END stays on the
+-- line before it: this file is cut into statements at each semicolon that ends a line.
+CREATE TABLE IF NOT EXISTS plex_show_lists (
+  show TEXT PRIMARY KEY,
+  rev  INTEGER NOT NULL DEFAULT 0,
+  list BLOB
+) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS plex_show_lists_ins AFTER INSERT ON plex_items WHEN NEW.type='episode' BEGIN
+  UPDATE plex_show_lists SET rev=rev+1, list=NULL WHERE show=NEW.grandparent_title; END;
+CREATE TRIGGER IF NOT EXISTS plex_show_lists_del AFTER DELETE ON plex_items WHEN OLD.type='episode' BEGIN
+  UPDATE plex_show_lists SET rev=rev+1, list=NULL WHERE show=OLD.grandparent_title; END;
+CREATE TRIGGER IF NOT EXISTS plex_show_lists_upd AFTER UPDATE OF server_id, rating_key, section_title, type, title, year,
+  parent_key, grandparent_title, idx, parent_idx, data, deleted_at ON plex_items WHEN OLD.type='episode' OR NEW.type='episode' BEGIN
+  UPDATE plex_show_lists SET rev=rev+1, list=NULL WHERE show IN (OLD.grandparent_title, NEW.grandparent_title); END;
+
 -- Playlists (per user) and collections (per library).
 CREATE TABLE IF NOT EXISTS plex_lists (
   id           INTEGER PRIMARY KEY,

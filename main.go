@@ -205,6 +205,7 @@ func run() (bool, error) {
 	if cfg.BackupKeep > 0 {
 		heavy(func() { eng.RunBackups(ctx) })
 	}
+	heavy(func() { st.KeepShowLists(ctx) }) // long shows open quickly from these
 	heavy(func() { eng.RunHealth(ctx) })
 	later(func() { eng.RunCheckIns(ctx) })    // records check-ins whose running time has passed
 	later(func() { eng.RunWatchStatus(ctx) }) // takes down "watching now" in Discord when Frontarr goes quiet

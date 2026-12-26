@@ -206,7 +206,7 @@ type PlexEntry struct {
 	Season    int
 	Episode   int
 	Released  string // YYYY-MM-DD, when Plex knows it
-	Raw       []byte // Plex's own description of the item, as JSON
+	Raw       []byte // Plex's own description of the item, as JSON; not all of it from PlexEpisodes
 }
 
 func (s *Store) plexEntries(ctx context.Context, where string, args ...any) ([]PlexEntry, error) {
@@ -242,7 +242,8 @@ func (s *Store) PlexShows(ctx context.Context, show string) ([]PlexEntry, error)
 	return s.plexEntries(ctx, `type='show' AND title=? ORDER BY id`, show)
 }
 
-// PlexEpisodes returns a show's archived episodes, in order.
+// PlexEpisodes returns a show's archived episodes, in order. They come without
+// Plex's own description (see PlexRecord); a special has only its ids there.
 func (s *Store) PlexEpisodes(ctx context.Context, show string) ([]PlexEntry, error) {
 	page, _ := ctx.Value(pageEpisodesKey{}).(*pageEpisodes)
 	if page != nil {
@@ -252,7 +253,7 @@ func (s *Store) PlexEpisodes(ctx context.Context, show string) ([]PlexEntry, err
 			return slices.Clone(eps), nil
 		}
 	}
-	eps, err := s.plexEntries(ctx, `type='episode' AND grandparent_title=? ORDER BY parent_idx, idx, id`, show)
+	eps, err := s.showList(ctx, show)
 	if page != nil && err == nil {
 		page.shows[show] = eps // none is asked again: Plex may be looked in first
 		return slices.Clone(eps), nil
