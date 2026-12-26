@@ -511,6 +511,13 @@ func likeArg(q string) string {
 	return "%" + r.Replace(q) + "%"
 }
 
+// showSearchSQL finds the shows with a play or another record here. The index
+// holds every name it looks through: opening each episode for it made a search
+// of a long history take over ten seconds.
+const showSearchSQL = `SELECT m.show_title, COUNT(p.id) n FROM media m INDEXED BY media_shows LEFT JOIN plays p ON p.media_id=m.id
+	WHERE m.kind='episode' AND m.show_title LIKE ?1 ESCAPE '\' GROUP BY m.show_title
+	ORDER BY substr(lower(m.show_title),1,length(?2))=?2 DESC, n DESC, m.show_title LIMIT ?3`
+
 // Search finds movies, shows, episodes, albums and books or games whose title
 // holds q, best matches first (titles starting with it, then the most
 // watched). What is in Plex counts too when nobody played it yet, except in
@@ -559,9 +566,7 @@ func (s *Store) Search(ctx context.Context, q string, limit int, hidden ...strin
 	if err != nil {
 		return nil, err
 	}
-	err = add(`SELECT m.show_title, COUNT(p.id) n FROM media m LEFT JOIN plays p ON p.media_id=m.id
-		WHERE m.kind='episode' AND m.show_title LIKE ?1 ESCAPE '\' GROUP BY m.show_title
-		ORDER BY substr(lower(m.show_title),1,length(?2))=?2 DESC, n DESC, m.show_title LIMIT ?3`, func(r *sql.Rows) (SearchHit, error) {
+	err = add(showSearchSQL, func(r *sql.Rows) (SearchHit, error) {
 		h := SearchHit{Kind: "show"}
 		return h, r.Scan(&h.Title, &h.Plays)
 	}, like, prefix, limit)

@@ -131,3 +131,30 @@ func TestSearchPlexReadsOnlyTheIndex(t *testing.T) {
 		t.Errorf("no plan for plex_items: %v", err)
 	}
 }
+
+// The same for the shows in the watch history.
+func TestSearchShowsReadsOnlyTheIndex(t *testing.T) {
+	st := openTest(t)
+	rows, err := st.DB.Query("EXPLAIN QUERY PLAN "+showSearchSQL, "%the%", "the", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var id, parent, unused int
+		var step string
+		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(step, " m ") {
+			found = true
+			if !strings.Contains(step, "COVERING INDEX media_shows") {
+				t.Errorf("opens every episode: %s", step)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil || !found {
+		t.Errorf("no plan for the shows: %v", err)
+	}
+}
