@@ -14,9 +14,7 @@ import (
 func TestImportCompleteIsNotARepeat(t *testing.T) {
 	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 	srv := httptest.NewServer(&fakeArr{tags: "[]"})
 	defer srv.Close()
 	e, _ := deleteEngine(t, srv.URL)

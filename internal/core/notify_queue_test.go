@@ -34,10 +34,10 @@ func TestSlowChannelHoldsNobodyElseUp(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer discord.Close()
-	old, oldBack := webhookAllowed, notifyBackoff
-	webhookAllowed = func(string) bool { return true }
+	allowAnyWebhook(t)
+	oldBack := notifyBackoff
 	notifyBackoff = []time.Duration{20 * time.Millisecond}
-	t.Cleanup(func() { webhookAllowed, notifyBackoff = old, oldBack })
+	t.Cleanup(func() { notifyBackoff = oldBack })
 
 	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)
@@ -105,9 +105,7 @@ func TestPausedChannelIsTriedAgain(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)
 	defer srv.Close()

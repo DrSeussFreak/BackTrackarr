@@ -134,7 +134,10 @@ func newUpdStand(t *testing.T) (*updStand, *Engine) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return s, New(context.Background(), &config.Config{}, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, stop := context.WithCancel(context.Background())
+	e := New(ctx, &config.Config{}, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	endSenders(t, e, stop)
+	return s, e
 }
 
 func one(t *testing.T, e *Engine) AppUpdate {
@@ -396,9 +399,7 @@ func TestUpdateNotices(t *testing.T) {
 				w.WriteHeader(204)
 			}))
 			defer discord.Close()
-			allowed := webhookAllowed
-			webhookAllowed = func(string) bool { return true }
-			t.Cleanup(func() { webhookAllowed = allowed })
+			allowAnyWebhook(t)
 			ctx := context.Background()
 			if err := e.SetNotifySettings(ctx, NotifySettings{Channels: []NotifyChannel{{ID: "c1", Name: "one", URL: discord.URL}}}); err != nil {
 				t.Fatal(err)

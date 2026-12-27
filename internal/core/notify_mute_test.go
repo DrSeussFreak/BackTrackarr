@@ -11,7 +11,7 @@ func TestMuteOneKindFromTheLatestNotices(t *testing.T) {
 	ctx := context.Background()
 	e, _, _ := testEngine(t, newFakePlex("srvA"), &config.Config{TautulliURL: "http://localhost:8181", TautulliKey: "k"})
 	set := e.NotifySettings(ctx)
-	set.Channels = []NotifyChannel{{ID: "c1", Name: "one", URL: "https://discord.com/api/webhooks/1/x"}}
+	set.Channels = []NotifyChannel{{ID: "c1", Name: "one", URL: "http://localhost:1/x"}}
 	set.Arr = map[string]ArrNotify{"app:tautulli": {On: true, Channel: "c1"}}
 	if err := e.SetNotifySettings(ctx, set); err != nil {
 		t.Fatal(err)

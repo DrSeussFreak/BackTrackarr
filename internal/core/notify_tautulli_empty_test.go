@@ -16,9 +16,7 @@ func TestTautulliEmptyMessage(t *testing.T) {
 	ctx := context.Background()
 	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 	e, _, _ := testEngine(t, newFakePlex("srvA"), &config.Config{TautulliURL: "http://localhost:8181", TautulliKey: "k"})
 	set := e.NotifySettings(ctx)
 	set.Channels = []NotifyChannel{{ID: "c1", Name: "one", URL: discord.URL + "/x"}}

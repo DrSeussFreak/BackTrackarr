@@ -379,7 +379,9 @@ func newDock(t *testing.T, boxes map[string]*box) (*dock, *Engine) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	e := New(context.Background(), &config.Config{}, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, stop := context.WithCancel(context.Background())
+	e := New(ctx, &config.Config{}, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	endSenders(t, e, stop)
 	return d, e
 }
 
@@ -547,9 +549,7 @@ func TestManyUpdatesOneNotice(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	defer discord.Close()
-	was := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = was })
+	allowAnyWebhook(t)
 	boxes := map[string]*box{}
 	for i := range 6 {
 		boxes[fmt.Sprintf("app%d", i)] = &box{image: fmt.Sprintf("x/app%d", i), state: "running", old: true}

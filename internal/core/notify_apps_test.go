@@ -28,9 +28,7 @@ func TestOtherAppsReport(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 
 	e, _ := deleteEngine(t, "http://127.0.0.1:1")
 	e.cfg.More.LidarrURL, e.cfg.More.BazarrURL, e.cfg.PlexURL = "http://lidarr.example.com", "http://bazarr.example.com", "http://plex.example.com"

@@ -51,9 +51,7 @@ func TestWatchStatus(t *testing.T) {
 		fmt.Fprintf(w, `{"id":%q}`, id)
 	}))
 	defer d.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 
 	e := connEngine(t)
 	ctx := context.Background()

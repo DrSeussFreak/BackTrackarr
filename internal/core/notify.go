@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
@@ -106,8 +107,11 @@ var discordWebhook = regexp.MustCompile(`^https://(?:(?:ptb|canary)\.)?discord(?
 // ValidWebhook says whether a URL is a Discord webhook.
 func ValidWebhook(u string) bool { return discordWebhook.MatchString(strings.TrimSpace(u)) }
 
-// webhookAllowed is ValidWebhook; tests point it at a stand-in Discord.
-var webhookAllowed = ValidWebhook
+// webhookAllowed is ValidWebhook, unless a test uses a stand-in Discord.
+// Atomic, because senders read it in the background.
+func webhookAllowed(hook string) bool { return anyWebhook.Load() || ValidWebhook(hook) }
+
+var anyWebhook atomic.Bool
 
 func (e *Engine) NotifySettings(ctx context.Context) NotifySettings {
 	if l := lookOf(ctx); l != nil {
@@ -201,6 +205,8 @@ type notifier struct {
 
 	servers keptServers // the bot's Discord servers, for the settings page
 	quietMu sync.Mutex  // the paused and silent kinds
+
+	senders sync.WaitGroup // one per queue; they end with the engine's context
 }
 
 func (nt *notifier) init() {
@@ -309,7 +315,7 @@ func (e *Engine) queueFor(id string, n Notice) bool {
 	if q == nil {
 		q = make(chan Notice, 500)
 		e.notes.queues[id] = q
-		go e.sendNotices(q)
+		e.notes.senders.Go(func() { e.sendNotices(q) })
 	}
 	e.notes.mu.Unlock()
 	select {

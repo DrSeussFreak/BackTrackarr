@@ -62,9 +62,7 @@ func TestUntickedHereSaysWhy(t *testing.T) {
 func TestDiscordIsBesideBackTrackarr(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotFound) }))
 	defer srv.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 	e, ctx := noticeEngine(t), context.Background()
 	set := e.NotifySettings(ctx)
 	set.Channels = []NotifyChannel{{ID: "a", Name: "general", URL: srv.URL}}

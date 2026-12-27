@@ -77,9 +77,7 @@ func TestArrEventsGoToTheirChannels(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 
 	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)

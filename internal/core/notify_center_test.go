@@ -30,9 +30,7 @@ func TestPauseSilentAndNoticePage(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 
 	ctx := context.Background()
 	e, _, _ := testEngine(t, newFakePlex("srvA"), &config.Config{TautulliURL: "http://localhost:8181", TautulliKey: "k", BaseURL: "https://bt.example.com"})

@@ -36,9 +36,7 @@ func TestDiscordNotifications(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer discord.Close()
-	old := webhookAllowed
-	webhookAllowed = func(string) bool { return true }
-	t.Cleanup(func() { webhookAllowed = old })
+	allowAnyWebhook(t)
 
 	arr := &fakeArr{tags: "[]"}
 	srv := httptest.NewServer(arr)

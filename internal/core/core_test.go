@@ -201,7 +201,25 @@ func testEngine(t *testing.T, f *fakePlex, cfg *config.Config) (*Engine, *store.
 	px.PlexTV = srv.URL
 	px.AllowWrites = cfg.PlexAllowWrites
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(context.Background(), cfg, st, px, nil, log), st, srv.URL
+	ctx, stop := context.WithCancel(context.Background())
+	e := New(ctx, cfg, st, px, nil, log)
+	endSenders(t, e, stop)
+	return e, st, srv.URL
+}
+
+// endSenders stops an engine's notice senders when its test ends, so none
+// is still at work while the next test runs.
+func endSenders(t *testing.T, e *Engine, stop func()) {
+	t.Cleanup(func() {
+		stop()
+		e.notes.senders.Wait()
+	})
+}
+
+// allowAnyWebhook lets a test's stand-in take Discord's place.
+func allowAnyWebhook(t *testing.T) {
+	anyWebhook.Store(true)
+	t.Cleanup(func() { anyWebhook.Store(false) })
 }
 
 func noReport(string) {}

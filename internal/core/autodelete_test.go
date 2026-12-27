@@ -88,7 +88,9 @@ func deleteEngine(t *testing.T, url string) (*Engine, *store.Store) {
 			t.Fatal(err)
 		}
 	}
-	e := New(ctx, cfg, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	own, stop := context.WithCancel(ctx)
+	e := New(own, cfg, st, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	endSenders(t, e, stop)
 	// These tests are about the rules, so files are deleted with no wait.
 	if err := e.SetAutoDeleteOptions(ctx, DeleteOptions{DelayHours: 0, Tag: defaultDeleteTag}); err != nil {
 		t.Fatal(err)
