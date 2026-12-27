@@ -143,7 +143,7 @@ func TestNoticeKindsPerApp(t *testing.T) {
 	for _, a := range apps {
 		if a.App == "Tautulli" {
 			for _, k := range a.Kinds {
-				if k.Key == "app:tautulli|buffer" && k.Label == "Buffering" && k.State() == "on" && k.AppOff {
+				if k.Key == "app:tautulli|buffer" && k.Label == "Buffering" && k.State() == "on" && !k.AppOff {
 					found = true
 				}
 			}

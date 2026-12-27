@@ -80,7 +80,7 @@ func TestSwitchedOffAppIsLogged(t *testing.T) {
 		t.Fatal("an app that's off announced")
 	}
 	l := e.RecentNotices(ctx)[0]
-	if l.Status != "not sent" || l.Why != "Tautulli is switched off on Notifications" || l.Title != "alice keeps buffering on Heat" || l.Mute != "app:tautulli|buffer" {
+	if l.Status != "not sent" || l.Why != "\"Buffering\" isn't ticked under BackTrackarr on Notifications" || l.Title != "alice keeps buffering on Heat" || l.Mute != "app:tautulli|buffer" {
 		t.Fatalf("logged as %+v", l)
 	}
 }

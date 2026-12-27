@@ -253,7 +253,7 @@ func TestTidyConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := e.NotifySettings(ctx).Connections
-	if len(l) != 1 || l[0].Send != SendPick || !l[0].Kinds["event|watched"] || l[0].Kinds["event|backup_failed"] || l[0].Kinds["sonarr|grab"] {
+	if len(l) != 2 || l[1].Kind != ConnHere || l[0].Send != SendPick || !l[0].Kinds["event|watched"] || l[0].Kinds["event|backup_failed"] || l[0].Kinds["sonarr|grab"] {
 		t.Errorf("%+v", l)
 	}
 }

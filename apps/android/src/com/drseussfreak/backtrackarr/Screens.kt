@@ -949,12 +949,12 @@ class AdminScreen(app: MainActivity) : Screen(app) {
         switchRow.addView(toggle, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(12) })
         switchRow.setOnClickListener { toggle.toggle() }
         alerts.addView(switchRow)
-        // BackTrackarr's own notices, the ones that go to Discord.
+        // What BackTrackarr's notification center gets.
         val noticesOn = Notices.enabled(app)
         val noticeRow = ui.hbox().apply { minimumHeight = ui.dp(64) }
         val noticeTexts = ui.vbox()
         noticeTexts.addView(ui.text("BackTrackarr notices", 16f, C.INK, true))
-        noticeTexts.addView(ui.text("What your apps report (grabs, imports, problems and the rest), here as well as on Discord. Checks about every 15 minutes. Mute a kind on the Notifications page.", 14f, C.MUTED))
+        noticeTexts.addView(ui.text("What your apps report (grabs, imports, problems and the rest), here on your phone. Checks about every 15 minutes. Mute a kind on the Notifications page.", 14f, C.MUTED))
         noticeRow.addView(noticeTexts, LinearLayout.LayoutParams(0, WRAP, 1f))
         val noticeToggle = Switch(app).apply {
             isChecked = noticesOn

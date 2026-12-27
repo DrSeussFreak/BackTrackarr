@@ -268,7 +268,7 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 		}
 		msg = name + is + " on."
 		if k.AppOff {
-			msg += " " + k.App + " itself is switched off on Notifications, so switch it on there too."
+			msg += " " + k.App + " is switched off for Discord on Notifications, so it doesn't go there."
 		}
 	case "silent":
 		if err = s.eng.SetMuted(ctx, key, false); err == nil {
@@ -276,7 +276,7 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 				err = s.eng.SetSilent(ctx, key, true)
 			}
 		}
-		msg = name + is + " posted silently: " + arrives + " in Discord, without a ping."
+		msg = name + is + " silent: " + arrives + ", without a sound."
 	case "mute":
 		err = s.eng.SetMuted(ctx, key, true)
 		msg = "Muted " + name + ". " + isnt + " sent anywhere until you turn " + it + " back on."

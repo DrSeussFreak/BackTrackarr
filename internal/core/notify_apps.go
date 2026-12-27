@@ -175,6 +175,28 @@ func (e *Engine) AppEventAs(ctx context.Context, name string, body []byte, actio
 	return "announced"
 }
 
+// heldBack says why a kind goes nowhere, in terms of the switch to change.
+func heldBack(set NotifySettings, key, label string) string {
+	if set.Muted[key] {
+		return "You muted \"" + label + "\""
+	}
+	for _, c := range set.Connections {
+		if c.Kind == ConnHere && !c.On {
+			return "BackTrackarr is switched off on Notifications"
+		}
+	}
+	return "\"" + label + "\" isn't ticked under BackTrackarr on Notifications"
+}
+
+func (e *Engine) kindLabel(ctx context.Context, key, trigger string) string {
+	for _, info := range e.SenderTriggers(ctx, key) {
+		if info.ID == trigger {
+			return info.Label
+		}
+	}
+	return trigger
+}
+
 // sendFrom queues a notice under one sender's rule. false: it is off.
 func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bool {
 	if e.repeated(n.repeat) {
@@ -182,40 +204,22 @@ func (e *Engine) sendFrom(ctx context.Context, key, trigger string, n Notice) bo
 	}
 	n.mute = key + "|" + trigger
 	set := e.NotifySettings(ctx)
-	rule, ok := set.Arr[key]
-	n.noMain = !rule.On || rule.Channel == "" && rule.Triggers[trigger].Channel == "" || kindOff(set, n.mute, false)
+	rule := set.Arr[key]
+	n.noMain = !set.discordWants(n.mute) || rule.Channel == "" && rule.Triggers[trigger].Channel == ""
 	if n.noMain && len(e.connectionsFor(set, n)) > 0 {
-		e.Notify(n) // off under Discord, but a connection wants it
+		e.Notify(n) // not for Discord, but wanted elsewhere
 		return true
 	}
-	if !ok {
-		return false // its notices were never set up: nothing to say
-	}
-	if !rule.On {
-		// Set up, then switched off: still written down, so "did it
-		// arrive?" has an answer. Repeats for the same reason keep one
-		// line; see logNotice.
-		e.logNotice(ctx, n, "", "not sent", e.KindApp(ctx, key)+" is switched off on Notifications")
-		return false
-	}
-	t, saved := rule.Triggers[trigger]
-	if t.Off || (!saved && QuietUnlessTicked(key, trigger)) {
-		label := trigger
-		for _, info := range e.SenderTriggers(ctx, key) {
-			if info.ID == trigger {
-				label = info.Label
-			}
-		}
-		e.logNotice(ctx, n, "", "not sent", "\""+label+"\" is unticked for this app")
+	t := rule.Triggers[trigger]
+	if n.noMain {
+		// Nobody wants it, but it is still written down, so "did it arrive?"
+		// has an answer. Repeats for the same reason keep one line.
+		e.logNotice(ctx, n, "", "not sent", heldBack(set, n.mute, e.kindLabel(ctx, key, trigger)))
 		return false
 	}
 	n.Channel, n.Mention = rule.Channel, rule.Mention
 	if t.Channel != "" {
 		n.Channel = t.Channel
-	}
-	if n.Channel == "" {
-		e.logNotice(ctx, n, "", "not sent", "This app has no channel chosen")
-		return false
 	}
 	e.Notify(n)
 	return true

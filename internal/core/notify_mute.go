@@ -22,14 +22,14 @@ func (e *Engine) MuteInfo(ctx context.Context, mute string) (label string, muted
 	if kind == "event" {
 		for _, ev := range NotifyEvents {
 			if ev.ID == id {
-				return ev.Label, set.Muted[mute] || kindOff(set, mute, false) && !set.elsewhere(mute), true
+				return ev.Label, set.Muted[mute] || !set.discordWants(mute) && !set.elsewhere(mute), true
 			}
 		}
 		return "", false, false
 	}
 	for _, t := range e.SenderTriggers(ctx, kind) {
 		if t.ID == id {
-			return t.Label, set.Muted[mute] || kindOff(set, mute, false) && !set.elsewhere(mute), true
+			return t.Label, set.Muted[mute] || !set.discordWants(mute) && !set.elsewhere(mute), true
 		}
 	}
 	return "", false, false
@@ -61,6 +61,15 @@ func setMutedIn(set *NotifySettings, mute string, muted bool) {
 		set.Muted[mute] = true
 	} else {
 		delete(set.Muted, mute)
+		for i, c := range set.Connections { // back on means here, at least
+			if c.Kind == ConnHere && c.Send == SendPick {
+				kinds := map[string]bool{mute: true}
+				for k, v := range c.Kinds {
+					kinds[k] = kinds[k] || v
+				}
+				set.Connections[i].Kinds = kinds
+			}
+		}
 	}
 	kind, id, _ := strings.Cut(mute, "|")
 	if kind == "event" {

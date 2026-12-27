@@ -161,7 +161,7 @@ func TestConnectionChoices(t *testing.T) {
 	}
 	noticeWait(t, "both noted as sent", func() bool {
 		l := e.RecentNotices(ctx)[0]
-		return l.Status == "sent" && len(l.Also) == 1 && l.Also[0].Status == "sent"
+		return l.Channel == "BackTrackarr" && l.Status == "sent" && len(l.Also) == 2 && l.Also[0].Status == "sent" && l.Also[1].Status == "sent"
 	})
 	if err := e.SetMuted(ctx, "event|watched", true); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestConnectionFailures(t *testing.T) {
 	if err := e.RemoveConnection(ctx, tg); err != nil {
 		t.Fatal(err)
 	}
-	if e.TestNotifyConnection(ctx, tg) == nil || len(e.NotifySettings(ctx).Connections) != 3 {
+	if e.TestNotifyConnection(ctx, tg) == nil || len(e.NotifySettings(ctx).Connections) != 4 {
 		t.Error("still there after Remove")
 	}
 }

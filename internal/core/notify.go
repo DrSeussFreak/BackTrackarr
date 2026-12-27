@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,11 +22,11 @@ import (
 	"github.com/DrSeussFreak/BackTrackarr/internal/model"
 )
 
-// Notifications to Discord, modelled on how Notifiarr works: every kind of
-// event can be switched on or off, sent to a channel of its own, and given
-// someone to @mention. Unlike Notifiarr there is no website or bot in
-// between: BackTrackarr posts straight to Discord webhooks you create, so
-// nothing about what you watch goes anywhere else.
+// Notifications. They go to BackTrackarr itself (its notification center and
+// the Android app) with nothing to set up, and to whatever else was added:
+// see notify_connections.go. Discord, here, is one of those. Each kind can
+// have a channel of its own there and someone to @mention, and BackTrackarr
+// posts straight to webhooks you create, with nobody in between.
 
 // The kinds of event, in the order the page lists them.
 var NotifyEvents = []NotifyEventInfo{
@@ -182,6 +183,7 @@ type Notice struct {
 	noMain  bool
 	to      string // the connection it is queued for, "" for Discord
 	ownLine bool   // that connection is the first place it went, so its log line is about it
+	beside  bool   // BackTrackarr has it already, so Discord is noted beside it like a connection
 	silent  bool   // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
 }
 
@@ -254,12 +256,29 @@ func (e *Engine) Notify(n Notice) {
 		}
 		n.silent = q.Silent
 	}
+	// BackTrackarr's own center comes first: a notice it has has arrived,
+	// however the other places it goes to do.
 	var logID int64
+	conns = slices.DeleteFunc(conns, func(c NotifyConnection) bool {
+		if c.Kind != ConnHere {
+			return false
+		}
+		if n.Dedupe == "" || !e.sentLately(c.ID+"|"+n.Event+"|"+n.Dedupe) {
+			logID = e.logNotice(ctx, n, "BackTrackarr", "sent", "")
+		}
+		return true
+	})
 	if ch != nil && (n.Dedupe == "" || !e.sentLately(n.Event+"|"+n.Dedupe)) {
-		logID = e.logNotice(ctx, n, ch.Name, "waiting", "")
-		n.logID = logID
+		n := n
+		if n.beside = logID != 0; n.beside {
+			n.logID = logID
+			e.noticeWent(ctx, n, ch.Name, "waiting", "")
+		} else {
+			logID = e.logNotice(ctx, n, ch.Name, "waiting", "")
+			n.logID = logID
+		}
 		if !e.queueFor(ch.ID, n) {
-			e.updateNotice(ctx, n.logID, "not sent", "Too many at once for this channel, so this one was dropped")
+			e.noticeWent(ctx, n, ch.Name, "not sent", "Too many at once for this channel, so this one was dropped")
 		}
 	}
 	e.alsoSend(ctx, n, conns, logID)
@@ -313,6 +332,12 @@ func (e *Engine) sendNotices(q chan Notice) {
 			if n.to != "" {
 				c, _ := e.connection(e.ctx, n.to)
 				name, busy = c.Name, c.Label()+" couldn't be reached; trying again"
+			} else if n.beside {
+				if ch, _, _ := e.noticeRoute(e.ctx, n, ""); ch != nil {
+					name = ch.Name
+				} else {
+					name = "Discord"
+				}
 			}
 			if why := e.offSinceQueued(n); why != "" {
 				e.noticeWent(e.ctx, n, name, "not sent", why)

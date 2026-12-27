@@ -28,7 +28,7 @@ func TestServiceConnectionForm(t *testing.T) {
 	form := url.Values{"kind": {"ntfy"}, "name": {"Phone"}, "on": {"1"}, "f_topics": {"home"}, "f_priority": {"3"}, "f_token": {"hidden-token"}, "send": {"pick"}, "kinds": {"event|watched"}}
 	c.form("/notifications/connection", form)
 	got := eng.NotifySettings(context.Background()).Connections
-	if len(got) != 1 || got[0].Fields["token"] != "hidden-token" {
+	if len(got) != 2 || got[0].Fields["token"] != "hidden-token" {
 		t.Fatalf("%+v", got)
 	}
 	form.Set("id", got[0].ID)
@@ -36,7 +36,7 @@ func TestServiceConnectionForm(t *testing.T) {
 	form.Set("f_topics", "den")
 	c.form("/notifications/connection", form)
 	got = eng.NotifySettings(context.Background()).Connections
-	if len(got) != 1 || got[0].Fields["token"] != "hidden-token" || got[0].Fields["topics"] != "den" {
+	if len(got) != 2 || got[0].Fields["token"] != "hidden-token" || got[0].Fields["topics"] != "den" {
 		t.Fatalf("after a change: %+v", got)
 	}
 	page := c.get("/notifications").Body.String()
@@ -75,11 +75,16 @@ func TestConnectionOffLeavesTheMenu(t *testing.T) {
 		i := strings.Index(p, `id="nsec-nav"`)
 		return p[i : i+strings.Index(p[i:], "</nav>")]
 	}
+	here := c.get("/notifications").Body.String()
+	here = here[strings.Index(here, `id="backtrackarr"`):]
+	if here = here[:strings.Index(here, "</form>")]; !strings.Contains(here, `value="pick" selected`) || !strings.Contains(here, `value="event|alert" checked`) || strings.Contains(here, `value="event|playing" checked`) {
+		t.Error("BackTrackarr should start with the usual kinds ticked, so saving keeps them")
+	}
 	if m := menu(); strings.Contains(m, "#webhooks") || strings.Contains(m, "#telegram") || strings.Contains(m, "#discord") || !strings.Contains(m, "#apps") {
 		t.Errorf("menu with nothing on: %s", m)
 	}
 	c.form("/notifications/connection", url.Values{"kind": {"webhook"}, "method": {"POST"}, "send": {"all"}})
-	if l := eng.NotifySettings(context.Background()).Connections; len(l) != 0 {
+	if l := eng.NotifySettings(context.Background()).Connections; len(l) != 1 {
 		t.Fatalf("added %+v", l)
 	}
 	f := url.Values{"kind": {"webhook"}, "on": {"1"}, "url": {"http://localhost:9000/x"}, "method": {"POST"}, "send": {"all"}}
@@ -90,7 +95,7 @@ func TestConnectionOffLeavesTheMenu(t *testing.T) {
 	f.Set("id", eng.NotifySettings(context.Background()).Connections[0].ID)
 	f.Del("on")
 	c.form("/notifications/connection", f)
-	if l := eng.NotifySettings(context.Background()).Connections; len(l) != 1 || l[0].On || strings.Contains(menu(), "#webhooks") {
+	if l := eng.NotifySettings(context.Background()).Connections; len(l) != 2 || l[0].On || strings.Contains(menu(), "#webhooks") {
 		t.Errorf("after off: %+v", l)
 	}
 }

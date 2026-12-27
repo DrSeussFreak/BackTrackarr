@@ -25,7 +25,7 @@ func TestPairMessagesSayThey(t *testing.T) {
 	ctx := context.Background()
 	for do, want := range map[string]string{
 		"mute":          "Muted \u201cHealth problem\u201d and \u201cHealth restored\u201d from Prowlarr. They aren't sent anywhere until you turn them back on.",
-		"silent":        "they still arrive in Discord",
+		"silent":        "they still arrive, without a sound",
 		"pause:forever": "until you turn them back on.",
 		"on":            "\u201cHealth problem\u201d and \u201cHealth restored\u201d from Prowlarr are on.",
 	} {

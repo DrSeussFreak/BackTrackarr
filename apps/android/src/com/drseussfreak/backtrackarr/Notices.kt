@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * BackTrackarr's notices on the phone: the same ones that go to Discord
+ * BackTrackarr's notices on the phone: what its notification center gets
  * (grabbed, imported, health, Tautulli, Plex and the rest), as Android
  * notifications. A kind muted or paused in the notification center stays
  * quiet here too, and one posted silently arrives without a sound. Tapping
@@ -42,7 +42,7 @@ object Notices {
         if (seen < 0 || fresh.isEmpty() || !Alerts.allowed(c)) return
         val manager = c.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "BackTrackarr notices", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "What your apps report: grabs, imports, problems and the rest, as on Discord"
+            description = "What your apps report: grabs, imports, problems and the rest"
         })
         manager.createNotificationChannel(NotificationChannel(QUIET, "BackTrackarr notices, silent", NotificationManager.IMPORTANCE_LOW).apply {
             description = "The kinds set to Silent in the notification center: shown, without a sound"

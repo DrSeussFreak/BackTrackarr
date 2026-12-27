@@ -68,7 +68,7 @@ var allPerms = []Perm{
 	{"jobs", groupAdmin, "Jobs", "See and stop background jobs.", false},
 	{"health", groupAdmin, "Health and backups", "Health checks and backups.", false},
 	{"autodelete", groupAdmin, "Auto-delete", "What gets deleted, and when.", false},
-	{"notifications", groupAdmin, "Notifications", "Discord channels and what is sent.", false},
+	{"notifications", groupAdmin, "Notifications", "Where notices go, and which ones are sent.", false},
 	{"frontarr", groupAdmin, "Frontarr", "Pair Frontarr and the things it uses.", false},
 	{"upgrades", groupAdmin, "Search for releases", "The Search for releases buttons and Settings › Upgrades.", false},
 	{"appupdates", groupAdmin, "App updates", "See every container Portainer runs, and update them.", false},

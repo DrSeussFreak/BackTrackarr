@@ -34,7 +34,7 @@ func TestNotificationSections(t *testing.T) {
 	conn := func() core.NotifyConnection {
 		t.Helper()
 		l := eng.NotifySettings(context.Background()).Connections
-		if len(l) != 1 {
+		if len(l) != 2 { // and BackTrackarr itself
 			t.Fatalf("connections: %d", len(l))
 		}
 		return l[0]
@@ -60,7 +60,7 @@ func TestNotificationSections(t *testing.T) {
 	c.form("/notifications/connection", url.Values{"kind": {"apprise"}, "url": {"http://localhost:8000"}}) // neither key nor URLs
 	conn()
 	c.form("/notifications/connection/remove", url.Values{"id": {first.ID}, "section": {"webhooks"}})
-	if l := eng.NotifySettings(context.Background()).Connections; len(l) != 0 {
+	if l := eng.NotifySettings(context.Background()).Connections; len(l) != 1 {
 		t.Errorf("still there: %+v", l)
 	}
 }

@@ -1,8 +1,8 @@
 {{define "content"}}
 <p class="small"><a href="/notices">&larr; Notification center</a></p>
 <div class="head"><h1>Notices by app</h1>{{template "guide" "Notifications"}}</div>
-<p class="muted">Open an app to silence, pause or mute one kind of notice. Channels and @mentions are on <a href="/notifications">Notifications</a>.</p>
-<details class="help"><summary>What silent, paused and muted do</summary><p><b>Silent</b> is posted in Discord without a ping. <b>Paused</b> is listed but not sent, and comes back by itself. <b>Muted</b> is not sent until you turn it back on.</p></details>
+<p class="muted">Open an app to silence, pause or mute one kind of notice. Where notices go is on <a href="/notifications">Notifications</a>.</p>
+<details class="help"><summary>What silent, paused and muted do</summary><p><b>Silent</b> still arrives, without a sound. <b>Paused</b> is listed but not sent, and comes back by itself. <b>Muted</b> is not sent until you turn it back on.</p></details>
 {{range .Apps}}{{$g := .}}
 <details class="panel" id="k-{{.Key}}">{{$m := false}}{{$p := false}}{{$q := false}}{{range .Kinds}}{{if eq .State "muted"}}{{$m = true}}{{else if eq .State "paused"}}{{$p = true}}{{else if eq .State "silent"}}{{$q = true}}{{end}}{{end}}
   <summary><b>{{.App}}</b> <span class="small {{if or $m $p}}warn{{else}}muted{{end}}">{{len .Kinds}} kinds{{if $m}}, some muted{{end}}{{if $p}}, some paused{{end}}{{if $q}}, some silent{{end}}</span></summary>
@@ -11,7 +11,7 @@
     <thead><tr><th>Kind</th><th>Now</th><th>Change to</th></tr></thead>
     <tbody>{{range .Kinds}}<tr>
       <td><b>{{.Label}}</b>{{with .Help}}<div class="muted small">{{.}}</div>{{end}}{{with .PartnerLabel}}<div class="small">Also mutes &ldquo;{{.}}&rdquo;: changing one changes both.</div>{{end}}</td>
-      <td class="nowrap small">{{template "kindstate" .}}{{if .AppOff}}<div class="muted">{{$g.App}} is off</div>{{end}}</td>
+      <td class="nowrap small">{{template "kindstate" .}}{{if .AppOff}}<div class="muted">not sent to Discord</div>{{end}}</td>
       <td class="nowrap"><form method="post" action="/notices/kind" class="inline">
         <input type="hidden" name="kind" value="{{.Key}}"><input type="hidden" name="back" value="/notices/kinds#k-{{$g.Key}}">
         <select name="do" aria-label="What to do with {{.Label}} from {{$g.App}}" onchange="this.form.requestSubmit()">

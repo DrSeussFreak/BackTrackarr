@@ -80,7 +80,7 @@ func TestNotificationCenter(t *testing.T) {
 
 	// Its own page.
 	body := c.get(page).Body.String()
-	for _, want := range []string{"Dismiss", "Mute for now", "1 hour", "8 hours", "1 day", "1 week", "Until I turn it back on", "Mute this kind", "Post silently", "Buffering", "/notifications#n-app:tautulli"} {
+	for _, want := range []string{"Dismiss", "Mute for now", "1 hour", "8 hours", "1 day", "1 week", "Until I turn it back on", "Mute this kind", "Make it silent", "Buffering", "/notifications#n-app:tautulli"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("notice page lacks %q", want)
 		}

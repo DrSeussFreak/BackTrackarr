@@ -31,6 +31,8 @@ const (
 
 	SendAll  = "all"
 	SendPick = "pick"
+	// SendUsual is BackTrackarr's own center until someone picks: see usual.
+	SendUsual = "usual"
 )
 
 // NotifyConnection is one of them.
@@ -166,7 +168,37 @@ func (c NotifyConnection) wants(set NotifySettings, key string) bool {
 	if !c.On || key == "" {
 		return false
 	}
+	if c.Send == SendUsual {
+		return set.usual(key)
+	}
 	return c.Send == SendAll || c.Kinds[key]
+}
+
+// usualHere are BackTrackarr's own kinds its center shows until someone
+// picks: what needs a person, not every play. notifyOnByDefault adds more.
+var usualHere = map[string]bool{"backup_failed": true, "delete_failed": true, "alert": true, "job_failed": true}
+
+// usual: does the center show this kind before anyone picked? A switch that
+// was already set by hand counts.
+func (s NotifySettings) usual(key string) bool {
+	from, id, _ := strings.Cut(key, "|")
+	if from == "event" {
+		if r, saved := s.Rules[id]; saved {
+			return r.On
+		}
+		return usualHere[id] || notifyOnByDefault[id]
+	}
+	if a, saved := s.Arr[from]; saved && !a.On && a.Channel != "" { // a mute alone leaves no channel
+		if _, picked := a.Triggers[id]; !picked {
+			return false // the whole app was switched off
+		}
+	}
+	return !kindOff(s, key, false)
+}
+
+// discordWants: does a kind go to a Discord channel?
+func (s NotifySettings) discordWants(key string) bool {
+	return len(s.Channels) > 0 && !kindOff(s, key, true)
 }
 
 // tidyConnections drops connections of a kind that is gone, and turns the old
@@ -178,7 +210,7 @@ func (e *Engine) tidyConnections(ctx context.Context, set *NotifySettings) {
 	var same map[string]bool
 	for i := range set.Connections {
 		c := &set.Connections[i]
-		if c.Send == SendAll || c.Send == SendPick {
+		if c.Send == SendAll || c.Send == SendPick || c.Kind == ConnHere && c.Send == SendUsual {
 			continue
 		}
 		if same == nil {
@@ -204,6 +236,15 @@ func (e *Engine) tidyConnections(ctx context.Context, set *NotifySettings) {
 		}
 		c.Send, c.Kinds = SendPick, maps.Clone(same)
 	}
+	// Notices go to BackTrackarr itself unless that was switched off.
+	// It is kept last, so the ones that were added keep their places.
+	here := NotifyConnection{ID: ConnHere, Kind: ConnHere, Name: "BackTrackarr", On: true, Send: SendUsual}
+	set.Connections = append(slices.DeleteFunc(set.Connections, func(c NotifyConnection) bool {
+		if c.Kind == ConnHere {
+			here = c
+		}
+		return c.Kind == ConnHere
+	}), here)
 }
 
 // connectionsFor lists where else a notice goes.
@@ -241,12 +282,6 @@ func (e *Engine) alsoSend(ctx context.Context, n Notice, conns []NotifyConnectio
 		}
 		n := n
 		n.to, n.logID, n.ownLine = c.ID, logID, logID == 0
-		if c.Kind == ConnHere {
-			if logID == 0 {
-				logID = e.logNotice(ctx, n, "BackTrackarr", "sent", "")
-			}
-			continue
-		}
 		if c.library() && logID == 0 {
 			// A scan isn't news: it gets no line of its own.
 			n.ownLine = false
@@ -275,7 +310,7 @@ type NoticeAlso struct {
 // noticeWent notes how a connection did: on the notice's own line when it was
 // the first place it went, else beside it.
 func (e *Engine) noticeWent(ctx context.Context, n Notice, name, status, why string) {
-	if n.to == "" || n.ownLine {
+	if n.to == "" && !n.beside || n.ownLine {
 		e.updateNotice(ctx, n.logID, status, why)
 		return
 	}

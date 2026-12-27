@@ -121,7 +121,7 @@ func (e *Engine) SetSilent(ctx context.Context, key string, silent bool) error {
 type KindState struct {
 	Key, App, Label, Help string
 	AppKey                string // the app's key on Notifications: "event", an instance's name or "app:x"
-	AppOff                bool   // the whole app is switched off on Notifications
+	AppOff                bool   // Discord is set up, and this app's notices are switched off for it
 	Muted                 bool
 	Paused                bool
 	Until                 int64 // when a pause ends; 0 with Paused: until turned back on
@@ -167,7 +167,8 @@ func (e *Engine) KindInfo(ctx context.Context, key string) (KindState, bool) {
 				k.Help = t.Help
 			}
 		}
-		k.AppOff = !e.NotifySettings(ctx).Arr[from].On
+		set := e.NotifySettings(ctx)
+		k.AppOff = len(set.Channels) > 0 && !set.Arr[from].On
 	}
 	if q, ok := e.kindQuiet(ctx, key); ok {
 		k.Silent = q.Silent

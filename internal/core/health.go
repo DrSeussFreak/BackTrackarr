@@ -82,15 +82,17 @@ func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 		h.mu.Unlock()
 		return
 	}
+	announce := false
 	if msg == "" {
 		delete(h.alerts, kind)
 	} else {
 		h.alerts[kind] = msg
-		if !strings.HasPrefix(kind, "notify|") { // a failing channel can't announce itself
-			e.Notify(Notice{Event: "alert", Title: "Needs attention", Description: msg, URL: "/health", Dedupe: kind + "|" + msg})
-		}
+		announce = !strings.HasPrefix(kind, "notify|") // a failing channel can't announce itself
 	}
 	h.mu.Unlock()
+	if announce { // outside mu too: it is written to the notification center
+		e.Notify(Notice{Event: "alert", Title: "Needs attention", Description: msg, URL: "/health", Dedupe: kind + "|" + msg})
+	}
 	// Saves go one at a time, each writing the alerts as they are then, so
 	// the last save always holds the latest state.
 	h.saveMu.Lock()

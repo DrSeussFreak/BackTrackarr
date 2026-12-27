@@ -430,14 +430,17 @@ one of the few things that makes Plex act; it changes nobody's watch history.
 The Notifications page sends messages when things happen: a watch, a new
 episode, an alert, a failed job. It has a section for each place they can go:
 
-- **BackTrackarr**: its own notification center and the Android app.
-- **Discord**: each kind goes to the channel you choose.
+- **BackTrackarr**: its own notification center and the Android app. This is
+  where notices go with nothing set up; tick there which ones you want. The
+  other places are extras, and one of them failing never marks a notice as
+  not sent when BackTrackarr has it.
 - **Webhooks**: JSON to any address by POST or PUT, with a user name and
   password or your own headers. It has the fields Sonarr's and Radarr's
   webhook sends (`eventType`, `instanceName`, `applicationUrl`, and for their
   events everything they sent), plus `notice` with the title, message and link.
 - **Apprise**: your own Apprise API server, with a configuration key and tags,
   or with stateless URLs.
+- **Discord**: each kind goes to the channel you choose.
 - **Telegram**: a bot of your own, to a chat, group or topic.
 
 **Add connection** has more: Custom Script, Email, Gotify, IFTTT, Join,
@@ -458,13 +461,13 @@ A few work differently:
   `_From` and `_Link`, and as JSON on its standard input. The Docker image has
   no shell, so there it has to be a self-contained program.
 
-Sonarr, Radarr and Whisparr can also report through BackTrackarr rather than
-each having its own Discord connection. They send their events to
-BackTrackarr's webhook, and BackTrackarr posts them: grabs, imports,
+Sonarr, Radarr and Whisparr can report through BackTrackarr rather than each
+having connections of its own. They send their events to
+BackTrackarr's webhook, and BackTrackarr passes them on: grabs, imports,
 upgrades, titles added or deleted, files deleted, renames, downloads that
-need you, health problems and recoveries, and app updates. Each app has its
-own channel, and any one kind of event can go to a different channel or be
-switched off. **Connect it** under **Your apps** on that page adds the webhook to the app with
+need you, health problems and recoveries, and app updates. Any one kind can
+be switched off for each place it goes; in Discord each app can also have its
+own channel. **Connect it** under **Your apps** on that page adds the webhook to the app with
 everything switched on. A file auto-delete removes through one of these apps
 is announced by the app's own event, once.
 

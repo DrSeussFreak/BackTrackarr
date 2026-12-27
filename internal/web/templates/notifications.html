@@ -1,16 +1,16 @@
 {{define "content"}}
 <div class="head"><h1>Notifications</h1>{{template "guide" "Notifications"}}</div>
-<p class="muted">Messages when things happen here and in your other apps. Pick where they go.</p>
+<p class="muted">Messages when things happen here and in your other apps. They arrive in BackTrackarr, and anywhere else you add.</p>
 {{if not .HasBase}}<p class="warn small">Set this site's public address on <a href="/setup">Setup</a> so messages can link back to the title here.</p>{{end}}
 
 <nav id="nsec-nav" class="nsec-nav" aria-label="Where notifications go">
-  <a href="#backtrackarr">BackTrackarr</a><a href="#apps">Your apps</a>{{if .Discord}}<a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{end}}{{range .Sections}}{{if .On}}<a href="#{{.ID}}">{{.Title}} <span>{{.On}}</span></a>{{end}}{{end}}<a href="#add">+ Add connection</a>
+  <a href="#backtrackarr">BackTrackarr</a><a href="#apps">Your apps</a>{{range .Sections}}{{if .On}}<a href="#{{.ID}}">{{.Title}} <span>{{.On}}</span></a>{{end}}{{end}}{{if .Discord}}<a href="#discord">Discord{{with len .Channels}} <span>{{.}}</span>{{end}}</a>{{end}}<a href="#add">+ Add connection</a>
 </nav>
 
 <div class="nsec" id="backtrackarr">
 <section class="panel">
   <h2{{if not .Channels}} id="events"{{end}}>In BackTrackarr</h2>
-  <p>The <a href="/notices">notification center</a> and the Android app show every notice that is sent anywhere. Switch this on to also show the rest.</p>
+  <p>What is ticked here shows in the <a href="/notices">notification center</a> and the Android app. So does any notice that also goes somewhere else.</p>
   {{if .CanSet}}{{with .Here}}{{template "conn-form" .}}{{end}}{{end}}
 </section>
 {{if .Recent}}
@@ -184,7 +184,7 @@
 <section class="panel">
   <h2>Add connection</h2>
   <p class="muted">Pick where notices should go. Each one has its own switches for every app.</p>
-  <div class="nadd"><a href="#discord">Discord{{if .Discord}} <span class="ok small">On</span>{{end}}</a>{{range .Sections}}<a href="#{{.ID}}">{{if eq .Kind "webhook"}}Webhook{{else}}{{.Title}}{{end}}{{if .On}} <span class="ok small">On</span>{{else if .Rows}} <span class="muted small">Off</span>{{end}}</a>{{end}}</div>
+  <div class="nadd">{{range .Sections}}<a href="#{{.ID}}">{{if eq .Kind "webhook"}}Webhook{{else}}{{.Title}}{{end}}{{if .On}} <span class="ok small">On</span>{{else if .Rows}} <span class="muted small">Off</span>{{end}}</a>{{if eq .Kind "telegram"}}<a href="#discord">Discord{{if $.Discord}} <span class="ok small">On</span>{{end}}</a>{{end}}{{end}}</div>
 </section>
 </div>
 <style>
@@ -210,7 +210,7 @@ table.events td:nth-child(3){width:190px}
 {{define "conn-form"}}
 <form method="post" action="/notifications/connection" class="nconn-form" autocomplete="off"{{if .Service}}{{with .Service.Warn}} data-warn="{{.}}"{{end}}{{end}}>
   <input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}">
-  <label class="check"><input type="checkbox" name="on" value="1" {{if .On}}checked{{end}}> <span>{{if eq .Kind "backtrackarr"}}Show notices here even when they go nowhere else{{else}}On{{end}}</span></label>
+  <label class="check"><input type="checkbox" name="on" value="1" {{if .On}}checked{{end}}> <span>{{if eq .Kind "backtrackarr"}}Show notices in BackTrackarr{{else}}On{{end}}</span></label>
   <div class="nconn-body">
   {{if ne .Kind "backtrackarr"}}{{if .New}}<div>{{else}}<details><summary>Settings</summary>{{end}}<label>Name <input name="name" value="{{.Name}}" placeholder="{{if eq .Kind "webhook"}}Webhook{{else if .Service}}{{.Service.Label}}{{else if eq .Kind "apprise"}}Apprise{{else}}Telegram{{end}}"></label>{{end}}
   {{if eq .Kind "webhook"}}
@@ -241,7 +241,7 @@ table.events td:nth-child(3){width:190px}
   {{else}}<label>{{.Label}}{{with .Help}} <span class="muted small">{{.}}</span>{{end}}<input name="f_{{.Key}}" value="{{.Value}}" {{if eq .Type "number"}}inputmode="numeric"{{end}} autocapitalize="off" spellcheck="false" {{if .Need}}required{{end}}></label>
   {{end}}{{end}}
   {{if ne .Kind "backtrackarr"}}{{if .New}}</div>{{else}}</details>{{end}}{{end}}
-  <label>What it sends <select name="send"><option value="all" {{if eq .Send "all"}}selected{{end}}>Everything{{if and .Service .Service.Library}} (every file added or deleted){{end}}</option><option value="pick" {{if eq .Send "pick"}}selected{{end}}>Only what is ticked below</option></select></label>
+  <label>What it sends <select name="send"><option value="all" {{if eq .Send "all"}}selected{{end}}>Everything{{if and .Service .Service.Library}} (every file added or deleted){{end}}</option><option value="pick" {{if ne .Send "all"}}selected{{end}}>Only what is ticked below</option></select></label>
   {{if .Apps}}{{template "conn-kinds" .Apps}}{{else}}<div class="nconn-slot"{{if and .Service .Service.Library}} data-library{{end}}></div>{{end}}
   </div>
   <button>Save</button>
