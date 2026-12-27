@@ -44,8 +44,9 @@ type Store struct {
 	dir string
 	enc *Encryption // nil when encryption is off
 
-	lastYear keptYear // the year in review worked out last
-	yearMu   sync.Mutex
+	lastYear  keptYear // the year in review worked out last
+	yearMu    sync.Mutex
+	yearAsked atomic.Int64 // when someone last opened it
 
 	longShows chan string // shows whose episodes took reading one by one (show_lists.go)
 	keptShows keptShows   // the shows looked at last

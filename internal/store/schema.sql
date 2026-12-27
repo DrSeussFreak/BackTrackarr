@@ -241,7 +241,8 @@ CREATE INDEX IF NOT EXISTS comics_series ON comics(series, issue);
 DROP INDEX IF EXISTS comics_series_nc;
 -- Everything the list sorts and filters by, and the totals count, in one
 -- index: each comic's row also holds its whole imported record.
-CREATE INDEX IF NOT EXISTS comics_list ON comics(series COLLATE NOCASE, issue, variant, is_read, title, publisher, barcode);
+DROP INDEX IF EXISTS comics_list;
+CREATE INDEX IF NOT EXISTS comics_order ON comics(series COLLATE NOCASE, CAST(issue AS REAL), issue, variant, is_read, title, publisher, barcode); -- in the list's own order, so nothing is sorted
 CREATE INDEX IF NOT EXISTS comics_publisher ON comics(publisher);
 CREATE INDEX IF NOT EXISTS comics_read      ON comics(is_read);
 CREATE TABLE IF NOT EXISTS comic_reads (

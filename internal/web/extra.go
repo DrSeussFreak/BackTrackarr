@@ -491,7 +491,7 @@ func (s *Server) comicsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	offset, _ := strconv.Atoi(q.Get("offset"))
-	cq := store.ComicQuery{Search: strings.TrimSpace(q.Get("q")), ReadOnly: q.Get("read") == "1", Offset: offset, Limit: 100}
+	cq := store.ComicQuery{Search: strings.TrimSpace(q.Get("q")), ReadOnly: q.Get("read") == "1", Offset: offset, Limit: 100, NoRaw: true}
 	tm := newSteps()
 	comics, err := s.st.Comics(ctx, cq)
 	if err != nil {

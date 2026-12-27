@@ -529,8 +529,9 @@ const (
 		WHERE m.kind='episode' AND m.title LIKE ?1 ESCAPE '\' AND length(?2) >= 3
 		ORDER BY substr(lower(m.title),1,length(?2))=?2 DESC, m.show_title, m.season, m.episode LIMIT ?3`
 	shelfSearchSQL = `SELECT id, media_type, title, COALESCE(creator,''), COALESCE(year,0) FROM shelf_items
-		WHERE id IN (SELECT id FROM shelf_items INDEXED BY shelf_items_recent WHERE title LIKE ?1 ESCAPE '\')
-		ORDER BY substr(lower(title),1,length(?2))=?2 DESC, COALESCE(last_activity,0) DESC LIMIT ?3`
+		WHERE id IN (SELECT id FROM shelf_items INDEXED BY shelf_items_recent WHERE title LIKE ?1 ESCAPE '\'
+			ORDER BY substr(lower(title),1,length(?2))=?2 DESC, COALESCE(last_activity,0) DESC, id LIMIT ?3) -- only those shown are opened
+		ORDER BY substr(lower(title),1,length(?2))=?2 DESC, COALESCE(last_activity,0) DESC, id`
 )
 
 type searchTimesKey struct{}
@@ -667,6 +668,35 @@ type YearPlay struct {
 // The last answer is kept until something is played or changed. With hidden
 // libraries it never is: what they hold can change without that.
 func (s *Store) PlaysBetween(ctx context.Context, from, to time.Time, user string, hidden ...string) ([]YearPlay, error) {
+	s.yearAsked.Store(time.Now().Unix())
+	return s.yearPlays(ctx, from, to, user, hidden)
+}
+
+// KeepYear has this year's plays ready before someone opens Year in review:
+// once after a start, then again after changes as long as people look at it.
+func (s *Store) KeepYear(ctx context.Context) {
+	t := time.NewTicker(yearLook)
+	defer t.Stop()
+	for {
+		from := time.Date(time.Now().Year(), 1, 1, 0, 0, 0, 0, time.Local)
+		_, _ = s.yearPlays(ctx, from, from.AddDate(1, 0, 0), "", nil)
+		for wanted := false; !wanted; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			wanted = time.Since(time.Unix(s.yearAsked.Load(), 0)) < yearWanted
+		}
+	}
+}
+
+const (
+	yearLook   = 5 * time.Minute
+	yearWanted = 3 * 24 * time.Hour
+)
+
+func (s *Store) yearPlays(ctx context.Context, from, to time.Time, user string, hidden []string) ([]YearPlay, error) {
 	key := fmt.Sprintf("%d|%d|%d|%s", s.gen.Load(), from.Unix(), to.Unix(), s.canonical(ctx, user))
 	s.yearMu.Lock()
 	last := s.lastYear

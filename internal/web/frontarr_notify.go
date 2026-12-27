@@ -51,7 +51,7 @@ func (s *Server) frontarrChannels(w http.ResponseWriter, r *http.Request) {
 	if set.BotToken != "" {
 		dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		servers, err := s.eng.DiscordServers(dctx)
+		servers, err := s.eng.DiscordServersKept(dctx)
 		if err != nil {
 			res["problem"] = err.Error()
 		}

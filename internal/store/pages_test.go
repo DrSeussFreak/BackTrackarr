@@ -146,3 +146,83 @@ func TestShowEpisodesOpensOnlySpecials(t *testing.T) {
 		t.Errorf("%d shows kept", n)
 	}
 }
+
+func TestYearIsReadyBeforeItIsOpened(t *testing.T) {
+	st, do := namesDB(t)
+	do(`INSERT INTO media(id,kind,title,updated_at) VALUES(1,'movie','A',1)`)
+	do(`INSERT INTO plays(media_id,user,watched_at,source) VALUES(1,'a',?,'plex')`, time.Now().Unix())
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { st.KeepYear(ctx); close(done) }()
+	n := 0
+	for range 300 {
+		st.yearMu.Lock()
+		n = len(st.lastYear.plays)
+		st.yearMu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	<-done
+	if n != 1 || st.yearAsked.Load() != 0 {
+		t.Errorf("%d plays ready, asked %d", n, st.yearAsked.Load())
+	}
+}
+
+// The Comics list walks its index in order and opens only the page's comics.
+func TestComicsListIsNotSorted(t *testing.T) {
+	ctx := context.Background()
+	st, do := namesDB(t)
+	for i, c := range [][3]string{{"saga", "10", ""}, {"Saga", "2", "B"}, {"Saga", "2", "A"}, {"Bone", "1", ""}, {"Zot", "1/2", ""}} {
+		do(`INSERT INTO comics(ext_key,series,issue,variant,raw,imported_at) VALUES(?,?,?,?,'{"x":"y"}',1)`, i, c[0], c[1], c[2])
+	}
+	var got []string
+	for off := 0; off < 6; off += 2 {
+		page, err := st.Comics(ctx, ComicQuery{Limit: 2, Offset: off, NoRaw: off > 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range page {
+			got = append(got, c.Series+c.Issue+c.Variant)
+			if (len(c.Raw) == 0) != (off > 0) {
+				t.Errorf("offset %d: raw %v", off, c.Raw)
+			}
+		}
+	}
+	if want := []string{"Bone1", "Saga2A", "Saga2B", "saga10", "Zot1/2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	steps := planOf(t, st, comicsSQL, "", false, 100, 0, 0, true)
+	if !strings.Contains(steps, "COVERING INDEX comics_order") || strings.Count(steps, "TEMP B-TREE") > 1 {
+		t.Errorf("sorts or opens every comic:\n%s", steps)
+	}
+}
+
+func TestShelfSearchOpensOnlyWhatIsShown(t *testing.T) {
+	st, _ := namesDB(t)
+	steps := planOf(t, st, shelfSearchSQL, "%the%", "the", 8)
+	if !strings.Contains(steps, "COVERING INDEX shelf_items_recent") {
+		t.Errorf("opens every match:\n%s", steps)
+	}
+}
+
+func planOf(t *testing.T, st *Store, q string, args ...any) string {
+	t.Helper()
+	rows, err := st.DB.Query("EXPLAIN QUERY PLAN "+q, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a, b, c int
+		var step string
+		if err := rows.Scan(&a, &b, &c, &step); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, step)
+	}
+	return strings.Join(out, "\n")
+}
