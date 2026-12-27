@@ -725,8 +725,8 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		return s.eng.BackupNow(ctx, report)
 	})
 	to := "/sync"
-	if u, err := url.Parse(r.Referer()); err == nil && u.Path == "/encryption" {
-		to = "/encryption"
+	if u, err := url.Parse(r.Referer()); err == nil && (u.Path == "/encryption" || u.Path == "/health") {
+		to = u.Path // stay where the button was
 	}
 	back(w, r, to)
 }

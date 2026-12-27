@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -41,6 +42,9 @@ func TestHealthPage(t *testing.T) {
 	if !strings.Contains(body, "Not encrypted") || !strings.Contains(body, ".db") {
 		t.Error("the backup should be listed with its format")
 	}
+	if !strings.Contains(body, "only on this server") {
+		t.Error("without Google Drive, Health should say the backups are only here")
+	}
 	if strings.Contains(body, `role="alert"`) {
 		t.Error("nothing is wrong, so no alert")
 	}
@@ -74,5 +78,38 @@ func TestHealthPageSaysWhenChecksAreMissing(t *testing.T) {
 	}
 	if b := page(now.Add(-time.Hour), now.Add(-time.Hour).Unix()); !strings.Contains(b, cut) {
 		t.Error("a cut-off weekly check must show")
+	}
+}
+
+// Health says when the backups are in Google Drive too, and when the last
+// copy there failed; and a backup started there stays there.
+func TestHealthSaysWhereBackupsAre(t *testing.T) {
+	ctx := context.Background()
+	_, h, st := newCardServer(t, &config.Config{WebhookToken: "hook", WatchedPercent: 80, BackupKeep: 3, BackupEvery: "1 day"})
+	if _, err := st.Backup(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	st.SetKV(ctx, "gdrive|token", `{"refresh_token":"x"}`)
+	page := func(status string) string {
+		st.SetKV(ctx, "gdrive|status", status)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+		return w.Body.String()
+	}
+	if b := page(`{"at":1798400000,"file":"backtrackarr-1.btbak"}`); !strings.Contains(b, "Also in Google Drive") || !strings.Contains(b, "backtrackarr-1.btbak") || strings.Contains(b, "only on this server") {
+		t.Error("a verified copy in Drive should show")
+	}
+	if b := page(`{"at":1798400000,"file":"backtrackarr-1.btbak","err":"Drive is full"}`); !strings.Contains(b, "failed") || !strings.Contains(b, "Drive is full") || strings.Contains(b, "Also in Google Drive") {
+		t.Error("a failed copy should show its reason")
+	}
+	st.SetKV(ctx, "gdrive|token", "") // so nothing below reaches for Google
+	for from, want := range map[string]string{"/health": "/health", "/encryption": "/encryption", "/sync": "/sync", "/other": "/sync"} {
+		r := httptest.NewRequest("POST", "/backup", nil)
+		r.Header.Set("Referer", "http://example.com"+from)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if to := w.Header().Get("Location"); to != want {
+			t.Errorf("a backup from %s went to %q (%d)", from, to, w.Code)
+		}
 	}
 }

@@ -99,6 +99,8 @@
     {{end}}
   </table></div>
   {{else}}<p class="muted">No backups yet.</p>{{end}}
+  {{if .Backups}}{{if .DriveOn}}{{with .DriveLast}}{{if .Err}}<p class="small bad">The last copy to Google Drive failed, {{ts .At}}: {{.Err}}</p>{{else if .At}}<p class="small"><span class="ok">● Also in Google Drive.</span> Last sent {{ts .At}}: <span class="mono">{{.File}}</span></p>{{else}}<p class="small muted">Google Drive is connected. The next backup goes there too.</p>{{end}}{{end}}
+  {{else}}<p class="small warn">These backups are only on this server, so they're lost if it is. <a href="/encryption">Connect Google Drive</a>, or copy one to another machine now and then.</p>{{end}}{{end}}
   {{with .Damaged}}<details class="help"><summary class="warn">{{if eq (len .) 1}}A backup came out damaged once, so it was tried again{{else}}{{len .}} times in 90 days, a backup came out damaged and was tried again{{end}}</summary>
     <p>{{if gt (len .) 1}}More than one usually means failing memory or a failing disk in the server. Test its memory overnight with MemTest86+, then check its disks.{{else}}If it happens again, test the server's memory with MemTest86+, then check its disks.{{end}}</p>
     <ul class="small">{{range .}}<li>{{ts .At}}: {{.Problem}}</li>{{end}}</ul></details>{{end}}
