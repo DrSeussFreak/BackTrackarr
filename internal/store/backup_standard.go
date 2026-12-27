@@ -357,7 +357,7 @@ func (s *Store) backupStandard(ctx context.Context, name, password string, parts
 		return "", err
 	}
 	if err := checkSnapshotKey(ctx, plain, nil); err != nil {
-		return "", fmt.Errorf("backup failed its integrity check: %w", err)
+		return "", damagedCopy{fmt.Errorf("backup failed its integrity check: %w", err)}
 	}
 	db, err := openPlain(plain)
 	if err != nil {
@@ -429,7 +429,7 @@ func (s *Store) backupStandard(ctx context.Context, name, password string, parts
 		return "", fmt.Errorf("couldn't write the backup: %w", err)
 	}
 	if _, err := checkArchive(ctx, part, password); err != nil {
-		return "", fmt.Errorf("the new backup failed its check, so it was not kept: %w", err)
+		return "", damagedCopy{fmt.Errorf("the new backup failed its check, so it was not kept: %w", err)}
 	}
 	if err := os.Rename(part, name); err != nil {
 		return "", err
@@ -564,6 +564,7 @@ type BackupCheck struct {
 	OK      bool   `json:"ok"`
 	Problem string `json:"problem,omitempty"`
 	Rows    int64  `json:"rows,omitempty"`
+	First   string `json:"first,omitempty"` // it failed the first time for this, then passed
 }
 
 // BackupFile is one backup on this server.
@@ -623,6 +624,14 @@ func (s *Store) Backups(ctx context.Context) []BackupFile {
 func (s *Store) VerifyBackup(ctx context.Context, path string) BackupCheck {
 	c := BackupCheck{At: time.Now().Unix()}
 	rows, err := s.verifyAny(ctx, path)
+	if err != nil && ctx.Err() == nil {
+		// Read again before it is blamed: the reading can be at fault.
+		first := err.Error()
+		if rows, err = s.verifyAny(ctx, path); err == nil {
+			c.First = first
+			s.NoteBackupDamage(ctx, first)
+		}
+	}
 	if err != nil {
 		c.Problem = err.Error()
 	} else {
@@ -638,6 +647,9 @@ func (s *Store) VerifyBackup(ctx context.Context, path string) BackupCheck {
 }
 
 func (s *Store) verifyAny(ctx context.Context, path string) (int64, error) {
+	if err := s.hooked("test", func() error { return nil }); err != nil {
+		return 0, err
+	}
 	switch backupFormat(path) {
 	case "standard":
 		pw := s.archivePassword(ctx)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/config"
+	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
 // Backups go to the owner's Google Drive only after they're encrypted here, so
@@ -733,12 +734,13 @@ func (e *Engine) pruneDrive(ctx context.Context, folder string) error {
 // failed upload is reported but never harms the local copy.
 func (e *Engine) BackupNow(ctx context.Context, report func(string)) error {
 	name, err := e.st.Backup(ctx, e.cfg.BackupKeep)
-	if err != nil && ctx.Err() == nil && strings.Contains(err.Error(), "failed its check") {
+	if err != nil && ctx.Err() == nil && store.IsDamagedCopy(err) {
 		// A copy that fails its check once is usually a one-off glitch while
 		// it was written (a single flipped bit has been seen). A second copy
 		// is made from the live database; only a second failure is reported.
 		e.log.Warn("backup: the new copy failed its check; making it again", "err", err)
 		report("the first copy failed its check; trying again")
+		e.st.NoteBackupDamage(ctx, err.Error())
 		if name, err = e.st.Backup(ctx, e.cfg.BackupKeep); err == nil {
 			e.log.Warn("backup: the second copy passed. A copy that fails once can mean a memory or disk fault on the server; if this repeats, test them")
 		}
@@ -750,6 +752,7 @@ func (e *Engine) BackupNow(ctx context.Context, report func(string)) error {
 		return err
 	}
 	e.setAlert(ctx, "backup", "")
+	e.backupAlert(ctx) // the oldest was removed: it may be the one warned about
 	report("wrote " + filepath.Base(name))
 	e.autoPlaylistBackup(ctx, report) // at least daily, even when Plex can't be reached
 	if err := e.st.SetKV(ctx, backupLastKey, strconv.FormatInt(time.Now().Unix(), 10)); err != nil {

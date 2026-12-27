@@ -94,11 +94,14 @@
         {{else}}Everything{{end}}</td>
       <td class="small">{{.FormatText}}</td>
       <td class="small nowrap">{{.SizeText}}</td>
-      <td class="small">{{with .Check}}{{if .OK}}<span class="ok">✓ Passed</span>{{else}}<span class="bad">✗ Failed</span><div class="bad">{{.Problem}}</div>{{end}}<div class="muted">{{ts .At}}</div>{{else}}<span class="muted">Not checked yet</span>{{end}}</td>
+      <td class="small">{{with .Check}}{{if .OK}}<span class="ok">✓ Passed</span>{{if .First}}<div class="warn">On the second try</div>{{end}}{{else}}<span class="bad">✗ Failed</span><div class="bad">{{.Problem}}</div>{{end}}<div class="muted">{{ts .At}}</div>{{else}}<span class="muted">Not checked yet</span>{{end}}</td>
     </tr>
     {{end}}
   </table></div>
   {{else}}<p class="muted">No backups yet.</p>{{end}}
+  {{with .Damaged}}<details class="help"><summary class="warn">{{if eq (len .) 1}}A backup came out damaged once, so it was tried again{{else}}{{len .}} times in 90 days, a backup came out damaged and was tried again{{end}}</summary>
+    <p>{{if gt (len .) 1}}More than one usually means failing memory or a failing disk in the server. Test its memory overnight with MemTest86+, then check its disks.{{else}}If it happens again, test the server's memory with MemTest86+, then check its disks.{{end}}</p>
+    <ul class="small">{{range .}}<li>{{ts .At}}: {{.Problem}}</li>{{end}}</ul></details>{{end}}
   <div class="row">
     <form method="post" action="/backup"><button>Back up now</button></form>
     {{if .Backups}}<form method="post" action="/health/backups/check"><button class="ghost">Test all backups</button></form>{{end}}

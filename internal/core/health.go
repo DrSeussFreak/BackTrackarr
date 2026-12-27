@@ -333,31 +333,22 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 
 	if thorough {
 		list := e.st.Backups(ctx)
-		failed := 0
 		for i, b := range list {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
 			if !deep && b.Check != nil && b.Check.At >= from {
-				if !b.Check.OK {
-					failed++
-				}
 				continue
 			}
 			report(fmt.Sprintf("testing backup %d of %d", i+1, len(list)))
-			if c := e.st.VerifyBackup(ctx, b.Path); !c.OK {
-				failed++
+			e.st.VerifyBackup(ctx, b.Path)
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 		}
-		if failed > 0 {
-			e.setAlert(ctx, "verify", fmt.Sprintf("%d of your %d backups failed a test restore. See Health.", failed, len(list)))
-		} else {
-			e.setAlert(ctx, "verify", "")
-			if len(list) > 0 {
-				r.Did = append(r.Did, fmt.Sprintf("Opened and tested all %d backups.", len(list)))
-			}
+		if failed, total := e.backupAlert(ctx); failed == 0 && total > 0 {
+			r.Did = append(r.Did, fmt.Sprintf("Opened and tested all %d backups.", total))
 		}
 		r.Thorough, r.DeepFrom, r.LastDeep = true, 0, now.Unix()
+	} else {
+		e.backupAlert(ctx)
 	}
 
 	r.Stats, _ = e.st.DBStats(ctx)
@@ -423,24 +414,40 @@ func (e *Engine) trackSize(ctx context.Context, now time.Time, size int64) (int6
 	return size - from.Size, int(now.Sub(then).Hours() / 24)
 }
 
+// backupAlert warns about the backups here that failed their last test, or
+// clears the warning once none did: a bad one was replaced, or passed since.
+func (e *Engine) backupAlert(ctx context.Context) (failed, total int) {
+	list := e.st.Backups(ctx)
+	msg := ""
+	for _, b := range list { // newest first
+		if b.Check == nil || b.Check.OK {
+			continue
+		}
+		if failed++; failed == 1 {
+			why := strings.TrimRight(strings.Join(strings.Fields(b.Check.Problem), " "), ".")
+			msg = "The backup from " + time.Unix(b.Made, 0).Format("Jan 2, 15:04") + " failed its test: " + cut(why, 200) + ". See Health."
+		}
+	}
+	if failed > 1 {
+		msg = fmt.Sprintf("%d of your %d backups failed their test. See Health for which, and why.", failed, len(list))
+	}
+	e.setAlert(ctx, "verify", msg)
+	return failed, len(list)
+}
+
 // VerifyBackups opens every backup now and records what it finds.
 func (e *Engine) VerifyBackups(ctx context.Context, report func(string)) error {
 	list := e.st.Backups(ctx)
-	failed := 0
 	for i, b := range list {
+		report(fmt.Sprintf("testing %d of %d: %s", i+1, len(list), filepath.Base(b.Name)))
+		e.st.VerifyBackup(ctx, b.Path)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		report(fmt.Sprintf("testing %d of %d: %s", i+1, len(list), filepath.Base(b.Name)))
-		if c := e.st.VerifyBackup(ctx, b.Path); !c.OK {
-			failed++
-		}
 	}
-	if failed > 0 {
-		e.setAlert(ctx, "verify", fmt.Sprintf("%d of your %d backups failed a test restore. See Health.", failed, len(list)))
-		return fmt.Errorf("%d of %d backups failed", failed, len(list))
+	if failed, total := e.backupAlert(ctx); failed > 0 {
+		return fmt.Errorf("%d of %d backups failed", failed, total)
 	}
-	e.setAlert(ctx, "verify", "")
 	report(fmt.Sprintf("all %d backups passed", len(list)))
 	return nil
 }

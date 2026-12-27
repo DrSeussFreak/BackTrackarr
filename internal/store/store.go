@@ -40,9 +40,12 @@ var schema string
 const dedupeWindow = 3 * 60 * 60
 
 type Store struct {
-	DB  *sql.DB
-	dir string
-	enc *Encryption // nil when encryption is off
+	// CheckHook, in tests, makes a backup's check fail: "copy" is a new
+	// copy's, "test" a finished backup's.
+	CheckHook func(what string) error
+	DB        *sql.DB
+	dir       string
+	enc       *Encryption // nil when encryption is off
 
 	lastYear  keptYear // the year in review worked out last
 	yearMu    sync.Mutex
@@ -1227,9 +1230,9 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 			return "", err
 		}
 		// A damaged snapshot must never rotate a good one out.
-		if err := checkSnapshot(ctx, tmp); err != nil {
+		if err := s.hooked("copy", func() error { return checkSnapshot(ctx, tmp) }); err != nil {
 			removeDBFiles(tmp)
-			return "", fmt.Errorf("backup failed its integrity check: %w", err)
+			return "", damagedCopy{fmt.Errorf("backup failed its integrity check: %w", err)}
 		}
 		if s.CompressBackups {
 			err := zstdFile(tmp, name+".zst")
@@ -1247,7 +1250,7 @@ func (s *Store) Backup(ctx context.Context, keep int) (string, error) {
 	if c := s.VerifyBackup(ctx, name); !c.OK {
 		os.Remove(name)
 		s.forgetOldChecks(ctx)
-		return "", fmt.Errorf("the new backup failed its check, so it was not kept: %s", c.Problem)
+		return "", damagedCopy{fmt.Errorf("the new backup failed its check, so it was not kept: %s", c.Problem)}
 	}
 	s.rotateBackups(ctx, keep)
 	return name, nil
@@ -1280,8 +1283,8 @@ func (s *Store) backupSealed(ctx context.Context, name string, parts []string) (
 		return "", err
 	}
 	// A damaged snapshot must never rotate a good one out.
-	if err := checkSnapshotKey(ctx, plain, nil); err != nil {
-		return "", fmt.Errorf("backup failed its integrity check: %w", err)
+	if err := s.hooked("copy", func() error { return checkSnapshotKey(ctx, plain, nil) }); err != nil {
+		return "", damagedCopy{fmt.Errorf("backup failed its integrity check: %w", err)}
 	}
 	if err := vault.SealCompressed(plain, name, s.enc.Vault, s.enc.Key); err != nil {
 		return "", err

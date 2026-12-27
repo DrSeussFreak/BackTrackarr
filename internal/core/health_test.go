@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,7 +48,7 @@ func TestHealthCheckTidiesAndTestsBackups(t *testing.T) {
 	if err := eng.VerifyBackups(ctx, noReport); err == nil {
 		t.Fatal("a ruined backup must fail its test")
 	}
-	if a := eng.Alerts(ctx); len(a) != 1 || !strings.Contains(a[0], "1 of your 1 backups failed") {
+	if a := eng.Alerts(ctx); len(a) != 1 || !strings.HasPrefix(a[0], "The backup from ") || !strings.Contains(a[0], "failed its test: ") || strings.Contains(a[0], "\n") {
 		t.Fatalf("alerts: %v", a)
 	}
 	if eng.LastGoodBackup(ctx) != "" {
@@ -198,5 +199,70 @@ func TestHealthCheckSaysWhenItCantSave(t *testing.T) {
 	st.DB.Exec(`CREATE TRIGGER nosave BEFORE INSERT ON kv WHEN new.k='health|report' BEGIN SELECT RAISE(ABORT,'disk trouble'); END`)
 	if err := eng.HealthCheck(ctx, false, noReport); err == nil || !strings.Contains(err.Error(), "couldn't be saved") {
 		t.Fatalf("a lost result must be reported: %v", err)
+	}
+}
+
+// A copy that comes out damaged is made again, and one that fails to read is
+// read again. Neither is a failure, but Health keeps note of both.
+func TestDamagedCopyIsMadeAgain(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _ := testEngine(t, newFakePlex("srvA"), &config.Config{BackupKeep: 2})
+	flips := map[string]int{}
+	st.CheckHook = func(what string) error {
+		if flips[what] > 0 {
+			flips[what]--
+			return errors.New("*** in database main ***\nTree 4 page 30012 cell 80: Offset 18200 out of range 304..4092")
+		}
+		return nil
+	}
+	flips["copy"] = 1
+	if err := eng.BackupNow(ctx, noReport); err != nil {
+		t.Fatalf("the second copy was fine: %v", err)
+	}
+	if n := len(st.BackupDamaged(ctx)); n != 1 || len(eng.Alerts(ctx)) != 0 {
+		t.Fatalf("noted %d, alerts %v", n, eng.Alerts(ctx))
+	}
+	flips["test"] = 1
+	if err := eng.VerifyBackups(ctx, noReport); err != nil {
+		t.Fatalf("it read fine the second time: %v", err)
+	}
+	if b := st.Backups(ctx)[0]; !b.Check.OK || !strings.Contains(b.Check.First, "18200") || len(st.BackupDamaged(ctx)) != 2 {
+		t.Fatalf("%+v", b.Check)
+	}
+	// Twice in a row is a failure.
+	flips["copy"] = 2
+	if err := eng.BackupNow(ctx, noReport); err == nil {
+		t.Fatal("two damaged copies should fail")
+	}
+	if a := eng.Alerts(ctx); len(a) != 1 || !strings.HasPrefix(a[0], "The last backup failed") {
+		t.Fatal(a)
+	}
+}
+
+// The warning about a bad backup goes when that backup does, and a test that
+// is cut off blames nobody.
+func TestBackupWarningGoesWithTheBackup(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _ := testEngine(t, newFakePlex("srvA"), &config.Config{BackupKeep: 1})
+	if err := eng.BackupNow(ctx, noReport); err != nil {
+		t.Fatal(err)
+	}
+	cut, stop := context.WithCancel(ctx)
+	st.CheckHook = func(string) error { stop(); return errors.New("interrupted") }
+	if err := eng.VerifyBackups(cut, noReport); !errors.Is(err, context.Canceled) || len(eng.Alerts(ctx)) != 0 {
+		t.Fatalf("%v, alerts %v", err, eng.Alerts(ctx))
+	}
+	st.CheckHook = nil
+	old := st.Backups(ctx)[0].Path
+	os.WriteFile(old, []byte("ruined"), 0o600)
+	if eng.VerifyBackups(ctx, noReport) == nil || len(eng.Alerts(ctx)) != 1 {
+		t.Fatal("a ruined backup should be warned about")
+	}
+	time.Sleep(1100 * time.Millisecond) // names hold the second they were made
+	if err := eng.BackupNow(ctx, noReport); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil || len(eng.Alerts(ctx)) != 0 {
+		t.Fatalf("the bad one is gone, so is its warning: %v", eng.Alerts(ctx))
 	}
 }
