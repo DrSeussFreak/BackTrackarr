@@ -66,7 +66,7 @@
 
 {{if .Extras}}
 <details class="panel">
-  <summary><b>Also kept from your imports</b> <span class="muted small">{{len .Extras}} kinds</span></summary>
+  <summary><b>Also kept from your imports</b> <span class="muted small">{{len .Extras}} {{if eq (len .Extras) 1}}kind{{else}}kinds{{end}}</span></summary>
   <ol class="rank">{{range .Extras}}<li><span>{{.Name}}</span><span class="mono muted">{{num .Count}}</span></li>{{end}}</ol>
 </details>
 {{end}}

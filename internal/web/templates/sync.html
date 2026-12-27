@@ -41,7 +41,7 @@
     </tbody>
   </table>
   {{if .Sinks}}<p class="small"><span class="muted">Stopped using one? <a href="/settings#apps">Remove it on Settings</a>. That also clears what's still waiting for it.</span></p>{{end}}
-  {{if .Missing}}<p class="muted small">Not configured: {{range $i, $m := .Missing}}{{if $i}}, {{end}}{{$m}}{{end}}.</p>{{end}}
+  {{if .Missing}}<p class="muted small">Not set up: {{range $i, $m := .Missing}}{{if $i}}, {{end}}{{$m}}{{end}}.</p>{{end}}
 </section>
 
 <details class="panel"{{if not .HasPlex}} open{{end}}>

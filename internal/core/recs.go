@@ -546,8 +546,10 @@ func friendlyAIError(p string, err error) string {
 		return name + "'s model isn't available. Choose another model in Settings."
 	case p == "gemini" && has("free_tier"):
 		return "Your Gemini API key is on Google's free tier, which doesn't allow this. Turn on billing for the key in Google AI Studio. A Gemini app subscription doesn't cover the API."
+	case has("insufficient_quota", "credit balance", "exceeded your current quota, please check your plan and billing") && p != "gemini":
+		return "Your " + name + " account is out of credit. Add credit with " + name + ", or leave it: the other services are still tried."
 	case has("429", "quota", "credit", "rate limit"):
-		return name + " is rate limiting requests, or the account is out of credit. Try again later."
+		return name + " is limiting how often it can be asked. Try again later."
 	case has("529", "503", "overloaded", "unavailable"):
 		return name + " is busy right now. Try again in a few minutes."
 	case has("deadline", "timeout"):

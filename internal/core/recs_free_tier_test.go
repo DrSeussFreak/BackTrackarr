@@ -15,3 +15,17 @@ func TestGeminiFreeTierSaysTurnOnBilling(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Out of credit and asked too often need different things from the person.
+func TestNoCreditIsNotARateLimit(t *testing.T) {
+	for _, c := range []struct{ service, err, want string }{
+		{"openai", `429 Too Many Requests: {"error":{"code":"insufficient_quota","message":"You exceeded your current quota, please check your plan and billing details."}}`, "out of credit"},
+		{"claude", "400 Bad Request: Your credit balance is too low to access the API", "out of credit"},
+		{"openai", "429 Too Many Requests: Rate limit reached for requests", "how often"},
+		{"gemini", "429: You exceeded your current quota, please check your plan and billing details.", "how often"},
+	} {
+		if got := friendlyAIError(c.service, errors.New(c.err)); !strings.Contains(got, c.want) {
+			t.Errorf("%s, %q: got %q", c.service, c.err, got)
+		}
+	}
+}

@@ -6,7 +6,7 @@
 <section class="panel" id="playlists">
   <h2>Put back playlists</h2>
   {{if not .Writes}}<p class="warn">Restore buttons are off because writing to Plex is off. Set <code>PLEX_ALLOW_WRITES=true</code> and restart BackTrackarr to use them.</p>{{end}}
-  <p class="small">BackTrackarr saves every user's playlists (smart ones with their filter) each hour when they change, and keeps the last {{len .Files}} saves. Pick one, then press <b>Restore</b>. Restoring only ever <b>adds</b> playlists: it never changes or deletes one, and skips any that are already there with the same name and items.</p>
+  <p class="small">BackTrackarr saves every user's playlists (smart ones with their filter) each hour when they change, and keeps the last {{if gt (len .Files) 1}}{{len .Files}}{{else}}few{{end}} saves. Pick one, then press <b>Restore</b>. Restoring only ever <b>adds</b> playlists: it never changes or deletes one, and skips any that are already there with the same name and items.</p>
   <form method="get" action="/library/restore#playlists" class="row">
     <label class="small" for="pb">Backup</label>
     <select id="pb" name="pb" onchange="this.form.submit()">

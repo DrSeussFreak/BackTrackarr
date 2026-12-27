@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -811,7 +812,7 @@ func (e *Engine) testDrive(t *connRun) {
 		if last := e.DriveLastUpload(t.ctx); last.Err != "" {
 			t.warn("The last backup upload failed", "Run Back up now and check the Jobs panel.")
 		} else if last.At > 0 {
-			t.add("Last upload %s", time.Unix(last.At, 0).Format("2006-01-02 15:04"))
+			t.add("%s", driveUploadLine(last))
 		}
 		return
 	}
@@ -968,6 +969,9 @@ func (e *Engine) ConnStates(ctx context.Context) []ConnResult {
 				var last ConnResult
 				if json.Unmarshal([]byte(v), &last) == nil {
 					last.Name, last.Group = p.Name, p.Group
+					if p.ID == "gdrive" {
+						last.Details = e.uploadNow(ctx, last.Details)
+					}
 					r = last
 				}
 			}
@@ -975,6 +979,23 @@ func (e *Engine) ConnStates(ctx context.Context) []ConnResult {
 		out = append(out, r)
 	}
 	return out
+}
+
+const driveUploadWords = "Last upload "
+
+func driveUploadLine(s DriveStatus) string {
+	return driveUploadWords + time.Unix(s.At, 0).Format("2006-01-02 15:04")
+}
+
+// uploadNow brings a kept Drive test's last upload up to date: backups go on
+// being sent long after the test.
+func (e *Engine) uploadNow(ctx context.Context, details []string) []string {
+	last := e.DriveLastUpload(ctx)
+	if last.At == 0 || last.Err != "" {
+		return details
+	}
+	out := slices.DeleteFunc(slices.Clone(details), func(d string) bool { return strings.HasPrefix(d, driveUploadWords) })
+	return append(out, driveUploadLine(last))
 }
 
 // TestConnection runs one app's test. posted holds unsaved values from the

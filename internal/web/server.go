@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -585,12 +584,11 @@ func (s *Server) syncPage(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, sinkRow{Name: sk.Name(), Label: sk.Label(), Kind: sk.Kind(), Ready: sk.Ready(ctx), CanAuth: canAuth, Problem: problem, Stats: st, Auth: a})
 	}
 	var missing []string
-	for _, k := range []string{"trakt", "simkl", "floppy", "relay"} {
-		if !configured[k] {
-			missing = append(missing, k)
+	for _, k := range [][2]string{{"floppy", "Floppy"}, {"relay", "Plex webhook relay"}, {"simkl", "Simkl"}, {"trakt", "Trakt"}} {
+		if !configured[k[0]] {
+			missing = append(missing, k[1])
 		}
 	}
-	sort.Strings(missing)
 	users, _ := s.visibleUsers(ctx)
 	base := s.privateURL(r)
 	jobs := s.eng.Jobs.List()

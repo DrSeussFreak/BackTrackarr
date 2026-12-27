@@ -5,7 +5,7 @@
 <details class="help"><summary>What silent, paused and muted do</summary><p><b>Silent</b> still arrives, without a sound. <b>Paused</b> is listed but not sent, and comes back by itself. <b>Muted</b> is not sent until you turn it back on.</p></details>
 {{range .Apps}}{{$g := .}}
 <details class="panel" id="k-{{.Key}}">{{$m := false}}{{$p := false}}{{$q := false}}{{range .Kinds}}{{if eq .State "muted"}}{{$m = true}}{{else if eq .State "paused"}}{{$p = true}}{{else if eq .State "silent"}}{{$q = true}}{{end}}{{end}}
-  <summary><b>{{.App}}</b> <span class="small {{if or $m $p}}warn{{else}}muted{{end}}">{{len .Kinds}} kinds{{if $m}}, some muted{{end}}{{if $p}}, some paused{{end}}{{if $q}}, some silent{{end}}</span></summary>
+  <summary><b>{{.App}}</b> <span class="small {{if or $m $p}}warn{{else}}muted{{end}}">{{len .Kinds}} {{if eq (len .Kinds) 1}}kind{{else}}kinds{{end}}{{if $m}}, some muted{{end}}{{if $p}}, some paused{{end}}{{if $q}}, some silent{{end}}</span></summary>
   <p class="small"><a href="/notices?app={{.App}}">Its notices</a> · <a href="{{if eq .Key "event"}}/notifications#events{{else}}/notifications#n-{{.Key}}{{end}}">Its options on Notifications</a></p>
   <div class="scroll"><table class="kinds stack">
     <thead><tr><th>Kind</th><th>Now</th><th>Change to</th></tr></thead>
