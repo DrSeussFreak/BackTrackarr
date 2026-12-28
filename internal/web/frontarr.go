@@ -691,7 +691,7 @@ func (s *Server) frontarrFindPart(r *http.Request) string {
 	} else {
 		b.WriteString(`<form method="get" action="/frontarr/pair"><input type="hidden" name="find" value="1"><button>Look on the network</button></form>`)
 	}
-	b.WriteString(`<form method="post" action="/frontarr/invite" style="margin:12px 0"><input name="url" type="url" placeholder="http://192.168.1.20:8788" style="min-width:260px"> <button class="ghost">Pair with this address</button></form>`)
+	b.WriteString(`<form method="post" action="/frontarr/invite" style="margin:12px 0"><input name="url" type="url" aria-label="Frontarr address" placeholder="http://192.168.1.20:8788" style="min-width:260px"> <button class="ghost">Pair with this address</button></form>`)
 	b.WriteString(`<p class="muted">Pair opens Frontarr; sign in there as its owner and it pairs by itself.</p></section>`)
 	return b.String()
 }

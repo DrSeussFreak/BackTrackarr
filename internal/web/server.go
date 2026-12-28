@@ -66,11 +66,12 @@ type Server struct {
 
 var funcs = template.FuncMap{
 	"ts": func(unix int64) string {
-		if unix == 0 {
+		if unix < 365*86400 { // none, or a service's stand-in for "never", such as Steam's January 2, 1970
 			return "—"
 		}
 		return time.Unix(unix, 0).Local().Format("2006-01-02 15:04")
 	},
+	"jobtime": func(t time.Time) string { return jobTime(t, time.Now()) },
 	"builton": func(unix int64) string { return time.Unix(unix, 0).Local().Format("2006-01-02") },
 	"hours": func(sec int64) string {
 		h := sec / 3600
@@ -796,4 +797,13 @@ func (s *Server) apiExport(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		s.log.Error("export", "err", err)
 	}
+}
+
+// jobTime is a job's last change: the time today, with the date before that.
+func jobTime(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.Format("2006-01-02") == now.Format("2006-01-02") {
+		return t.Format("15:04:05")
+	}
+	return t.Format("Jan 2, 15:04")
 }

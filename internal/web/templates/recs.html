@@ -13,7 +13,7 @@
         <option value="">Everyone</option>
         {{$d := .User}}{{range .Users}}<option value="{{.Name}}" {{if eq .Name $d}}selected{{end}}>{{person .Name}}</option>{{end}}
       </select>
-      <select name="kind"><option value="any">Movies &amp; shows</option><option value="movie">Movies</option><option value="show">Shows</option></select>
+      <select name="kind" aria-label="Movies or shows"><option value="any">Movies &amp; shows</option><option value="movie">Movies</option><option value="show">Shows</option></select>
       <label class="small" title="How many new titles to add to your list (up to {{.RecMax}})">Add <input name="count" id="rec-count" type="number" min="5" max="{{.RecMax}}" value="{{.LastCount}}" style="width:5.5em"> titles</label>
       <input name="note" placeholder="Optional: “something light”, “80s sci-fi”…" style="flex:1;min-width:200px" aria-label="What are you in the mood for? (optional)">
       {{if .HasClaude}}<label class="small" title="Claude is only used when this is ticked"><input type="checkbox" name="allow_claude" value="1"> Allow Claude</label>{{end}}
@@ -75,7 +75,7 @@
   <form method="get" action="/recs#list" class="row rec-view">
     <input type="hidden" name="user" value="{{.User}}">
     <label class="small">Show
-      <select name="kind" onchange="this.form.submit()">
+      <select name="kind" aria-label="Movies or shows" onchange="this.form.submit()">
         <option value="">Movies &amp; shows</option>
         <option value="movie" {{if eq .View.Kind "movie"}}selected{{end}}>Movies</option>
         <option value="show" {{if eq .View.Kind "show"}}selected{{end}}>Shows</option>

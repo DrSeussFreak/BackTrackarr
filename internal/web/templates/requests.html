@@ -41,7 +41,7 @@
         {{if eq .Status "waiting"}}
           {{if $.Manage}}
           <form method="post" class="row" action="/requests/{{.ID}}/approve">
-            <input name="answer" placeholder="Reply (optional)" size="18" maxlength="500">
+            <input name="answer" aria-label="Reply" placeholder="Reply (optional)" size="18" maxlength="500">
             <button>Approve</button>
             <button class="ghost" formaction="/requests/{{.ID}}/deny">Deny</button>
           </form>

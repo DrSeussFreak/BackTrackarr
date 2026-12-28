@@ -1,14 +1,14 @@
 {{define "content"}}
 <div class="head"><h1>History</h1>{{template "guide" "Home-history-and-titles"}}</div>
 <form method="get" class="filters">
-  <input type="search" name="q" value="{{.Q.Search}}" placeholder="Search titles">
-  <select name="kind">
+  <input type="search" name="q" aria-label="Search titles" value="{{.Q.Search}}" placeholder="Search titles">
+  <select name="kind" aria-label="Movies or shows">
     <option value="">Everything</option>
     <option value="movie" {{if eq .Q.Kind "movie"}}selected{{end}}>Movies</option>
     <option value="episode" {{if eq .Q.Kind "episode"}}selected{{end}}>Episodes</option>
     <option value="track" {{if eq .Q.Kind "track"}}selected{{end}}>Music</option>
   </select>
-  <select name="user">
+  <select name="user" aria-label="Person">
     <option value="">All users</option>
     {{$cur := .Q.User}}
     {{range .Users}}<option value="{{.Name}}" {{if eq .Name $cur}}selected{{end}}>{{person .Name}}</option>{{end}}

@@ -17,6 +17,9 @@ import (
 
 // ---------- Steam ----------
 
+// steamOpened is September 12, 2003, before which nothing was played on Steam.
+const steamOpened = 1063324800
+
 func (e *Engine) syncSteam(ctx context.Context, report func(string)) (int, error) {
 	c := e.cfg.Shelf
 	q := url.Values{"key": {c.SteamKey}, "steamid": {c.SteamID}, "include_appinfo": {"1"}, "include_played_free_games": {"1"}, "format": {"json"}}
@@ -50,6 +53,9 @@ func (e *Engine) syncSteam(ctx context.Context, report func(string)) (int, error
 			}
 			it := &store.ShelfItem{MediaType: "game", Source: "steam", ExtKey: "app:" + strconv.FormatInt(g.AppID, 10), Title: g.Name,
 				Platform: "Steam", PlaytimeS: g.Playtime * 60, LastActivity: g.LastPlayed, Raw: raw}
+			if g.LastPlayed < steamOpened {
+				it.LastActivity = 0 // Steam's way of saying it has no date
+			}
 			prev, err := e.st.UpsertShelfItem(ctx, it)
 			if err != nil {
 				return err

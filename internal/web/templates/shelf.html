@@ -33,7 +33,7 @@
     {{else}}<p class="muted">No sources connected. Add them on the <a href="/settings">Settings</a> page.</p>{{end}}
     <h2>Import an export</h2>
     <form method="post" action="{{.Path}}/import" enctype="multipart/form-data" class="row">
-      <input type="file" name="file" accept=".csv,.tsv,.txt,.json" multiple required>
+      <input type="file" name="file" aria-label="Files to import" accept=".csv,.tsv,.txt,.json" multiple required>
       {{if not .IsGames}}<select name="type" aria-label="Import as"><option value="">Detect type</option><option value="book">All books</option><option value="audiobook">All audiobooks</option></select>{{end}}
       <button>Import</button>
     </form>
@@ -61,7 +61,7 @@
 
 <form method="get" class="filters">
   {{if .Type}}{{if not .IsGames}}<input type="hidden" name="type" value="{{.Type}}">{{end}}{{end}}
-  <input type="search" name="q" value="{{.Q.Search}}" placeholder="{{if .IsGames}}Title, platform, developer{{else}}Title, author, series, ISBN{{end}}">
+  <input type="search" name="q" aria-label="Search" value="{{.Q.Search}}" placeholder="{{if .IsGames}}Title, platform, developer{{else}}Title, author, series, ISBN{{end}}">
   {{$st := .Q.Status}}
   <select name="status" aria-label="Status"><option value="">Any status</option>{{range .Statuses}}<option value="{{.}}" {{if eq . $st}}selected{{end}}>{{.}}</option>{{end}}</select>
   <button>Filter</button>

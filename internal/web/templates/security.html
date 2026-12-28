@@ -43,7 +43,7 @@
     {{if .TOTPOn}}
       <p><span class="ok">● On.</span> Signing in asks for a 6-digit code after your password.</p>
       <form method="post" action="/security/totp/disable" class="row">
-        <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Current code" size="12" required>
+        <input name="code" aria-label="Current code" inputmode="numeric" autocomplete="one-time-code" placeholder="Current code" size="12" required>
         <button class="ghost">Turn off</button>
       </form>
     {{else if .PendingSecret}}
@@ -51,7 +51,7 @@
       {{if .PendingQR}}<p><img class="qr" src="{{.PendingQR}}" alt="QR code for your authenticator app" width="210" height="210"></p>{{end}}
       <p class="small">Or enter this key by hand: <span class="secret">{{.PendingSecret}}</span></p>
       <form method="post" action="/security/totp/confirm" class="row">
-        <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the app" size="16" required autofocus>
+        <input name="code" aria-label="Code from the app" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the app" size="16" required autofocus>
         <button>Turn on</button>
       </form>
     {{else}}
@@ -74,7 +74,7 @@
     {{end}}
     {{if .PasskeyErr}}<p class="warn small">Passkeys aren't available at this address: {{.PasskeyErr}}</p>
     {{else}}
-    <p class="row"><input id="pk-name" placeholder="Name, e.g. iPhone" size="16"><button type="button" onclick="btPasskeyRegister(document.getElementById('pk-name'), document.getElementById('pk-err'))">Add a passkey</button></p>
+    <p class="row"><input id="pk-name" aria-label="Passkey name" placeholder="Name, e.g. iPhone" size="16"><button type="button" onclick="btPasskeyRegister(document.getElementById('pk-name'), document.getElementById('pk-err'))">Add a passkey</button></p>
     <p id="pk-err" class="err" hidden></p>
     <p class="muted small">Passkeys belong to this address ({{.RPID}}); use the same address to sign in.</p>
     {{end}}
@@ -100,7 +100,7 @@
         <td><form method="post" action="/security/tokens/{{.Hash}}/delete" class="inline" onsubmit="return confirm('Revoke this token?')"><button class="link">Revoke</button></form></td></tr>{{end}}
     </table>
     {{end}}
-    <form method="post" action="/security/tokens" class="row"><input name="name" placeholder="Name, e.g. Home Assistant" size="20"><button class="ghost">Create token</button></form>
+    <form method="post" action="/security/tokens" class="row"><input name="name" aria-label="Token name" placeholder="Name, e.g. Home Assistant" size="20"><button class="ghost">Create token</button></form>
   </details>
 
 

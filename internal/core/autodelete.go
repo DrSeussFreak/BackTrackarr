@@ -1021,7 +1021,7 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 	// Come back when the next wait ends, not at the next regular check: a
 	// 5-minute wait should mean 5 minutes, not up to 15.
 	e.autoDeleteWhenDue(nextDue)
-	msg := fmt.Sprintf("deleted %d", deleted)
+	msg := deletedText(deleted)
 	if scheduled > 0 {
 		msg += fmt.Sprintf(", %d newly scheduled", scheduled)
 	}
@@ -1032,7 +1032,7 @@ func (e *Engine) RunAutoDeleteOnce(ctx context.Context, report func(string)) err
 		msg += fmt.Sprintf(", %d held back by a check", n)
 	}
 	if n := len(prev.Problems); n > 0 {
-		msg += fmt.Sprintf(", %d titles couldn't be checked", n)
+		msg += fmt.Sprintf(", %s couldn't be checked", plural(n, "title"))
 	}
 	report(msg)
 	if len(failed) > 0 {
@@ -1099,7 +1099,7 @@ func (e *Engine) DeleteNow(ctx context.Context, keys []string, report func(strin
 		}
 		e.logDelete(ctx, store.DeleteLogRow{Instance: c.Instance, Title: c.Title, Item: c.Item, Users: strings.Join(c.Users, ", "), Status: status})
 	}
-	msg := fmt.Sprintf("deleted %d", deleted)
+	msg := deletedText(deleted)
 	if n := len(want); n > 0 {
 		msg += fmt.Sprintf(", %d no longer ready so left alone", n)
 	}
@@ -1316,4 +1316,12 @@ func (e *Engine) dvrMinutesOnce(ctx context.Context) {
 		}
 	}
 	_ = e.st.SetKV(ctx, done, "1")
+}
+
+// deletedText starts an auto-delete job's result.
+func deletedText(n int) string {
+	if n == 0 {
+		return "nothing deleted"
+	}
+	return fmt.Sprintf("deleted %d", n)
 }

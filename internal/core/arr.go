@@ -159,7 +159,7 @@ func (e *Engine) ArchiveArr(ctx context.Context, report func(string)) error {
 				return err
 			}
 		}
-		report(fmt.Sprintf("%s: %d %s, %d new or changed", in.Name, len(items), kind, changed))
+		report(fmt.Sprintf("%s: %d %s, %d new or changed", in.Name, len(items), kindCount(kind, len(items)), changed))
 	}
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
@@ -380,4 +380,12 @@ func absInt(v int) int {
 		return -v
 	}
 	return v
+}
+
+// kindCount words a kind for n of them: 1 movie, 60 movies, 2 series.
+func kindCount(kind string, n int) string {
+	if n == 1 || strings.HasSuffix(kind, "s") {
+		return kind
+	}
+	return kind + "s"
 }

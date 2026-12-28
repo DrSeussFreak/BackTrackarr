@@ -6,11 +6,11 @@
   <details class="panel" open>
     <summary><b>Import a history file</b> <span class="muted small">from Netflix, Prime Video and others</span></summary>
     <form method="post" action="/streaming/import" enctype="multipart/form-data">
-      <p class="row"><input type="file" name="file" accept=".csv,.json,.txt,.tsv" multiple required></p>
+      <p class="row"><input type="file" name="file" aria-label="Files to import" accept=".csv,.json,.txt,.tsv" multiple required></p>
       <p class="row">
-        <select name="service"><option value="auto">Service: detect</option>{{range .Services}}<option>{{.}}</option>{{end}}</select>
-        <input name="user" placeholder="Local user (default: profile name)" list="users">
-        <input name="profile" placeholder="Only this profile (optional)" size="16">
+        <select name="service" aria-label="Service"><option value="auto">Service: detect</option>{{range .Services}}<option>{{.}}</option>{{end}}</select>
+        <input name="user" aria-label="Local user" placeholder="Local user (default: profile name)" list="users">
+        <input name="profile" aria-label="Only this profile" placeholder="Only this profile (optional)" size="16">
         <datalist id="users">{{range .Users}}<option value="{{.Name}}">{{person .Name}}</option>{{end}}</datalist>
         <button>Import</button>
       </p>

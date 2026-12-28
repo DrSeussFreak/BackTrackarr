@@ -48,8 +48,8 @@
 <section class="panel">
   <h2>Find an item</h2>
   <form method="get" class="filters">
-    <input type="search" name="q" value="{{.IQ.Search}}" placeholder="Title, sort title, original title, show">
-    <select name="type">
+    <input type="search" name="q" aria-label="Search the library" value="{{.IQ.Search}}" placeholder="Title, sort title, original title, show">
+    <select name="type" aria-label="Type">
       <option value="">Any type</option>
       {{$t := .IQ.Type}}
       {{range $x := (list "movie" "show" "season" "episode" "artist" "album" "track")}}<option value="{{$x}}" {{if eq $x $t}}selected{{end}}>{{$x}}</option>{{end}}
