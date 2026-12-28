@@ -140,28 +140,43 @@ func (e *Engine) autoPlaylistBackup(ctx context.Context, report func(string)) {
 
 // SavePlaylistUpload keeps a playlists backup file someone loaded, so the
 // Restore page can list and restore from it. It returns the kept name.
-func (e *Engine) SavePlaylistUpload(r io.Reader) (string, error) {
-	b, err := ReadPlaylistBackup(r)
-	if err != nil {
+func (e *Engine) SavePlaylistUpload(r io.ReadSeeker) (string, error) {
+	if _, err := readPlaylists(r, false, func(BackupPlaylist) {}); err != nil {
+		return "", err
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
 	p := e.newPlaylistFile(loadedMarker)
-	if err := e.st.WritePrivateFile(p, func(w io.Writer) error { return json.NewEncoder(w).Encode(b) }); err != nil {
+	if err := e.st.WritePrivateFile(p, func(w io.Writer) error { _, err := io.Copy(w, r); return err }); err != nil {
 		return "", err
 	}
 	e.keepNewest(true, loadedFilesKeep)
 	return filepath.Base(p), nil
 }
 
-// LoadPlaylistFile reads one playlists backup kept here.
-func (e *Engine) LoadPlaylistFile(name string) (*PlaylistBackup, error) {
+// loadPlaylists reads one playlists backup kept here, without earlier
+// versions. Playlists that keep says no to come without their items.
+func (e *Engine) loadPlaylists(name string, keep func(i int, p *BackupPlaylist) bool) (*PlaylistBackup, error) {
 	if name == "" || filepath.Base(name) != name || !strings.HasPrefix(name, playlistFilePrefix) {
 		return nil, errors.New("no such playlists backup")
 	}
 	var b *PlaylistBackup
 	err := e.st.ReadPrivateFile(filepath.Join(e.playlistDir(), name), func(r io.Reader) error {
+		var all []BackupPlaylist
 		var err error
-		b, err = ReadPlaylistBackup(r)
+		b, err = readPlaylists(r, false, func(p BackupPlaylist) {
+			if !p.Smart {
+				p.ItemCount = len(p.Items)
+			}
+			if !keep(len(all), &p) {
+				p.Items = nil
+			}
+			all = append(all, p)
+		})
+		if err == nil {
+			b.Playlists = all
+		}
 		return err
 	})
 	if errors.Is(err, os.ErrNotExist) {
@@ -178,6 +193,16 @@ func (e *Engine) LoadPlaylistFile(name string) (*PlaylistBackup, error) {
 type PlaylistPick struct {
 	Index int
 	Owner string
+}
+
+func (p PlaylistPick) wants(i int, l *store.PlexList) bool {
+	switch {
+	case p.Index >= 0:
+		return i == p.Index
+	case l.DeletedAt != 0 || l.Owner == "":
+		return false // deleted before the backup: only restored one at a time
+	}
+	return p.Owner == "" || strings.EqualFold(l.Owner, p.Owner)
 }
 
 // PlaylistTally counts what a restore did.
@@ -211,14 +236,7 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, b *PlaylistBackup, pick 
 	rs := &restorer{e: e, machine: machine, suffix: suffix, existing: map[string][]plexPlaylist{}}
 	for i := range b.Playlists {
 		l := b.Playlists[i].PlexList
-		switch {
-		case pick.Index >= 0:
-			if i != pick.Index {
-				continue
-			}
-		case l.DeletedAt != 0 || l.Owner == "":
-			continue // deleted before the backup: only restored one at a time
-		case pick.Owner != "" && !strings.EqualFold(l.Owner, pick.Owner):
+		if !pick.wants(i, &l) {
 			continue
 		}
 		if l.Owner == "" {

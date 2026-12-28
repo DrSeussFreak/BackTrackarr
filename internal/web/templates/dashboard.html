@@ -102,14 +102,14 @@
   {{with $.Activity}}{{if .Pending}}<section class="panel home-empty"><h2>Activity</h2><div class="empty compact"><b>Counting plays</b><p>The heatmap is being worked out. Reload in a moment.</p></div></section>
   {{else if .Total}}<section class="panel">
     <h2>Activity <span class="more muted">movies and episodes, last 12 months · <a href="/year">year in review →</a></span></h2>
-    <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} plays on {{.ActiveDays}} days in the last year">
+    <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} play{{s .Total}} on {{.ActiveDays}} day{{s .ActiveDays}} in the last year">
       {{range .Months}}<text x="{{.X}}" y="10">{{.Name}}</text>{{end}}
       <text x="0" y="37">Mon</text><text x="0" y="61">Wed</text><text x="0" y="85">Fri</text>
       {{range .Days}}<rect x="{{.X}}" y="{{.Y}}" width="10" height="10" class="{{if .Future}}future{{else if .Level}}h{{.Level}}{{end}}">{{if not .Future}}<title>{{.Date}}: {{if .N}}{{.N}} play{{if ne .N 1}}s{{end}}{{else}}nothing{{end}}</title>{{end}}</rect>{{end}}
     </svg></div>
     <script>(function (w) { w.scrollLeft = w.scrollWidth; })(document.currentScript.previousElementSibling);</script>
     <div class="heatfoot">
-      <span><b>{{num (i64 .Total)}}</b> plays on <b>{{.ActiveDays}}</b> days · busiest day <b>{{.BestDay}}</b>{{if .Streak}} · <b>{{.Streak}}</b>-day streak{{end}}</span>
+      <span><b>{{num (i64 .Total)}}</b> play{{s .Total}} on <b>{{.ActiveDays}}</b> day{{s .ActiveDays}} · busiest day <b>{{.BestDay}}</b>{{if .Streak}} · <b>{{.Streak}}</b>-day streak{{end}}</span>
       <span class="heatkey" aria-hidden="true">Less <i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
     </div>
   </section>{{else}}<section class="panel home-empty"><h2>Activity</h2><div class="empty compact"><b>No plays in the last year</b><p>The heatmap fills in as you watch.</p></div></section>{{end}}
@@ -121,7 +121,7 @@
     {{range $.Stats.Years}}
       <div class="bar">
         <span class="y mono">{{.Year}}</span>
-        <span class="track" title="{{num .Movies}} movies, {{num .Episodes}} episodes">{{if .Movies}}<span class="fill movie" style="width: {{pct .Movies $max}}%"></span>{{end}}{{if .Episodes}}<span class="fill episode" style="width: {{pct .Episodes $max}}%"></span>{{end}}</span>
+        <span class="track" title="{{num .Movies}} movie{{s .Movies}}, {{num .Episodes}} episode{{s .Episodes}}">{{if .Movies}}<span class="fill movie" style="width: {{pct .Movies $max}}%"></span>{{end}}{{if .Episodes}}<span class="fill episode" style="width: {{pct .Episodes $max}}%"></span>{{end}}</span>
         <span class="n mono">{{num .Plays}}</span>
       </div>
     {{else}}<div class="empty compact"><b>No plays yet</b><p>Each year's movies and episodes show here.</p></div>{{end}}

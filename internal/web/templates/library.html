@@ -42,7 +42,7 @@
     {{else}}<tr><td colspan="3" class="muted">Nothing archived yet.</td></tr>{{end}}
     </tbody>
   </table>
-  <p class="muted small">{{num .Sum.Playlists}} playlists · {{num .Sum.Collections}} collections · {{num .Sum.Versions}} earlier versions kept</p>
+  <p class="muted small">{{num .Sum.Playlists}} playlist{{s .Sum.Playlists}} · {{num .Sum.Collections}} collection{{s .Sum.Collections}} · {{num .Sum.Versions}} earlier version{{s .Sum.Versions}} kept</p>
 </section>
 
 <section class="panel">

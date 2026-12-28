@@ -52,7 +52,7 @@
 <section class="panel">
   <h2>1. Choose the old server</h2>
   <form method="get" class="row">
-    <select name="from" required>
+    <select name="from" aria-label="Old server" required>
       {{$f := .From}}{{$m := .Machine}}
       {{range .Servers}}<option value="{{.}}" {{if eq . $f}}selected{{end}}>{{.}}{{if eq . $m}} (current server){{end}}</option>{{end}}
     </select>

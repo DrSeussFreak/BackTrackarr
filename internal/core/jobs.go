@@ -203,7 +203,7 @@ func (j *Jobs) Start(ctx context.Context, name string, fn func(ctx context.Conte
 
 func (j *Jobs) report(x *job, msg string) {
 	j.mu.Lock()
-	x.Message, x.Updated = msg, time.Now()
+	x.Message, x.Updated = Tidy(msg), time.Now()
 	j.mu.Unlock()
 }
 

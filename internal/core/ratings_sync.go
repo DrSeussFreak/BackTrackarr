@@ -163,7 +163,7 @@ func (e *Engine) SyncRatings(ctx context.Context, report func(string)) (string, 
 	if b, err := json.Marshal(res); err == nil {
 		_ = e.st.SetKV(context.WithoutCancel(ctx), ratingSyncKey, string(b))
 	}
-	msg := fmt.Sprintf("%d ratings read from Plex, %d were different here and updated", res.Checked, res.Copied)
+	msg := fmt.Sprintf("%d ratings read from Plex, %d updated here to match", res.Checked, res.Copied)
 	if n := len(res.Problems); n > 0 {
 		msg += fmt.Sprintf(", %d libraries couldn't be read", n)
 	}

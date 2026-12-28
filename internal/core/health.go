@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -299,7 +300,7 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 	} else {
 		e.st.Optimize(ctx)
 		if n, err := e.st.DropExpiredSessions(ctx); err == nil && n > 0 {
-			r.Did = append(r.Did, fmt.Sprintf("Removed %d expired sign-ins.", n))
+			r.Did = append(r.Did, Tidy(fmt.Sprintf("Removed %d expired sign-ins.", n)))
 		}
 		if stats.WAL > bigWAL {
 			report("trimming the write log")
@@ -344,7 +345,7 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 			}
 		}
 		if failed, total := e.backupAlert(ctx); failed == 0 && total > 0 {
-			r.Did = append(r.Did, fmt.Sprintf("Opened and tested all %d backups.", total))
+			r.Did = append(r.Did, Tidy(fmt.Sprintf("Opened and tested %d backups.", total)))
 		}
 		r.Thorough, r.DeepFrom, r.LastDeep = true, 0, now.Unix()
 	} else {
@@ -429,7 +430,7 @@ func (e *Engine) backupAlert(ctx context.Context) (failed, total int) {
 		}
 	}
 	if failed > 1 {
-		msg = fmt.Sprintf("%d of your %d backups failed their test. See Health for which, and why.", failed, len(list))
+		msg = Tidy(fmt.Sprintf("%d of your %d backups failed the test. See Health for which, and why.", failed, len(list)))
 	}
 	e.setAlert(ctx, "verify", msg)
 	return failed, len(list)
@@ -446,8 +447,8 @@ func (e *Engine) VerifyBackups(ctx context.Context, report func(string)) error {
 		}
 	}
 	if failed, total := e.backupAlert(ctx); failed > 0 {
-		return fmt.Errorf("%d of %d backups failed", failed, total)
+		return errors.New(Tidy(fmt.Sprintf("%d of %d backups failed", failed, total)))
 	}
-	report(fmt.Sprintf("all %d backups passed", len(list)))
+	report(fmt.Sprintf("%d backups passed", len(list)))
 	return nil
 }

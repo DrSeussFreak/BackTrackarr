@@ -165,18 +165,6 @@ func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created s
 	return bw.Flush()
 }
 
-// ReadPlaylistBackup reads a playlists backup file.
-func ReadPlaylistBackup(r io.Reader) (*PlaylistBackup, error) {
-	var b PlaylistBackup
-	if err := json.NewDecoder(r).Decode(&b); err != nil || b.Format != PlaylistBackupFormat {
-		return nil, errors.New("this isn't a BackTrackarr playlists backup file")
-	}
-	if b.Version > 1 {
-		return nil, errors.New("this backup was made by a newer BackTrackarr; update this server first")
-	}
-	return &b, nil
-}
-
 // RestorePlaylistBackup recreates each playlist in a backup file for its
 // owner on the current server. Playlists deleted before the backup was made
 // are left out, and ones already there with the same name and items are

@@ -17,7 +17,7 @@
 <section class="panel"><div class="empty"><span class="empty-icon" aria-hidden="true">🗓️</span><b>No movies or episodes in {{$y.Year}}</b><p>Pick another year above, or bring in past history.</p><div class="row"><a class="btn ghost" href="/import">Import history</a></div></div></section>
 {{else}}
 <section class="cards">
-  <div class="card"><div class="k">Time watched</div><div class="v">{{hours $y.Seconds}}</div>{{if $y.Untimed}}<div class="small muted">plus {{num (i64 $y.Untimed)}} plays with no running time</div>{{end}}</div>
+  <div class="card"><div class="k">Time watched</div><div class="v">{{hours $y.Seconds}}</div>{{if $y.Untimed}}<div class="small muted">plus {{num (i64 $y.Untimed)}} play{{s $y.Untimed}} with no running time</div>{{end}}</div>
   <div class="card"><div class="k">Plays</div><div class="v">{{num (i64 $y.Plays)}}</div></div>
   <div class="card"><div class="k">Movies</div><div class="v">{{num (i64 $y.Movies)}}</div></div>
   <div class="card"><div class="k">Episodes</div><div class="v">{{num (i64 $y.Episodes)}}</div><div class="small muted">from {{$y.Shows}} show{{if ne $y.Shows 1}}s{{end}}</div></div>
@@ -30,7 +30,7 @@
   {{range $y.Months}}
   <div class="bar">
     <span class="y mono">{{.Name}}</span>
-    <span class="track" title="{{.Movies}} movies, {{.Episodes}} episodes">{{if .Movies}}<span class="fill movie" style="width: {{pct (i64 .Movies) (i64 $y.MaxMonth)}}%"></span>{{end}}{{if .Episodes}}<span class="fill episode" style="width: {{pct (i64 .Episodes) (i64 $y.MaxMonth)}}%"></span>{{end}}</span>
+    <span class="track" title="{{.Movies}} movie{{s .Movies}}, {{.Episodes}} episode{{s .Episodes}}">{{if .Movies}}<span class="fill movie" style="width: {{pct (i64 .Movies) (i64 $y.MaxMonth)}}%"></span>{{end}}{{if .Episodes}}<span class="fill episode" style="width: {{pct (i64 .Episodes) (i64 $y.MaxMonth)}}%"></span>{{end}}</span>
     <span class="n mono">{{.Plays}}</span>
   </div>
   {{end}}
@@ -38,13 +38,13 @@
 
 {{with $y.Heat}}<section class="panel">
   <h2>Every day of {{$y.Year}}</h2>
-  <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} plays on {{.ActiveDays}} days">
+  <div class="heatwrap"><svg class="heatmap" viewBox="0 0 {{.Width}} 100" role="img" aria-label="{{.Total}} play{{s .Total}} on {{.ActiveDays}} day{{s .ActiveDays}}">
     {{range .Months}}<text x="{{.X}}" y="10">{{.Name}}</text>{{end}}
     <text x="0" y="37">Mon</text><text x="0" y="61">Wed</text><text x="0" y="85">Fri</text>
     {{range .Days}}<rect x="{{.X}}" y="{{.Y}}" width="10" height="10" class="{{if .Future}}future{{else if .Level}}h{{.Level}}{{end}}">{{if not .Future}}<title>{{.Date}}: {{if .N}}{{.N}} play{{if ne .N 1}}s{{end}}{{else}}nothing{{end}}</title>{{end}}</rect>{{end}}
   </svg></div>
   <div class="heatfoot">
-    <span>{{if $y.BusyN}}Busiest day <b>{{datestr $y.BusyDay}}</b> with <b>{{$y.BusyN}}</b> plays{{end}}{{if $y.BingeN}} · biggest binge <b>{{$y.BingeN}}</b> episodes of <a href="{{showurl $y.BingeShow -1}}">{{$y.BingeShow}}</a> on {{datestr $y.BingeDay}}{{end}}</span>
+    <span>{{if $y.BusyN}}Busiest day <b>{{datestr $y.BusyDay}}</b> with <b>{{$y.BusyN}}</b> play{{s $y.BusyN}}{{end}}{{if $y.BingeN}} · biggest binge <b>{{$y.BingeN}}</b> episode{{s $y.BingeN}} of <a href="{{showurl $y.BingeShow -1}}">{{$y.BingeShow}}</a> on {{datestr $y.BingeDay}}{{end}}</span>
     <span class="heatkey" aria-hidden="true">Less <i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
   </div>
 </section>{{end}}

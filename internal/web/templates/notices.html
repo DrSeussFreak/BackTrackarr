@@ -4,7 +4,7 @@
 </div>
 <p class="muted">Newest first. Open one to pause or mute that kind.</p>
 {{with .Undo}}<form method="post" action="/notices/{{.ID}}/dismiss" class="flash"><input type="hidden" name="undo" value="1">Dismissed &ldquo;{{.Title}}&rdquo;. <button class="link">Undo</button></form>{{end}}
-{{with .UndoAll}}<form method="post" action="/notices/dismiss-all" class="flash"><input type="hidden" name="undo" value="{{.}}">Cleared {{$.Cleared}} notices. <button class="link">Undo</button></form>{{end}}
+{{with .UndoAll}}<form method="post" action="/notices/dismiss-all" class="flash"><input type="hidden" name="undo" value="{{.}}">Cleared {{$.Cleared}} notice{{s $.Cleared}}. <button class="link">Undo</button></form>{{end}}
 
 {{if .Apps}}<p class="chips small">From:
   <a href="/notices" class="chip{{if not .App}} on{{end}}">Every app</a>

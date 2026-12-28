@@ -6,8 +6,8 @@
   {{if .HasPassword}}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{.Next}}">
-    <p><input name="username" placeholder="Username" autocomplete="username webauthn" required autofocus></p>
-    <p><input name="password" type="password" placeholder="Password" autocomplete="current-password" required></p>
+    <p><input name="username" aria-label="Username" placeholder="Username" autocomplete="username webauthn" required autofocus></p>
+    <p><input name="password" aria-label="Password" type="password" placeholder="Password" autocomplete="current-password" required></p>
     <p><button>Sign in</button></p>
   </form>
   {{end}}

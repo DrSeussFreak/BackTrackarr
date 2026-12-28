@@ -148,7 +148,7 @@
   <table>
     {{range .}}<tr><td><b>{{.Name}}</b></td>
     <td><span class="job-{{.State}}">{{if .Stopping}}stopping{{else}}{{.State}}{{end}}</span></td>
-    <td>{{.Message}}{{if .Total}}{{if gt .Total 1}}<div class="muted small">{{num .DoneCount}} of {{num .TotalCount}} files</div>{{end}}{{end}}{{if .Err}}<div class="bad small">{{.Err}}</div>{{end}}</td>
+    <td>{{.Message}}{{if .Total}}{{if gt .Total 1}}<div class="muted small">{{num .DoneCount}} of {{num .TotalCount}} file{{s .TotalCount}}</div>{{end}}{{end}}{{if .Err}}<div class="bad small">{{.Err}}</div>{{end}}</td>
     <td class="mono small">{{jobtime .Updated}}</td>
     <td class="job-actions">
       {{if .CanPause}}<form method="post" action="/jobs/{{.ID}}/pause"><button class="ghost">Pause</button></form>{{end}}
@@ -236,7 +236,7 @@
 {{end}}
 {{end}}
 
-{{define "titlemeta"}}{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} pages{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Network}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}{{with .Status}} · {{.}}{{end}}{{if .Seasons}} · {{.Seasons}} season{{if ne .Seasons 1}}s{{end}}{{end}}{{if .Episodes}}, {{.Episodes}} episodes{{end}}{{end}}
+{{define "titlemeta"}}{{if .Released}}{{.Released}}{{end}}{{if .Minutes}} · {{.Minutes}} min{{end}}{{if .Pages}} · {{.Pages}} page{{s .Pages}}{{end}}{{with .Rated}} · {{.}}{{end}}{{with .Network}} · {{.}}{{end}}{{with .Studio}} · {{.}}{{end}}{{with .Status}} · {{.}}{{end}}{{if .Seasons}} · {{.Seasons}} season{{if ne .Seasons 1}}s{{end}}{{end}}{{if .Episodes}}, {{.Episodes}} episode{{s .Episodes}}{{end}}{{end}}
 
 {{define "heroart"}}<div class="hero-clip" aria-hidden="true">{{with .Poster}}<img class="hero-bg" src="{{.}}" alt="" onerror="this.remove()">{{end}}</div>{{with .Poster}}<img class="hero-poster" src="{{.}}" alt="" width="168" height="252" onerror="this.remove()">{{end}}{{end}}
 

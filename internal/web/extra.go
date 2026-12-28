@@ -40,6 +40,7 @@ func (s *Server) routesExtra(admin *routeMux) {
 }
 
 func (s *Server) flash(w http.ResponseWriter, r *http.Request, to, msg string) {
+	msg = core.Tidy(msg)
 	// The apps: the message, with no page to go back to. They ask for JSON on
 	// any of the website's buttons, or use the same route under /api.
 	if strings.HasPrefix(r.URL.Path, "/api/") || wantsJSON(r) {
@@ -49,7 +50,7 @@ func (s *Server) flash(w http.ResponseWriter, r *http.Request, to, msg string) {
 	}
 	// Encoded, so quotes and accented titles survive the cookie.
 	if len(msg) > 900 {
-		msg = msg[:900] + "…"
+		msg = core.Cut(msg, 900) + "…"
 	}
 	http.SetCookie(w, &http.Cookie{Name: "flash", Value: "e:" + url.QueryEscape(msg), Path: "/", MaxAge: 30, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	back(w, r, to)
@@ -304,7 +305,7 @@ func (s *Server) restorePage(w http.ResponseWriter, r *http.Request) {
 	var owners []playlistOwner
 	var pbErr, pbMade string
 	if pb != "" {
-		if b, err := s.eng.LoadPlaylistFile(pb); err != nil {
+		if b, err := s.eng.PlaylistFileList(pb); err != nil {
 			pbErr = err.Error()
 		} else {
 			owners = groupByOwner(b)
@@ -365,10 +366,7 @@ func groupByOwner(b *core.PlaylistBackup) []playlistOwner {
 			at[k] = n
 			out = append(out, playlistOwner{Owner: owner})
 		}
-		row := playlistRow{Index: i, Title: p.Title, Type: p.ListType, Smart: p.Smart, Items: len(p.Items), DeletedAt: p.DeletedAt}
-		if p.Smart {
-			row.Items = p.ItemCount
-		}
+		row := playlistRow{Index: i, Title: p.Title, Type: p.ListType, Smart: p.Smart, Items: p.ItemCount, DeletedAt: p.DeletedAt}
 		out[n].Playlists = append(out[n].Playlists, row)
 		if p.DeletedAt == 0 {
 			out[n].Missing++
@@ -414,7 +412,7 @@ func (s *Server) restoreFromBackup(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, to, "Nothing was restored: writing to Plex is off. Set PLEX_ALLOW_WRITES=true and restart, then try again.")
 		return
 	}
-	b, err := s.eng.LoadPlaylistFile(pb)
+	b, err := s.eng.PlaylistFileList(pb)
 	if err != nil {
 		s.flash(w, r, to, "Couldn't open that backup: "+err.Error()+".")
 		return
@@ -434,6 +432,10 @@ func (s *Server) restoreFromBackup(w http.ResponseWriter, r *http.Request) {
 		what = fmt.Sprintf("%q for %s", b.Playlists[i].Title, personName(b.Playlists[i].Owner))
 	}
 	s.eng.Jobs.Start(s.eng.Context(), "restore "+what+" → plex", func(ctx context.Context, report func(string)) error {
+		b, err := s.eng.PlaylistFileFor(pb, pick)
+		if err != nil {
+			return err
+		}
 		t, err := s.eng.RestoreFromBackup(ctx, b, pick, report)
 		if err == nil {
 			report("done: " + t.String())

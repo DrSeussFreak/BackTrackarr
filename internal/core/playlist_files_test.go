@@ -45,7 +45,7 @@ func TestAutoPlaylistFiles(t *testing.T) {
 	if len(files) != 2 {
 		t.Fatalf("a changed playlist should write a new file: %+v", files)
 	}
-	b, err := eng.LoadPlaylistFile(files[0].Name)
+	b, err := eng.PlaylistFileFor(files[0].Name, PlaylistPick{Index: -1})
 	if err != nil || len(b.Playlists) != 2 || !strings.Contains(b.Playlists[0].Items[1].Title+b.Playlists[1].Items[0].Title, "director") {
 		t.Fatalf("newest file should hold the change: %v %+v", err, b)
 	}
@@ -79,10 +79,10 @@ func TestAutoPlaylistFiles(t *testing.T) {
 	if err != nil || !strings.Contains(name, "-loaded") {
 		t.Fatalf("upload: %q %v", name, err)
 	}
-	if _, err := eng.LoadPlaylistFile(name); err != nil {
+	if _, err := eng.PlaylistFileList(name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.LoadPlaylistFile("../../etc/passwd"); err == nil {
+	if _, err := eng.PlaylistFileList("../../etc/passwd"); err == nil {
 		t.Fatal("only files in the playlists folder can be loaded")
 	}
 	if _, err := eng.SavePlaylistUpload(strings.NewReader(`{"format":"other"}`)); err == nil {
@@ -101,7 +101,7 @@ func TestRestorePlaylistsFromChosenBackup(t *testing.T) {
 	if len(files) != 1 {
 		t.Fatalf("files: %+v", files)
 	}
-	b, err := eng.LoadPlaylistFile(files[0].Name)
+	b, err := eng.PlaylistFileFor(files[0].Name, PlaylistPick{Index: -1})
 	if err != nil {
 		t.Fatal(err)
 	}

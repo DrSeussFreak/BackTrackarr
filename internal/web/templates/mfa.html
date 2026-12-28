@@ -14,7 +14,7 @@
     {{if and .HasPasskeys (not .HidePasskey)}}<p class="or">or</p>{{end}}
     <form method="post" action="/login/mfa">
       <input type="hidden" name="next" value="{{.Next}}">
-      <p><input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus
+      <p><input name="code" aria-label="Code" inputmode="numeric" autocomplete="one-time-code" required autofocus
         placeholder="{{if .TOTP}}6-digit code from your authenticator app{{else}}Recovery code{{end}}"></p>
       <p><button {{if and .HasPasskeys (not .HidePasskey)}}class="ghost"{{end}}>Continue</button></p>
     </form>

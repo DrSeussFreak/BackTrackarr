@@ -43,7 +43,7 @@ func TestPlexRatingsAreTheSourceOfTruth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg, "2 ratings read") || !strings.Contains(msg, "2 were different") {
+	if !strings.Contains(msg, "2 ratings read") || !strings.Contains(msg, "2 updated here") {
 		t.Fatalf("summary: %s", msg)
 	}
 	// Plex wins where it has a rating, even over a newer one from elsewhere.

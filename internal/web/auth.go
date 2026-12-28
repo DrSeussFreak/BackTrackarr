@@ -22,6 +22,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/auth"
+	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
@@ -327,7 +328,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tooMany(w http.ResponseWriter, r *http.Request, page string, data M) bool {
 	if blocked, wait := s.signin.limiter.Blocked(s.clientIP(r)); blocked {
-		data["Error"] = fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(wait.Minutes())+1)
+		data["Error"] = core.Tidy(fmt.Sprintf("Too many failed attempts. Try again in %d minutes.", int(wait.Minutes())+1))
 		w.WriteHeader(http.StatusTooManyRequests)
 		s.render(w, page, data)
 		return true

@@ -55,7 +55,7 @@
         <option value="everyone" {{if .Everyone}}selected{{end}}>Everyone</option>
         <option value="some" {{if not .Everyone}}selected{{end}}>Only…</option>
       </select></label>
-    <select name="user" class="dedupe-user" {{if .Everyone}}hidden{{end}}>{{range .People}}<option value="{{.Name}}" {{if inlist .Name $users}}selected{{end}}>{{person .Name}}</option>{{end}}</select>
+    <select name="user" class="dedupe-user" aria-label="Person" {{if .Everyone}}hidden{{end}}>{{range .People}}<option value="{{.Name}}" {{if inlist .Name $users}}selected{{end}}>{{person .Name}}</option>{{end}}</select>
     <label>Count as one watch when
       <select name="window">{{$w := .Window}}{{range .Windows}}<option value="{{.Key}}" {{if eq .Key $w}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     <button>Find duplicates</button> <span class="small muted">Nothing is removed yet.</span>
@@ -71,7 +71,7 @@
     <input type="hidden" name="who" value="{{if .Everyone}}everyone{{else}}some{{end}}">
     {{range .Users}}<input type="hidden" name="user" value="{{.}}">{{end}}
     <input type="hidden" name="window" value="{{.Window}}">
-    <label>Type <b class="mono">{{.DedupeConfirm}}</b> to remove these {{num (i64 .DupCount)}} plays:
+    <label>Type <b class="mono">{{.DedupeConfirm}}</b> to remove these {{num (i64 .DupCount)}} play{{s .DupCount}}:
       <input name="confirm" autocomplete="off" spellcheck="false" required pattern="{{.DedupeConfirm}}"></label>
     <button class="danger">Remove duplicates</button>
   </form>

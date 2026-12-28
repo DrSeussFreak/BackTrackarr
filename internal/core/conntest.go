@@ -115,9 +115,7 @@ func (t *connRun) warn(headline, fix string) {
 
 func (t *connRun) add(format string, a ...any) {
 	s := strings.TrimSpace(fmt.Sprintf(format, a...))
-	if len(s) > 160 {
-		s = s[:160]
-	}
+	s = Cut(s, 160)
 	if s != "" {
 		t.res.Details = append(t.res.Details, s)
 	}

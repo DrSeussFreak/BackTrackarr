@@ -75,7 +75,7 @@
 {{with .Pager}}{{if gt .Pages 1}}
 <nav class="row pager" aria-label="Pages">
   {{if gt .Page 1}}<a class="btn ghost" href="{{$self}}?{{if and $f (ne $f "all")}}show={{$f}}&amp;{{end}}page={{.Prev}}">← Newer</a>{{end}}
-  <span class="muted small">Page {{.Page}} of {{.Pages}} · {{.Total}} titles</span>
+  <span class="muted small">Page {{.Page}} of {{.Pages}} · {{.Total}} title{{s .Total}}</span>
   {{if lt .Page .Pages}}<a class="btn ghost" href="{{$self}}?{{if and $f (ne $f "all")}}show={{$f}}&amp;{{end}}page={{.Next}}">Older →</a>{{end}}
 </nav>
 {{end}}{{end}}

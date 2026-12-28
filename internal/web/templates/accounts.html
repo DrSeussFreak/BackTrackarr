@@ -9,7 +9,7 @@
 <section class="panel" id="new-link">
   <h2>{{if .Reset}}New sign-in link{{else}}Invite link{{end}}{{with .NewNote}}: {{.}}{{end}}</h2>
   <p><b>Send this link to them.</b> It works once{{if .Reset}}, for 2 days, and lets them choose a new password{{else}}, and lets them choose their own username and password{{end}}. It won't be shown again.</p>
-  <p class="row"><input id="invite-link" value="{{.NewLink}}" readonly size="60" onclick="this.select()"> <button type="button" class="ghost" onclick="navigator.clipboard.writeText(document.getElementById('invite-link').value).then(()=>{this.textContent='Copied'})">Copy</button></p>
+  <p class="row"><input id="invite-link" aria-label="Invite link" value="{{.NewLink}}" readonly size="60" onclick="this.select()"> <button type="button" class="ghost" onclick="navigator.clipboard.writeText(document.getElementById('invite-link').value).then(()=>{this.textContent='Copied'})">Copy</button></p>
 </section>
 {{end}}
 

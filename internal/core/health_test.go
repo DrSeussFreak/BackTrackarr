@@ -30,7 +30,7 @@ func TestHealthCheckTidiesAndTestsBackups(t *testing.T) {
 		t.Fatalf("report: %+v", r)
 	}
 	did := strings.Join(r.Did, " | ")
-	if !strings.Contains(did, "Removed 1 expired sign-in") || !strings.Contains(did, "tested all 1 backups") {
+	if !strings.Contains(did, "Removed 1 expired sign-in") || !strings.Contains(did, "tested 1 backup.") {
 		t.Fatalf("upkeep: %s", did)
 	}
 	var left int

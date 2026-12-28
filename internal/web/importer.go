@@ -79,5 +79,5 @@ func (s *Server) apiBrowserHistory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, M{"ok": true, "message": fmt.Sprintf("%d new plays, %d already there", res.Added, res.Duplicates)})
+	writeJSON(w, M{"ok": true, "message": core.Tidy(fmt.Sprintf("%d new plays, %d already there", res.Added, res.Duplicates))})
 }

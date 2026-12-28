@@ -4,7 +4,7 @@
   <div class="row"><a class="btn ghost" href="/library">← Library</a><a class="btn ghost" href="/library/lists/{{.ID}}/m3u">Download M3U</a></div>
 </div>
 <p class="muted">{{.Kind}}{{if .ListType}} · {{.ListType}}{{end}}{{if .Owner}} · owned by <b>{{person .Owner}}</b>{{end}}
-  {{if .Smart}} · <span class="tag movie">smart</span>{{end}} · {{num (i64 .ItemCount)}} items · server <code>{{.ServerID}}</code>
+  {{if .Smart}} · <span class="tag movie">smart</span>{{end}} · {{num (i64 .ItemCount)}} item{{s .ItemCount}} · server <code>{{.ServerID}}</code>
   {{if .DeletedAt}} · <span class="bad">deleted in Plex {{ts .DeletedAt}}</span>{{end}} · {{if $.Versions}}<a href="#versions">{{$.Versions}} earlier version{{if ne $.Versions 1}}s{{end}} kept</a>{{else}}no earlier versions yet{{end}}</p>
 {{if .Summary}}<p>{{.Summary}}</p>{{end}}
 {{if .Smart}}<p class="muted small">Smart filter: <code>{{.Content}}</code></p>{{end}}
@@ -15,7 +15,7 @@
     <h2>Copy to a Plex user</h2>
     {{if not .Writes}}<p class="warn small">Copying writes to Plex, so it's off by default. Set <code>PLEX_ALLOW_WRITES=true</code> to enable it. Copies are always new playlists; nothing is replaced or deleted.</p>{{end}}
     <form method="post" action="/library/lists/{{.L.ID}}/copy" class="row">
-      <select name="user" required>{{range .PlexUsers}}<option value="{{.}}">{{person .}}</option>{{end}}</select>
+      <select name="user" aria-label="Person" required>{{range .PlexUsers}}<option value="{{.}}">{{person .}}</option>{{end}}</select>
       <input name="title" placeholder="{{.L.Title}}" title="New playlist name">
       {{with $.Showing}}<input type="hidden" name="version" value="{{.At}}">{{end}}
       {{if and .L.Smart (eq .L.Kind "playlist")}}<label class="small"><input type="checkbox" name="static" value="1"> copy current items instead of the smart filter</label>{{end}}
@@ -31,8 +31,8 @@
         <input type="hidden" name="server" value="{{.Name}}">
         <b>{{.Name}}</b>
         {{if .Err}}<span class="bad small">{{.Err}}</span>{{else}}
-        <select name="user" required>{{range .Users}}<option value="{{.}}">{{person .}}</option>{{end}}</select>
-        <input name="title" placeholder="{{$.L.Title}}">
+        <select name="user" aria-label="Person" required>{{range .Users}}<option value="{{.}}">{{person .}}</option>{{end}}</select>
+        <input name="title" aria-label="New name" placeholder="{{$.L.Title}}">
         <button>Copy</button>{{end}}
       </form>
       {{end}}

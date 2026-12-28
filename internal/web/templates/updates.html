@@ -83,14 +83,14 @@
       <span class="muted small">{{if .Stacks}}{{.Stacks}} {{if eq .Stacks 1}}stack{{else}}stacks{{end}}{{end}}{{if and .Stacks .Alone}}, {{end}}{{if .Alone}}{{.Alone}} {{if .Stacks}}not in a stack{{else if eq .Alone 1}}app{{else}}apps{{end}}{{end}}</span>{{if .Ready}} <span class="tag">{{.Ready}} ready</span>{{end}}</th></tr>{{range .Rows}}{{$a := .}}
     <tr id="{{.Slot}}" class="{{if .IsStack}}upd-stack{{end}}" data-group="{{.Group}}" data-mode="{{.Mode}}" data-server="{{.Server}}" data-find="{{.Name}} {{.Title}} {{.Image}} {{.Server}} {{.Stack}}{{range .Parts}} {{.Name}} {{.Image}}{{end}}">
       <td><b>{{.Title}}</b>{{if .IsStack}} <span class="tag upd-tag">Stack</span>{{end}}{{if .Link}} <a href="{{.Link}}" target="_blank" rel="noopener" class="small" title="Open {{.Title}} in Portainer" aria-label="Open {{.Title}} in Portainer">↗</a>{{end}}
-        {{if .Many}}<div class="muted small">{{len .AppNames}} apps, updated together</div><button type="button" class="link small upd-more" data-of="{{.Slot}}" aria-expanded="false" hidden>Show its apps</button>{{else}}{{with .AppLine}}<div class="small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}{{end}}</td>
+        {{if .Many}}<div class="muted small">{{len .AppNames}} app{{s (len .AppNames)}}, updated together</div><button type="button" class="link small upd-more" data-of="{{.Slot}}" aria-expanded="false" hidden>Show its apps</button>{{else}}{{with .AppLine}}<div class="small">{{.}}</div>{{end}}{{with .Image}}<div class="muted small upd-img">{{.}}</div>{{end}}{{end}}</td>
       <td{{if not .Many}} data-h="You have"{{end}}>{{if .Many}}{{else if .Version}}{{.Version}}{{else if .Built}}<span class="muted">built <span class="nb">{{builton .Built}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td{{if not .Many}} data-h="Newest"{{end}}>{{if .Many}}{{else if .New}}<b class="new">{{.New}}</b>{{else if .Ready}}<b class="new">{{if .LBuilt}}built <span class="nb">{{builton .LBuilt}}</span>{{else}}newer build{{end}}</b>{{else if .Offered}}{{.Offered}}{{else if .Latest}}{{.Latest}}{{else if .LBuilt}}<span class="muted">built <span class="nb">{{builton .LBuilt}}</span></span>{{else}}<span class="muted">not told</span>{{end}}</td>
       <td class="upd-state">
         {{if .Doing}}<b>{{.Doing}}…</b>
         {{else if .Problem}}<span class="warn small">▲ {{.Problem}}</span>
         {{else if and .State (ne .State "running")}}<span class="muted">Stopped{{if .Ready}}, with an update{{end}}</span>
-        {{else if .Ready}}<b class="new">Update ready</b>{{if .Many}}<div class="small">For {{len .ReadyApps}} of its {{len .AppNames}} apps.</div>{{end}}
+        {{else if .Ready}}<b class="new">Update ready</b>{{if .Many}}<div class="small">For {{len .ReadyApps}} of its {{len .AppNames}} app{{s (len .AppNames)}}.</div>{{end}}
           {{if .Waiting}}<div class="small">Waiting {{.Waiting}}.</div>
           {{else if .Approved}}<div class="small">Starting…</div>
           {{else if .ByHand}}<div class="muted small">{{.ByHand}}</div>

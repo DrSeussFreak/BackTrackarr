@@ -20,7 +20,7 @@
   <form method="get" class="pager row">
     {{if gt .Page 1}}<a class="btn ghost" href="{{.First}}">« First</a>{{end}}
     {{with .PrevURL}}<a class="btn ghost" href="{{.}}">‹ Newer</a>{{end}}
-    <span class="small">Page <b>{{num .Page}}</b> of {{num .Pages}} <span class="muted">· {{num .Total}} plays</span></span>
+    <span class="small">Page <b>{{num .Page}}</b> of {{num .Pages}} <span class="muted">· {{num .Total}} play{{s .Total}}</span></span>
     {{with .NextURL}}<a class="btn" href="{{.}}">Older ›</a>{{end}}
     {{with .LastURL}}<a class="btn ghost" href="{{.}}">Last »</a>{{end}}
     {{if gt .Pages 1}}

@@ -71,6 +71,7 @@ var funcs = template.FuncMap{
 		}
 		return time.Unix(unix, 0).Local().Format("2006-01-02 15:04")
 	},
+	"s":       func(n any) string { return pluralS(n) },
 	"jobtime": func(t time.Time) string { return jobTime(t, time.Now()) },
 	"builton": func(unix int64) string { return time.Unix(unix, 0).Local().Format("2006-01-02") },
 	"hours": func(sec int64) string {
@@ -806,4 +807,12 @@ func jobTime(t, now time.Time) string {
 		return t.Format("15:04:05")
 	}
 	return t.Format("Jan 2, 15:04")
+}
+
+// pluralS is the s after a count in a page: play{{s .N}}.
+func pluralS(n any) string {
+	if fmt.Sprint(n) == "1" {
+		return ""
+	}
+	return "s"
 }
