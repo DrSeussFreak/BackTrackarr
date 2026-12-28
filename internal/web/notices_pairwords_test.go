@@ -24,7 +24,7 @@ func TestPairMessagesSayThey(t *testing.T) {
 	s := New(cfg, st, core.New(context.Background(), cfg, st, nil, nil, log), log)
 	ctx := context.Background()
 	for do, want := range map[string]string{
-		"mute":          "Muted \u201cHealth problem\u201d and \u201cHealth restored\u201d from Prowlarr. They aren't sent anywhere until you turn them back on.",
+		"mute":          "Muted \u201cHealth problem\u201d and \u201cHealth restored\u201d from Prowlarr. They aren't sent or shown anywhere until you turn them back on, unless something is critical.",
 		"silent":        "they still arrive, without a sound",
 		"pause:forever": "until you turn them back on.",
 		"on":            "\u201cHealth problem\u201d and \u201cHealth restored\u201d from Prowlarr are on.",
@@ -33,7 +33,7 @@ func TestPairMessagesSayThey(t *testing.T) {
 			t.Errorf("%s: %q", do, msg)
 		}
 	}
-	if msg, _ := s.setKind(ctx, "app:prowlarr|grab", "mute"); !strings.Contains(msg, "It isn't sent anywhere until you turn it back on.") {
+	if msg, _ := s.setKind(ctx, "app:prowlarr|grab", "mute"); !strings.Contains(msg, "It isn't sent or shown anywhere until you turn it back on, unless something is critical.") {
 		t.Errorf("one kind: %q", msg)
 	}
 }

@@ -2,7 +2,7 @@
 <div class="head"><h1>Notification center</h1>
   <span><a class="btn ghost" href="/notices/kinds">Notices by app</a> <a class="btn ghost" href="/notifications">Notification settings</a></span>
 </div>
-<p class="muted">Newest first. Open one to pause or mute that kind.</p>
+<p class="muted">Newest first. Open one to pause or mute that kind. Muted kinds aren't shown unless something is critical.</p>
 {{with .Undo}}<form method="post" action="/notices/{{.ID}}/dismiss" class="flash"><input type="hidden" name="undo" value="1">Dismissed &ldquo;{{.Title}}&rdquo;. <button class="link">Undo</button></form>{{end}}
 {{with .UndoAll}}<form method="post" action="/notices/dismiss-all" class="flash"><input type="hidden" name="undo" value="{{.}}">Cleared {{$.Cleared}} notice{{s $.Cleared}}. <button class="link">Undo</button></form>{{end}}
 
@@ -17,7 +17,7 @@
   <ul class="notice-list">{{range .Rows}}
     <li class="notice{{if .New}} new{{end}}">
       <a href="/notices/{{.ID}}" class="notice-link">
-        <span class="notice-title">{{if .New}}<span class="dot" title="New" aria-label="New"></span>{{end}}{{.Title}}</span>
+        <span class="notice-title">{{if .New}}<span class="dot" title="New" aria-label="New"></span>{{end}}{{if .Critical}}<span class="bad">Critical:</span> {{end}}{{.Title}}</span>
         <span class="muted small">{{if .Has}}{{.Kind.App}} · {{.Kind.Label}}{{else}}{{.From}}{{end}} · {{ts .At}}</span>
         <span class="small">{{if eq .Status "sent"}}<span class="ok">Sent{{with .Channel}} to {{.}}{{end}}{{if .Silent}}, silently{{end}}</span>{{template "sentbefore" .}}{{else if eq .Status "waiting"}}<span class="warn">Waiting to go</span>{{else if eq .Status "paused"}}<span class="warn">Paused: not sent</span>{{else}}<span class="bad">Not sent</span>{{with .Why}}: {{.}}{{end}}{{end}}
         {{if and .Has (ne .Status "sent")}}{{if eq .Kind.State "muted"}} · <span class="bad">this kind is muted</span>{{else if eq .Kind.State "paused"}} · <span class="warn">this kind is paused</span>{{end}}{{end}}</span>
@@ -43,4 +43,4 @@
 {{end}}
 {{/* A notice sent while its kind was on, whose kind is muted or paused now:
    mutes are checked before anything is sent, so it went before the change. */}}
-{{define "sentbefore"}}{{if .Has}}{{if eq .Kind.State "muted"}} <span class="muted">(before you muted this kind)</span>{{else if eq .Kind.State "paused"}} <span class="muted">(before you paused this kind)</span>{{end}}{{end}}{{end}}
+{{define "sentbefore"}}{{if and .Has (not .Critical)}}{{if eq .Kind.State "muted"}} <span class="muted">(before you muted this kind)</span>{{else if eq .Kind.State "paused"}} <span class="muted">(before you paused this kind)</span>{{end}}{{end}}{{end}}

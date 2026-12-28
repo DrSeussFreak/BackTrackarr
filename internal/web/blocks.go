@@ -868,6 +868,11 @@ func (c *conv) form(n *html.Node, cls string) Block {
 	}
 	b := Block{T: "form", ID: attr(n, "id"), Action: attr(n, "action"), Method: method,
 		Multipart: strings.Contains(attr(n, "enctype"), "multipart"), Confirm: confirmText(attr(n, "onsubmit"), n)}
+	if method == "get" {
+		// The apps up to Android 2.11.1 and Mac 2.5 put the choices after the
+		// "#part", where they never reached the server: no search found anything.
+		b.Action, _, _ = strings.Cut(b.Action, "#")
+	}
 	c.inForm++
 	b.Children = c.children(n, cls)
 	c.inForm--

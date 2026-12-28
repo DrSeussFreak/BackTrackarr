@@ -29,8 +29,10 @@ func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
 		Notices []apiNotice `json:"notices"`
 		Last    int64       `json:"last"`
 	}{Notices: []apiNotice{}}
+	if all := s.eng.RecentNotices(ctx); len(all) > 0 {
+		out.Last = all[0].ID // counting what isn't shown, so the phone never goes back
+	}
 	for _, l := range s.noticesFor(ctx, permsOf(r)) { // newest first, as this person may see them
-		out.Last = max(out.Last, l.ID)
 		if l.ID <= after || len(out.Notices) >= 20 {
 			continue
 		}
@@ -38,7 +40,7 @@ func (s *Server) apiNotices(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		k, known := s.eng.KindInfo(ctx, l.Mute)
-		if known && (k.Muted || k.Paused) {
+		if known && (k.Muted || k.Paused) && !l.Critical {
 			continue
 		}
 		n := apiNotice{ID: l.ID, At: l.At, Title: l.Title, From: l.From, Description: l.Description, URL: l.URL,

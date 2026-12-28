@@ -247,8 +247,21 @@ func (e *Engine) tidyConnections(ctx context.Context, set *NotifySettings) {
 	}), here)
 }
 
-// connectionsFor lists where else a notice goes.
+// connectionsFor lists where else a notice goes. A critical one always goes
+// to BackTrackarr itself, unless that is switched off altogether.
 func (e *Engine) connectionsFor(set NotifySettings, n Notice) []NotifyConnection {
+	out := e.wantedBy(set, n)
+	if n.critical && !slices.ContainsFunc(out, func(c NotifyConnection) bool { return c.Kind == ConnHere }) {
+		for _, c := range set.Connections {
+			if c.Kind == ConnHere && c.On {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+func (e *Engine) wantedBy(set NotifySettings, n Notice) []NotifyConnection {
 	key := noticeKind(n)
 	if key == "" || n.Event == "noop" || set.Muted[key] {
 		return nil

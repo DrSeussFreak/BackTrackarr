@@ -273,7 +273,7 @@ func (s *Server) notifyMute(w http.ResponseWriter, r *http.Request) {
 		from = "BackTrackarr"
 	}
 	if off {
-		s.flash(w, r, "/notifications#recent", "Muted \u201c"+label+"\u201d from "+from+". Press Turn back on beside it to hear it again.")
+		s.flash(w, r, "/notifications#recent", "Muted \u201c"+label+"\u201d from "+from+". It isn't shown any more, unless something is critical. Turn it back on in Notices by app, in the notification center.")
 		return
 	}
 	s.flash(w, r, "/notifications#recent", "\u201c"+label+"\u201d from "+from+" is on again.")

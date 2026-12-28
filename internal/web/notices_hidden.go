@@ -79,15 +79,24 @@ func (h *noticeHider) see(l core.NoticeLog) (core.NoticeLog, bool) {
 }
 
 // noticesFor is the latest notices, newest first, as this person may see
-// them.
+// them. Notices of a muted kind are left out, whenever they came in: muting
+// means not hearing of it again. Critical ones always show.
 func (s *Server) noticesFor(ctx context.Context, p permSet) []core.NoticeLog {
 	all := s.eng.RecentNotices(ctx)
 	h := s.noticeHiderFor(ctx, p)
-	if h == nil {
-		return all
-	}
+	look, muted := s.eng.NoticeLook(ctx), map[string]bool{}
 	out := make([]core.NoticeLog, 0, len(all))
 	for _, l := range all {
+		if !l.Critical && l.Mute != "" {
+			off, known := muted[l.Mute]
+			if !known {
+				off = s.eng.KindMuted(look, l.Mute)
+				muted[l.Mute] = off
+			}
+			if off {
+				continue
+			}
+		}
 		if l, ok := h.see(l); ok {
 			out = append(out, l)
 		}

@@ -11,6 +11,8 @@ import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.ValueCallback
 import android.widget.CheckBox
 import android.widget.EditText
@@ -385,6 +387,15 @@ class BlocksScreen(app: MainActivity, start: String) : DataScreen<Api.Answer>(ap
                 gravity = Gravity.TOP or Gravity.START
                 isSingleLine = false
             } else isSingleLine = true
+            if (type == "search") {
+                // The keyboard's Search key does what the form's button does.
+                imeOptions = EditorInfo.IME_ACTION_SEARCH
+                setOnEditorActionListener { v, _, _ ->
+                    (app.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                    (forms[owner] ?: form)?.let { send(it, JSONObject(), v) }
+                    true
+                }
+            }
             if (type == "date" && hint.isNullOrEmpty()) hint = "YYYY-MM-DD"
             if (type == "time" && hint.isNullOrEmpty()) hint = "HH:MM"
             if (type == "color" && hint.isNullOrEmpty()) hint = "#RRGGBB"
@@ -477,7 +488,7 @@ class BlocksScreen(app: MainActivity, start: String) : DataScreen<Api.Answer>(ap
             if (st.spec.optString("method") != "post") {
                 // A filter or search form: open its page with the choices.
                 val q = fields.filter { !it.second.isNullOrEmpty() }.joinToString("&") { it.first + "=" + URLEncoder.encode(it.second, "UTF-8") }
-                val target = resolve(action).substringBefore('?') + if (q.isEmpty()) "" else "?$q"
+                val target = resolve(action).substringBefore('#').substringBefore('?') + if (q.isEmpty()) "" else "?$q"
                 if (Uri.parse(target).path == Uri.parse(address).path) {
                     address = target
                     load(true)

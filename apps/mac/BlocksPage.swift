@@ -334,7 +334,7 @@ struct BlocksPage: View {
             if form.method != "post" {
                 // A filter or search form: open its page with the choices.
                 let q = API.formEncode(pairs.filter { !$0.1.isEmpty })
-                let target = (action.split(separator: "?").first.map(String.init) ?? action) + (q.isEmpty ? "" : "?" + q)
+                let target = String(action.prefix { $0 != "#" && $0 != "?" }) + (q.isEmpty ? "" : "?" + q)
                 if pathOf(target) == pathOf(here) { address = target } else { state.openSite(target) }
                 return
             }

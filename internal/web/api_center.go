@@ -75,6 +75,7 @@ type centerNotice struct {
 	Status      string      `json:"status"`
 	Why         string      `json:"why,omitempty"`
 	Dismissed   bool        `json:"dismissed"`
+	Critical    bool        `json:"critical,omitempty"` // shown even though its kind may be muted
 	New         bool        `json:"new"`
 	Kind        *centerKind `json:"kind,omitempty"`
 }
@@ -92,7 +93,7 @@ type centerKind struct {
 func (s *Server) centerNoticeFor(ctx context.Context, row noticeRow) centerNotice {
 	l := row.NoticeLog
 	n := centerNotice{ID: l.ID, At: l.At, Title: l.Title, From: l.From, Description: l.Description, Fields: l.Fields, Link: l.Link,
-		Status: l.Status, Why: l.Why, Dismissed: l.Dismissed, New: row.New}
+		Status: l.Status, Why: l.Why, Dismissed: l.Dismissed, Critical: l.Critical, New: row.New}
 	if row.Has {
 		k := row.Kind
 		n.From = k.App

@@ -32,6 +32,7 @@ hello</textarea>
 <button>Save</button> <button class="ghost bad" name="refresh" value="1" onclick="return confirm('Ask Plex?')">Ask Plex again</button>
 <button type="button" class="js">Only for the script</button>
 </form></section>
+<form method="get" action="/autodelete#catalog"><input type="search" name="q"><button>Show</button></form>
 <form id="delete-now" method="post" action="/autodelete/now"></form>
 <input type="checkbox" name="id" value="4" form="delete-now"> <button id="some-script">Script only too</button>
 <details open><summary>More</summary><ul><li>One</li><li>Two <code>x</code></li></ul></details>
@@ -50,6 +51,7 @@ hello</textarea>
 		`"t":"panel"`, `"id":"people"`,
 		`"action":"/settings/people","method":"post","confirm":"Remove Sam?\n\nSure."`,
 		`"head":["Person","Show"]`,
+		`"action":"/autodelete","method":"get"`,
 		`"type":"hidden","name":"name","value":"sam"`,
 		`"type":"select","name":"choice","value":"hide","label":"Show sam"`,
 		`"type":"checkbox","name":"show_everyone","value":"1","label":"Show everyone","checked":true`,

@@ -70,6 +70,10 @@ func (e *Engine) loadAlerts(ctx context.Context) {
 	h.loaded = true
 }
 
+// criticalAlert are the alerts that mean data is lost or could be. They show
+// even when "Something needs attention" is muted.
+var criticalAlert = map[string]bool{"db": true, "backup": true, "verify": true}
+
 // setAlert raises or (with an empty message) clears one alert.
 //
 // The alerts are saved outside mu: every page reads them, and a save can
@@ -92,7 +96,7 @@ func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 	}
 	h.mu.Unlock()
 	if announce { // outside mu too: it is written to the notification center
-		e.Notify(Notice{Event: "alert", Title: "Needs attention", Description: msg, URL: "/health", Dedupe: kind + "|" + msg})
+		e.Notify(Notice{Event: "alert", Title: "Needs attention", Description: msg, URL: "/health", Dedupe: kind + "|" + msg, critical: criticalAlert[kind]})
 	}
 	// Saves go one at a time, each writing the alerts as they are then, so
 	// the last save always holds the latest state.
@@ -109,8 +113,10 @@ func (e *Engine) setAlert(ctx context.Context, kind, msg string) {
 // Late reports that no check has finished for longer than a night apart.
 func (r *HealthReport) Late() bool { return time.Since(time.Unix(r.At, 0)) > healthLate }
 
-// Alerts are the problems that need a person, most serious first.
+// Alerts are the problems that need a person, most serious first. With
+// "Something needs attention" muted, only the critical ones.
 func (e *Engine) Alerts(ctx context.Context) []string {
+	muted := e.KindMuted(ctx, "event|alert") // before the lock: it reads the settings
 	h := &e.health
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -123,7 +129,7 @@ func (e *Engine) Alerts(ctx context.Context) []string {
 	}
 	var rest []string // others, such as a paused notification channel
 	for k, m := range h.alerts {
-		if k != "db" && k != "backup" && k != "verify" && m != "" {
+		if !criticalAlert[k] && m != "" && !muted {
 			rest = append(rest, m)
 		}
 	}

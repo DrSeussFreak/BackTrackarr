@@ -27,6 +27,7 @@ type NoticeLog struct {
 	Link        string      `json:"link,omitempty"` // a full address outside BackTrackarr
 	Silent      bool        `json:"silent,omitempty"`
 	Dismissed   bool        `json:"dismissed,omitempty"` // hidden from the center
+	Critical    bool        `json:"critical,omitempty"`  // shown even when its kind is muted
 
 	// Where its title lives, for leaving it out for people it is hidden
 	// from; Lines is the same for each line of Description.
@@ -94,7 +95,7 @@ func (e *Engine) logNotice(ctx context.Context, n Notice, channel, status, why s
 	}
 	e.notes.logSeq++
 	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: n.mute,
-		Description: cut(n.Description, 1500), URL: n.URL, Link: n.Link, Silent: n.silent, Place: place, Lines: lines}
+		Description: cut(n.Description, 1500), URL: n.URL, Link: n.Link, Silent: n.silent, Critical: n.critical, Place: place, Lines: lines}
 	for _, f := range n.Fields {
 		if f[1] != "" && len(l.Fields) < 12 {
 			l.Fields = append(l.Fields, [2]string{cut(f[0], 80), cut(f[1], 300)})

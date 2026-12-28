@@ -189,6 +189,9 @@ type Notice struct {
 	ownLine bool   // that connection is the first place it went, so its log line is about it
 	beside  bool   // BackTrackarr has it already, so Discord is noted beside it like a connection
 	silent  bool   // posted without a ping: Discord's SUPPRESS_NOTIFICATIONS
+	// critical: something is broken or could be lost. It reaches the
+	// notification center even when its kind is muted or paused.
+	critical bool
 }
 
 type notifier struct {
@@ -257,8 +260,11 @@ func (e *Engine) Notify(n Notice) {
 	key := noticeKind(n)
 	if q, ok := e.kindQuiet(ctx, key); ok {
 		if q.pausedAt(time.Now()) {
-			e.logNotice(ctx, n, "", "paused", "Paused "+q.untilText())
-			return
+			conns = slices.DeleteFunc(conns, func(c NotifyConnection) bool { return !n.critical || c.Kind != ConnHere })
+			if ch = nil; len(conns) == 0 {
+				e.logNotice(ctx, n, "", "paused", "Paused "+q.untilText())
+				return
+			}
 		}
 		n.silent = q.Silent
 	}

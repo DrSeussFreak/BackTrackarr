@@ -210,7 +210,16 @@ func (s *Server) noticeDismissAll(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "/notices", "Brought back "+strconv.Itoa(n)+" notices.")
 		return
 	}
-	changed := s.eng.DismissNotices(ctx, true, upTo)
+	var shown []int64 // what the center lists, so the count is what they saw
+	for _, l := range s.noticesFor(ctx, permsOf(r)) {
+		if l.ID <= upTo && !l.Dismissed {
+			shown = append(shown, l.ID)
+		}
+	}
+	var changed []int64
+	if len(shown) > 0 {
+		changed = s.eng.DismissNotices(ctx, true, 0, shown...)
+	}
 	if len(changed) == 0 {
 		s.flash(w, r, "/notices", "Nothing to clear.")
 		return
@@ -279,7 +288,7 @@ func (s *Server) setKind(ctx context.Context, key, do string) (string, error) {
 		msg = name + is + " silent: " + arrives + ", without a sound."
 	case "mute":
 		err = s.eng.SetMuted(ctx, key, true)
-		msg = "Muted " + name + ". " + isnt + " sent anywhere until you turn " + it + " back on."
+		msg = "Muted " + name + ". " + isnt + " sent or shown anywhere until you turn " + it + " back on, unless something is critical."
 	default:
 		d, ok := pauseFor(strings.TrimPrefix(do, "pause:"))
 		if !ok {

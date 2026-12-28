@@ -22,6 +22,9 @@ object WhatsNew {
     class Release(val version: String, vararg val items: String)
 
     private val releases = listOf(
+        Release("2.11.2",
+            "Searching and filtering works again in Auto-delete, and on the other Admin pages with a search",
+            "The keyboard's Search key starts the search"),
         Release("2.11.1",
             "Parts of a page you opened, such as those in Settings and Notifications, stay open after you save",
             "Notices are about BackTrackarr itself, with Discord as one more place they can go"),

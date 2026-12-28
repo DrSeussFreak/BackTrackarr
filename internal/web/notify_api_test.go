@@ -63,8 +63,12 @@ func TestPhoneNoticesAndMuteButton(t *testing.T) {
 	if w := c.form("/notifications/mute", url.Values{"mute": {"app:tautulli|buffer"}, "off": {"1"}}); w.Code != 303 {
 		t.Fatal(w.Code)
 	}
-	if page := c.get("/notifications").Body.String(); !strings.Contains(page, "Turn back on") {
-		t.Fatal("muted kind should offer Turn back on")
+	// Its notices are gone from the page; the kind is turned back on in Notices by app.
+	if page := c.get("/notifications").Body.String(); strings.Contains(page, "Heat") {
+		t.Fatal("a muted notice is still listed")
+	}
+	if page := c.get("/notices/kinds").Body.String(); !strings.Contains(page, "app:tautulli|buffer") {
+		t.Fatal("the muted kind can't be turned back on")
 	}
 	for _, n := range read("0").Notices {
 		if strings.Contains(n.Title, "Heat") {

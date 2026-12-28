@@ -35,6 +35,13 @@ func (e *Engine) MuteInfo(ctx context.Context, mute string) (label string, muted
 	return "", false, false
 }
 
+// KindMuted says whether a kind is off everywhere, so its notices are not
+// shown at all.
+func (e *Engine) KindMuted(ctx context.Context, mute string) bool {
+	_, muted, _ := e.MuteInfo(ctx, mute)
+	return muted
+}
+
 // SetMuted turns one kind of notice off, or back on, together with its
 // partner (see KindPartner): muting "Health problem" mutes "Health restored".
 func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
@@ -42,10 +49,35 @@ func (e *Engine) SetMuted(ctx context.Context, mute string, muted bool) error {
 		return errors.New("that kind of notice is unknown")
 	}
 	set := e.NotifySettings(ctx)
-	for _, key := range e.withPartner(ctx, mute) {
+	keys := e.withPartner(ctx, mute)
+	wasMuted := e.KindMuted(ctx, mute)
+	for _, key := range keys {
 		setMutedIn(&set, key, muted)
 	}
-	return e.SetNotifySettings(ctx, set)
+	if err := e.SetNotifySettings(ctx, set); err != nil {
+		return err
+	}
+	if wasMuted && !muted {
+		e.dismissUnsent(ctx, keys)
+	}
+	return nil
+}
+
+// dismissUnsent clears what came in while these kinds were muted, so turning
+// one back on doesn't bring it all up.
+func (e *Engine) dismissUnsent(ctx context.Context, keys []string) {
+	e.notes.logMu.Lock()
+	defer e.notes.logMu.Unlock()
+	e.loadNoticeLog(ctx)
+	changed := false
+	for i := range e.notes.log {
+		if l := &e.notes.log[i]; l.Status == "not sent" && !l.Dismissed && slices.Contains(keys, l.Mute) {
+			l.Dismissed, changed = true, true
+		}
+	}
+	if changed {
+		e.saveNoticeLog(ctx)
+	}
 }
 
 // elsewhere: some connection sends this kind.
