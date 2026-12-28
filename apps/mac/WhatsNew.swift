@@ -17,6 +17,9 @@ final class WhatsNew: ObservableObject {
     }
 
     private let releases = [
+        Release(version: "2.5", items: [
+            "Counts read properly, such as 1 play and 1 episode",
+        ]),
         Release(version: "2.4", items: [
             "Admin now has every page the website has: App updates, People, Downloads, Requests, Frontarr and the Notification center", "The desktop widgets start again on macOS 27.3",
         ]),
