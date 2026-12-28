@@ -21,18 +21,14 @@ import (
 )
 
 type Engine struct {
-	ctx          context.Context // app lifetime, for background jobs
-	aiRefreshing atomic.Bool     // one AI model-list refresh at a time
-	dvrShowsBusy atomic.Bool     // Auto-delete's recorded-shows list is being worked out
-	dvrDupesBusy atomic.Bool     // the recordings Sonarr now has are being checked
-	plFile       struct {        // the last playlists backup listed on the Restore page
-		sync.Mutex
-		name string
-		list *PlaylistBackup
-	}
-	dvrDupesMu     sync.Mutex // the list of imports waiting for Plex
-	deleteFailedAt sync.Map   // auto-delete key -> time its delete last failed
-	sonarrFiles    sync.Map   // "instance|series id" -> rememberedFiles
+	ctx            context.Context // app lifetime, for background jobs
+	aiRefreshing   atomic.Bool     // one AI model-list refresh at a time
+	dvrShowsBusy   atomic.Bool     // Auto-delete's recorded-shows list is being worked out
+	dvrDupesBusy   atomic.Bool     // the recordings Sonarr now has are being checked
+	plFile         sync.Mutex      // a playlists backup is being listed for the Restore page
+	dvrDupesMu     sync.Mutex      // the list of imports waiting for Plex
+	deleteFailedAt sync.Map        // auto-delete key -> time its delete last failed
+	sonarrFiles    sync.Map        // "instance|series id" -> rememberedFiles
 	cfg            *config.Config
 	st             *store.Store
 	plex           *plex.Client

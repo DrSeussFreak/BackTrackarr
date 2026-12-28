@@ -377,6 +377,11 @@ func (s *Store) SetKV(ctx context.Context, k, v string) error {
 	return err
 }
 
+func (s *Store) DeleteKV(ctx context.Context, k string) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM kv WHERE k=?`, k)
+	return err
+}
+
 // ArchiveRated returns movies and shows the Plex owner rated in Plex (from
 // the archive), best first when desc.
 func (s *Store) ArchiveRated(ctx context.Context, desc bool, limit int) ([]Rated, error) {

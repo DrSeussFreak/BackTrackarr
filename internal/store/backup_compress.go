@@ -28,6 +28,8 @@ var rebuildableKV = []string{
 	"gb|",        // Google Books
 	"tvlist|",    // a show's full episode list
 	"ai_models|", // the AI providers' model lists
+
+	"playlist_backup|list|", // what each kept playlists backup holds, read from its file again
 }
 
 // trimRebuildable drops the rebuildable caches from the ordinary database

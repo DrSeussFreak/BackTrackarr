@@ -88,6 +88,7 @@ func (e *Engine) keepNewest(loaded bool, keep int) {
 		}
 		if n++; n > keep {
 			os.Remove(filepath.Join(e.playlistDir(), f.Name))
+			e.st.DeleteKV(context.Background(), playlistListKey+f.Name)
 		}
 	}
 }
@@ -103,23 +104,34 @@ func (e *Engine) AutoPlaylistBackup(ctx context.Context) (string, error) {
 	// The contents without the time it was made, so an unchanged library
 	// matches the last file.
 	h := sha256.New()
-	if err := e.writePlaylistBackup(ctx, h, ""); err != nil {
+	if err := e.writePlaylistBackup(ctx, h, "", nil); err != nil {
 		return "", err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	last, _ := e.st.GetKV(ctx, playlistHashKey)
-	made := false
+	newest := ""
 	for _, f := range e.PlaylistFiles() {
-		made = made || !f.Loaded
+		if !f.Loaded {
+			newest = f.Name
+			break
+		}
 	}
-	if last == sum && made {
+	if last == sum && newest != "" {
+		// The Restore page opens on this one: have its list ready.
+		if _, err := e.PlaylistFileList(newest); err != nil {
+			e.log.Warn("list playlists backup", "file", newest, "err", err)
+		}
 		return "", nil
 	}
 	p := e.newPlaylistFile("")
 	created := time.Now().UTC().Format(time.RFC3339)
-	if err := e.st.WritePrivateFile(p, func(w io.Writer) error { return e.writePlaylistBackup(ctx, w, created) }); err != nil {
+	list := &PlaylistBackup{Format: PlaylistBackupFormat, Version: 1, Created: created}
+	if err := e.st.WritePrivateFile(p, func(w io.Writer) error {
+		return e.writePlaylistBackup(ctx, w, created, func(p BackupPlaylist) { list.add(p, false) })
+	}); err != nil {
 		return "", err
 	}
+	e.savePlaylistList(filepath.Base(p), list)
 	if err := e.st.SetKV(ctx, playlistHashKey, sum); err != nil {
 		return p, err
 	}
@@ -141,9 +153,12 @@ func (e *Engine) autoPlaylistBackup(ctx context.Context, report func(string)) {
 // SavePlaylistUpload keeps a playlists backup file someone loaded, so the
 // Restore page can list and restore from it. It returns the kept name.
 func (e *Engine) SavePlaylistUpload(r io.ReadSeeker) (string, error) {
-	if _, err := readPlaylists(r, false, func(BackupPlaylist) {}); err != nil {
+	var all PlaylistBackup
+	list, err := readPlaylists(r, false, func(p BackupPlaylist) { all.add(p, false) })
+	if err != nil {
 		return "", err
 	}
+	list.Playlists = all.Playlists
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
@@ -151,6 +166,7 @@ func (e *Engine) SavePlaylistUpload(r io.ReadSeeker) (string, error) {
 	if err := e.st.WritePrivateFile(p, func(w io.Writer) error { _, err := io.Copy(w, r); return err }); err != nil {
 		return "", err
 	}
+	e.savePlaylistList(filepath.Base(p), list)
 	e.keepNewest(true, loadedFilesKeep)
 	return filepath.Base(p), nil
 }
@@ -158,29 +174,21 @@ func (e *Engine) SavePlaylistUpload(r io.ReadSeeker) (string, error) {
 // loadPlaylists reads one playlists backup kept here, without earlier
 // versions. Playlists that keep says no to come without their items.
 func (e *Engine) loadPlaylists(name string, keep func(i int, p *BackupPlaylist) bool) (*PlaylistBackup, error) {
-	if name == "" || filepath.Base(name) != name || !strings.HasPrefix(name, playlistFilePrefix) {
-		return nil, errors.New("no such playlists backup")
+	if !isPlaylistFile(name) {
+		return nil, errNoPlaylistFile
 	}
 	var b *PlaylistBackup
 	err := e.st.ReadPrivateFile(filepath.Join(e.playlistDir(), name), func(r io.Reader) error {
-		var all []BackupPlaylist
+		var all PlaylistBackup
 		var err error
-		b, err = readPlaylists(r, false, func(p BackupPlaylist) {
-			if !p.Smart {
-				p.ItemCount = len(p.Items)
-			}
-			if !keep(len(all), &p) {
-				p.Items = nil
-			}
-			all = append(all, p)
-		})
+		b, err = readPlaylists(r, false, func(p BackupPlaylist) { all.add(p, keep(len(all.Playlists), &p)) })
 		if err == nil {
-			b.Playlists = all
+			b.Playlists = all.Playlists
 		}
 		return err
 	})
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, errors.New("that playlists backup is no longer kept")
+		return nil, errPlaylistFileGone
 	}
 	return b, err
 }

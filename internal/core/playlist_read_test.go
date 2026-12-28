@@ -2,8 +2,13 @@ package core
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -116,5 +121,76 @@ func TestPlaylistsFileIsReadByPick(t *testing.T) {
 	}
 	if b, err := ReadPlaylistBackup(strings.NewReader(`{"format":"backtrackarr-playlists","version":1,"playlists":null}`)); err != nil || len(b.Playlists) != 0 {
 		t.Errorf("no playlists is fine: %v", err)
+	}
+}
+
+// The Restore page shows a backup from its kept list, without reading the
+// file, and the list goes when the file does.
+func TestPlaylistsBackupListIsKept(t *testing.T) {
+	eng, st, _ := testEngine(t, newFakePlex("srvA"), nil)
+	ctx := context.Background()
+	if err := eng.ArchivePlex(ctx, true, noReport); err != nil {
+		t.Fatal(err)
+	}
+	made := eng.PlaylistFiles()[0].Name
+	var sb strings.Builder
+	bigPlaylists(&sb, 6, 2, 3)
+	loaded, err := eng.SavePlaylistUpload(strings.NewReader(sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{made, loaded} {
+		path := filepath.Join(eng.playlistDir(), name)
+		read, err := eng.loadPlaylists(name, func(int, *BackupPlaylist) bool { return false })
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The same size, but nothing that can be read.
+		if err := os.WriteFile(path, make([]byte, len(whole)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := eng.PlaylistFileList(name)
+		if err != nil {
+			t.Fatalf("%s was read instead of its list: %v", name, err)
+		}
+		if len(kept.Playlists) == 0 || kept.Created != read.Created || !reflect.DeepEqual(kept.Playlists, read.Playlists) {
+			t.Errorf("%s: list differs from the file:\n%+v\n%+v", name, kept, read)
+		}
+		// Another size is another file: the list is not trusted.
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := eng.PlaylistFileList(name); err == nil {
+			t.Errorf("%s: a changed file was not read again", name)
+		}
+		if err := os.WriteFile(path, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A backup from before lists were kept gets one at the next hourly check.
+	if err := st.DeleteKV(ctx, playlistListKey+made); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := eng.AutoPlaylistBackup(ctx); err != nil || p != "" {
+		t.Fatalf("nothing changed: %q %v", p, err)
+	}
+	if v, _ := st.GetKV(ctx, playlistListKey+made); v == "" {
+		t.Error("no list was made for the newest backup")
+	}
+
+	eng.keepNewest(false, 0)
+	if v, _ := st.GetKV(ctx, playlistListKey+made); v != "" {
+		t.Error("the list outlived its file")
+	}
+	if _, err := eng.PlaylistFileList(made); !errors.Is(err, errPlaylistFileGone) {
+		t.Errorf("removed file: %v", err)
+	}
+	if v, _ := st.GetKV(ctx, playlistListKey+loaded); v == "" {
+		t.Error("the other file lost its list")
 	}
 }

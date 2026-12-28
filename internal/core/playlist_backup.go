@@ -99,16 +99,17 @@ type BackupPlaylist struct {
 // WritePlaylistBackup writes every archived playlist, including deleted ones
 // and earlier versions, as a backup file.
 func (e *Engine) WritePlaylistBackup(ctx context.Context, w io.Writer) error {
-	return e.writePlaylistBackup(ctx, w, time.Now().UTC().Format(time.RFC3339))
+	return e.writePlaylistBackup(ctx, w, time.Now().UTC().Format(time.RFC3339), nil)
 }
 
 // writePlaylistBackup writes every playlist. created "" makes a fingerprint
 // of the contents instead of a file: no time made and no last-seen times.
+// each, when not nil, gets every playlist written.
 //
 // It writes one playlist at a time: holding them all, with every earlier
 // version, took more than a 128 MB container has, so it was stopped and
 // restarted every few minutes (December 2026).
-func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created string) error {
+func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created string, each func(BackupPlaylist)) error {
 	lists, err := e.st.Lists(ctx, "", "playlist", "")
 	if err != nil {
 		return err
@@ -159,6 +160,9 @@ func (e *Engine) writePlaylistBackup(ctx context.Context, w io.Writer, created s
 		first = false
 		if _, err := bw.Write(one); err != nil {
 			return err
+		}
+		if each != nil {
+			each(BackupPlaylist{PlexList: *l})
 		}
 	}
 	bw.WriteString("\n]}\n")

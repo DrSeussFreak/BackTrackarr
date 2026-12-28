@@ -1,9 +1,13 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
@@ -153,20 +157,79 @@ func eachElement(d *json.Decoder, element func() error) error {
 	return err
 }
 
-// PlaylistFileList reads what a kept backup holds, for choosing from:
-// names and item counts, without the items. A file never changes once it is
-// kept, so the last one asked for is remembered.
+// Reading a whole backup took half a minute on a big library (December
+// 2026), so what the Restore page shows is kept in the database, one entry
+// per file, removed with the file.
+const playlistListKey = "playlist_backup|list|"
+
+var (
+	errNoPlaylistFile   = errors.New("no such playlists backup")
+	errPlaylistFileGone = errors.New("that playlists backup is no longer kept")
+)
+
+func isPlaylistFile(name string) bool {
+	return filepath.Base(name) == name && strings.HasPrefix(name, playlistFilePrefix)
+}
+
+// add appends p, without its earlier versions, and without its items unless
+// they are wanted.
+func (b *PlaylistBackup) add(p BackupPlaylist, items bool) {
+	if !p.Smart {
+		p.ItemCount = len(p.Items)
+	}
+	if !items {
+		p.Items = nil
+	}
+	p.Versions = nil
+	b.Playlists = append(b.Playlists, p)
+}
+
+// savedPlaylistList is a file's list as kept; Size tells whether it is still
+// the same file.
+type savedPlaylistList struct {
+	Size int64           `json:"size"`
+	List *PlaylistBackup `json:"list"`
+}
+
+// savePlaylistList keeps a file's list. Without it the file is read instead,
+// so failing only makes the page slower.
+func (e *Engine) savePlaylistList(name string, list *PlaylistBackup) {
+	fi, err := os.Stat(filepath.Join(e.playlistDir(), name))
+	if err == nil {
+		var v []byte
+		if v, err = json.Marshal(savedPlaylistList{fi.Size(), list}); err == nil {
+			err = e.st.SetKV(context.Background(), playlistListKey+name, string(v))
+		}
+	}
+	if err != nil {
+		e.log.Warn("keep list of playlists backup", "file", name, "err", err)
+	}
+}
+
+// PlaylistFileList is what a kept backup holds, for choosing from: names and
+// item counts, without the items.
 func (e *Engine) PlaylistFileList(name string) (*PlaylistBackup, error) {
+	if !isPlaylistFile(name) {
+		return nil, errNoPlaylistFile
+	}
 	e.plFile.Lock()
-	defer e.plFile.Unlock() // also: two people opening the page read it once
-	if e.plFile.list != nil && e.plFile.name == name {
-		return e.plFile.list, nil
+	defer e.plFile.Unlock() // two people opening the page read a file once
+	fi, err := os.Stat(filepath.Join(e.playlistDir(), name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errPlaylistFileGone
+	} else if err != nil {
+		return nil, err
+	}
+	var kept savedPlaylistList
+	if v, _ := e.st.GetKV(context.Background(), playlistListKey+name); v != "" &&
+		json.Unmarshal([]byte(v), &kept) == nil && kept.List != nil && kept.Size == fi.Size() {
+		return kept.List, nil
 	}
 	b, err := e.loadPlaylists(name, func(int, *BackupPlaylist) bool { return false })
 	if err != nil {
 		return nil, err
 	}
-	e.plFile.name, e.plFile.list = name, b
+	e.savePlaylistList(name, b)
 	return b, nil
 }
 
