@@ -184,6 +184,12 @@ func TestCalendarPageAndFeed(t *testing.T) {
 			t.Errorf("%s: %d %q", path, w.Code, w.Header().Get("Content-Type"))
 		}
 	}
+	if w := anon.do("GET", "/robots.txt", nil, nil); w.Code != 200 || w.Body.String() != "User-agent: *\nDisallow: /\n" {
+		t.Errorf("robots.txt: %d %q", w.Code, w.Body.String())
+	}
+	if w := anon.do("GET", "/.well-known/change-password", nil, nil); w.Code != 302 || w.Header().Get("Location") != "/security" {
+		t.Errorf("change-password: %d %q", w.Code, w.Header().Get("Location"))
+	}
 	if w := anon.do("GET", "/watchlist", nil, nil); w.Code != 401 {
 		t.Errorf("pages still need signing in: %d", w.Code)
 	}

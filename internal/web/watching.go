@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -52,6 +53,13 @@ func (s *Server) routesWatching(root *http.ServeMux, admin *routeMux) {
 	root.HandleFunc("GET /sw.js", s.serviceWorker)
 	// The logo at the usual addresses, without signing in: password managers,
 	// bookmarks, home screens and dashboards look there, not in the page.
+	// Search engines have no business here, and password managers look for the
+	// page to change a password at an agreed address. Neither needs signing in.
+	root.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		io.WriteString(w, "User-agent: *\nDisallow: /\n")
+	})
+	root.Handle("GET /.well-known/change-password", http.RedirectHandler("/security", http.StatusFound))
 	for path, file := range rootIcons {
 		root.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			r2 := r.Clone(r.Context())

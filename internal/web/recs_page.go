@@ -371,9 +371,9 @@ func (s *Server) recBulk(w http.ResponseWriter, r *http.Request) {
 				done++
 			}
 		}
-		msg := "Ignored " + strconv.Itoa(done) + " titles. They won't be recommended again."
+		msg := "Ignored " + strconv.Itoa(done) + plural(done, " title. It", " titles. They") + " won't be recommended again."
 		if r.PostForm.Get("do") == "watched" {
-			msg = "Added " + strconv.Itoa(done) + " titles to your history on their release dates. They won't be recommended again."
+			msg = "Added " + strconv.Itoa(done) + plural(done, " title to your history on its release date. It", " titles to your history on their release dates. They") + " won't be recommended again."
 		}
 		s.flash(w, r, backTo, msg)
 	default:

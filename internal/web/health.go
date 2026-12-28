@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/DrSeussFreak/BackTrackarr/internal/core"
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
 
@@ -76,7 +77,7 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 		if g < 0 {
 			sign, g = "−", -g
 		}
-		data["Growth"] = sign + size(g) + " in " + strconv.Itoa(rep.GrowthDay) + " days"
+		data["Growth"] = core.Tidy(sign + size(g) + " in " + strconv.Itoa(rep.GrowthDay) + " days")
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "health", data)

@@ -54,7 +54,8 @@
     if (m < 1) return "just now";
     if (m < 60) return m + " min ago";
     if (m < 1440) return Math.round(m / 60) + " h ago";
-    return Math.round(m / 1440) + " days ago";
+    const d = Math.round(m / 1440);
+    return d + (d === 1 ? " day ago" : " days ago");
   }
 
   function hookRow(h) {

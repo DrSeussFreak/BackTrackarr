@@ -23,7 +23,7 @@
     if (!t) return "never";
     const s = Math.max(0, Date.now() / 1000 - t);
     if (s < 90) return "just now";
-    if (s < 3600) return Math.round(s / 60) + " minutes ago";
+    if (s < 3600) return plural(Math.round(s / 60), "minute") + " ago";
     if (s < 86400 * 2) return plural(Math.round(s / 3600), "hour") + " ago";
     return plural(Math.round(s / 86400), "day") + " ago";
   };

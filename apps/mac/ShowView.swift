@@ -92,7 +92,7 @@ private struct SeasonCard: View {
                 }
             }
             Bar(value: s.total > 0 ? Double(s.watched) / Double(s.total) : 0, color: s.watched >= s.total ? Theme.ok : Theme.accent)
-            Text("\(s.watched) of \(s.total) episodes watched").font(.system(size: 12)).foregroundColor(Theme.muted)
+            Text("\(s.watched) of \(Fmt.plural(s.total, "episode")) watched").font(.system(size: 12)).foregroundColor(Theme.muted)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,7 +108,7 @@ private struct Progress: View {
     var onDark = false
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("\(who): \(watched) of \(total) episodes watched").font(.system(size: 12))
+            Text("\(who): \(watched) of \(Fmt.plural(total, "episode")) watched").font(.system(size: 12))
                 .foregroundColor(onDark ? Theme.heroInk.opacity(0.78) : Theme.muted)
             Bar(value: total > 0 ? Double(watched) / Double(total) : 0, color: total > 0 && watched >= total ? Theme.ok : Theme.accent)
                 .frame(maxWidth: 360)

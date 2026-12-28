@@ -676,6 +676,11 @@ struct StarRow: View {
 // MARK: Words for numbers and times
 
 enum Fmt {
+    /// "1 play", "2,310 plays".
+    static func plural(_ n: Int?, _ one: String) -> String {
+        count(n) + " " + one + ((n ?? 0) == 1 ? "" : "s")
+    }
+
     static func count(_ n: Int?) -> String {
         NumberFormatter.localizedString(from: NSNumber(value: n ?? 0), number: .decimal)
     }

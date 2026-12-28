@@ -274,7 +274,7 @@ private struct RecommendForm: View {
         var s = page.lastRun.map { $0 > 0 ? "Last added to \(Fmt.date($0))." : "" } ?? ""
         if s.isEmpty { s = "No recommendations yet." }
         if let h = page.refreshHours, h > 0 {
-            s += " Refreshes on its own every \(h) hours"
+            s += " Refreshes on its own every " + (h == 1 ? "hour" : "\(h) hours")
             s += (page.nextRun ?? 0) > 0 ? ", adding up to 25 titles; next after \(Fmt.date(page.nextRun))." : "."
         } else { s += " Automatic refresh is off." }
         return s

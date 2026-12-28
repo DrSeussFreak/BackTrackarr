@@ -207,7 +207,7 @@ struct YearView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         StatCard(label: "Plays", value: Fmt.count(r.plays))
                         StatCard(label: "Movies", value: Fmt.count(r.movies))
-                        StatCard(label: "Episodes", value: Fmt.count(r.episodes), note: "\(Fmt.count(r.shows)) shows")
+                        StatCard(label: "Episodes", value: Fmt.count(r.episodes), note: Fmt.plural(r.shows, "show"))
                         StatCard(label: "Watched", value: Fmt.hours(r.seconds))
                         StatCard(label: "Days with a play", value: Fmt.count(r.days))
                         if let s = r.streak, s > 1 { StatCard(label: "Longest streak", value: "\(s) days") }
@@ -253,7 +253,7 @@ struct YearView: View {
                         Text(m.name).font(.system(size: 11)).foregroundColor(Theme.muted)
                     }
                     .frame(maxWidth: .infinity)
-                    .help("\(m.name): \(m.movies ?? 0) movies, \(m.episodes ?? 0) episodes")
+                    .help("\(m.name): \(Fmt.plural(m.movies, "movie")), \(Fmt.plural(m.episodes, "episode"))")
                 }
             }
             .frame(height: 160, alignment: .bottom)
@@ -286,15 +286,15 @@ struct YearView: View {
         var lines: [String] = []
         if let f = r.first, (f.at ?? 0) > 0 { lines.append("First: \(f.text), \(Fmt.date(f.at))") }
         if let l = r.last, (l.at ?? 0) > 0 { lines.append("Last: \(l.text), \(Fmt.date(l.at))") }
-        if let b = r.busyDay, !b.isEmpty { lines.append("Busiest day: \(b), \(r.busyN ?? 0) plays") }
+        if let b = r.busyDay, !b.isEmpty { lines.append("Busiest day: \(b), \(Fmt.plural(r.busyN, "play"))") }
         if let w = r.weekday, !w.isEmpty { lines.append("Most-watched weekday: \(w)") }
-        if let u = r.untimed, u > 0 { lines.append("\(u) plays have no running time, so they aren't in the hours.") }
+        if let u = r.untimed, u > 0 { lines.append("\(Fmt.plural(u, "play")) had no running time, so the hours are a little low.") }
         return Card {
             SectionTitle(text: "Highlights")
             ForEach(lines, id: \.self) { Text($0).font(.system(size: 13)) }
             if let b = r.bingeShow, !b.isEmpty, (r.bingeN ?? 0) > 0 {
                 HStack(spacing: 0) {
-                    Text("Biggest binge: \(r.bingeN ?? 0) episodes of ").font(.system(size: 13))
+                    Text("Biggest binge: \(Fmt.plural(r.bingeN, "episode")) of ").font(.system(size: 13))
                     Button { state.open(.show(b)) } label: { Text(b).font(.system(size: 13)) }
                         .buttonStyle(TextLinkButtonStyle(color: Theme.accent))
                         .help("Open \(b)")
@@ -436,7 +436,7 @@ struct LibraryView: View {
                                 if l.smart == true { Tag(text: "smart") }
                                 if (l.deletedAt ?? 0) > 0 { Tag(text: "deleted", color: Theme.bad) }
                                 Spacer()
-                                Text([l.owner.map { state.displayName($0) } ?? "", "\(l.itemCount ?? 0) items"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text([l.owner.map { state.displayName($0) } ?? "", Fmt.plural(l.itemCount, "item")].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.system(size: 12)).foregroundColor(Theme.muted)
                             }
                             .padding(.vertical, 2).contentShape(Rectangle())

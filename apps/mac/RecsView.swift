@@ -86,7 +86,7 @@ struct RecsView: View {
                         .frame(maxWidth: 1048, alignment: .leading)
                     }
                 }
-                .alert(confirm == "watched" ? "Mark \(picked.count) as already watched?" : "Ignore \(picked.count) titles?",
+                .alert(confirm == "watched" ? "Mark \(picked.count) as already watched?" : "Ignore \(Fmt.plural(picked.count, "title"))?",
                        isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
                     Button(confirm == "watched" ? "Already watched" : "Ignore") {
                         let what = confirm ?? ""

@@ -45,8 +45,8 @@
     const n = boxes().filter((b) => b.checked).length;
     if (!n) { e.preventDefault(); picked.textContent = "Tick at least one title first."; return; }
     const what = e.submitter && e.submitter.value;
-    if (what === "ignore" && !confirm(`Ignore ${n} titles? They won't be recommended again. You can restore them under “Set aside”.`)) e.preventDefault();
-    if (what === "watched" && !confirm(`Mark ${n} titles as already watched? Movies are recorded as watched now.`)) e.preventDefault();
+    if (what === "ignore" && !confirm(`Ignore ${n === 1 ? "this title? It" : n + " titles? They"} won't be recommended again. You can restore ${n === 1 ? "it" : "them"} under “Set aside”.`)) e.preventDefault();
+    if (what === "watched" && !confirm(`Mark ${n === 1 ? "1 title" : n + " titles"} as already watched? Movies are recorded as watched now.`)) e.preventDefault();
   });
   // Changing where movies or shows go saves it, and moves each row's picker.
   bulk.querySelectorAll("select.rec-default").forEach((sel) => {

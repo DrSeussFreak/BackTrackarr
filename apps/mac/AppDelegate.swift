@@ -150,8 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
             if let st = snap.stats {
                 heading("Stats", "chart.bar")
-                row("\(Fmt.count(st.plays)) plays", "\(Fmt.count(st.thisYear)) this year", AppLink.home)
-                row("\(Fmt.count(st.movies)) movies · \(Fmt.count(st.episodes)) episodes", Fmt.hours(st.hours * 3600) + " watched", AppLink.home)
+                row(Fmt.plural(st.plays, "play"), "\(Fmt.count(st.thisYear)) this year", AppLink.home)
+                row(Fmt.plural(st.movies, "movie") + " · " + Fmt.plural(st.episodes, "episode"), Fmt.hours(st.hours * 3600) + " watched", AppLink.home)
             }
 
             menu.addItem(.separator())

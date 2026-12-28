@@ -371,8 +371,8 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
             val next = info.optLong("NextRun")
             val line = (if (last > 0) "Last added to ${Fmt.whenText(last)}." else "No recommendations yet.") + " " + when {
                 hours <= 0 -> "Automatic refresh is off."
-                next > 0 -> "Refreshes on its own every $hours hours, adding up to 25 titles. Next refresh: after ${Fmt.whenText(next)}."
-                else -> "After the first set, they refresh on their own every $hours hours."
+                next > 0 -> "Refreshes on its own every ${if (hours == 1) "hour" else "$hours hours"}, adding up to 25 titles. Next refresh: after ${Fmt.whenText(next)}."
+                else -> "After the first set, they refresh on their own every ${if (hours == 1) "hour" else "$hours hours"}."
             }
             ui.add(page, ui.text(line, 13f, C.MUTED), 12)
         } else Regex("(?s)<p class=\"muted small\">\\s*((?:Last added|No recommendations yet).*?)</p>").find(d)?.let {

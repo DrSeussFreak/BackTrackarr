@@ -252,7 +252,7 @@ struct UnmarkSheet: View {
                     Text("For **\(state.displayName(plan.user ?? person))**").font(.system(size: 13))
                     row("Plays removed", "\(plays)", bold: true)
                     if let items = plan.items, items > 1 {
-                        row("Of", "\(items) titles" + (plan.first.map { "  (\($0) to \(plan.last ?? "")" } ?? ""))
+                        row("Of", "\(items) titles" + (plan.first.map { "  (\($0) to \(plan.last ?? ""))" } ?? ""))
                     }
                     Text("They're also removed from connected services that keep watch history, such as Trakt. Imports won't add them back.")
                         .font(.system(size: 11)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)

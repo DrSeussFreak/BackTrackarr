@@ -284,7 +284,7 @@ struct WatchlistView: View {
             let cur = pg.page ?? page
             HStack(spacing: 12) {
                 if cur > 1 { Button("← Newer") { page = cur - 1 }.buttonStyle(GhostButtonStyle()) }
-                Text("Page \(cur) of \(pg.pages ?? 1) · \(pg.total ?? 0) titles").font(.system(size: 12)).foregroundColor(Theme.muted)
+                Text("Page \(cur) of \(pg.pages ?? 1) · \(Fmt.plural(pg.total, "title"))").font(.system(size: 12)).foregroundColor(Theme.muted)
                 if cur < (pg.pages ?? 1) { Button("Older →") { page = cur + 1 }.buttonStyle(GhostButtonStyle()) }
             }
             .frame(maxWidth: .infinity)
