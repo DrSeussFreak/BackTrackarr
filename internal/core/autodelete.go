@@ -598,10 +598,7 @@ func (e *Engine) plexConfirms(ctx context.Context, r store.DeleteRule, found []D
 	if err != nil {
 		return skipAll("Plex couldn't be reached to double-check")
 	}
-	clients := map[string]*plex.Client{}
-	for _, u := range users {
-		clients[strings.ToLower(u.Name)] = u.Client
-	}
+	clients := e.plexClients(ctx, users)
 	var all []string
 	seen := map[string]bool{}
 	for _, c := range found {
@@ -822,10 +819,7 @@ func (e *Engine) plexFileWatched(ctx context.Context, r store.DeleteRule, unsure
 	if err != nil {
 		return nil
 	}
-	clients := map[string]*plex.Client{}
-	for _, u := range users {
-		clients[strings.ToLower(u.Name)] = u.Client
-	}
+	clients := e.plexClients(ctx, users)
 	// file name -> the latest time each person finished it, per Plex
 	fileOf := map[string]string{} // rating key -> file name, as the first person who can see it reports
 	watched := map[string]map[string]int64{}

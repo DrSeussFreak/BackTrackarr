@@ -373,10 +373,7 @@ func (e *Engine) dvrCandidates(ctx context.Context) ([]DeleteCandidate, []Delete
 	if err != nil {
 		return nil, nil, []string{"Plex couldn't be reached, so DVR recordings were skipped"}
 	}
-	clients := map[string]*plex.Client{}
-	for _, u := range users {
-		clients[strings.ToLower(u.Name)] = u.Client
-	}
+	clients := e.plexClients(ctx, users)
 	for _, name := range rules.Users {
 		if clients[strings.ToLower(name)] == nil {
 			return nil, nil, []string{name + " isn't a Plex user here, so DVR recordings can't be confirmed as watched and were skipped"}

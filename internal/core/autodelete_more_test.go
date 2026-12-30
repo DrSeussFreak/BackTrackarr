@@ -173,6 +173,12 @@ func TestAutoDeleteAsksPlexToo(t *testing.T) {
 	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 1 || len(prev.Skipped) != 0 {
 		t.Fatalf("Plex agrees: %+v", prev)
 	}
+	// A rule under the server's name for someone finds their plex.tv account.
+	e.users, e.usersAt = []PlexUser{{Name: "alice1987", ServerName: "alice", Client: e.plex}}, time.Now()
+	if prev, _ = e.PreviewDeletes(ctx); len(prev.Ready) != 1 || len(prev.Skipped) != 0 {
+		t.Fatalf("by the server's name: %+v", prev)
+	}
+	e.users = nil
 	// Someone who isn't a Plex user can't be confirmed.
 	st.SaveDeleteRule(ctx, "radarr", 7, []string{"carol"}, true, 1440)
 	st.RecordPlay(ctx, m.ID, "carol", time.Now().Add(-72*time.Hour), "trakt-import", "", false)

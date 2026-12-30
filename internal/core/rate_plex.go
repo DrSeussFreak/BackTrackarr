@@ -118,8 +118,12 @@ func (e *Engine) ratingWaits(ctx context.Context, user string, mediaID int64) bo
 	e.rates.mu.Lock()
 	defer e.rates.mu.Unlock()
 	e.loadRatings(ctx)
-	_, ok := e.rates.waiting[waitingRating{User: user, Media: mediaID}.id()]
-	return ok
+	for _, name := range []string{user, e.st.Aliases(ctx)[strings.ToLower(user)]} { // it waits under the name kept here
+		if _, ok := e.rates.waiting[waitingRating{User: name, Media: mediaID}.id()]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) plexUserNamed(ctx context.Context, name string) (PlexUser, bool, error) {
@@ -127,12 +131,8 @@ func (e *Engine) plexUserNamed(ctx context.Context, name string) (PlexUser, bool
 	if err != nil {
 		return PlexUser{}, false, err
 	}
-	for _, u := range users {
-		if strings.EqualFold(u.Name, name) {
-			return u, true, nil
-		}
-	}
-	return PlexUser{}, false, nil
+	u, ok := e.plexByName(ctx, users)[strings.ToLower(name)]
+	return u, ok, nil
 }
 
 // IsPlexOwner says whether name is the Plex server's owner.

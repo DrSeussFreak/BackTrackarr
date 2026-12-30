@@ -316,8 +316,8 @@ func (e *Engine) RatingFromPlex(ctx context.Context, user, ratingKey string) err
 		return err
 	}
 	flat := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
-	for _, u := range users {
-		if flat(u.Name) != flat(user) {
+	for name, u := range e.plexByName(ctx, users) {
+		if flat(name) != flat(user) {
 			continue
 		}
 		raws, err := u.Client.MetadataRaw(ctx, []string{ratingKey})

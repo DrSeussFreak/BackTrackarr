@@ -24,9 +24,10 @@ var errStop = errors.New("stop")
 
 // PlexUser is a Plex account BackTrackarr can read as.
 type PlexUser struct {
-	Name   string
-	Owner  bool
-	Client *plex.Client
+	Name       string // their plex.tv username, or the server's name for a managed user
+	ServerName string // what the server calls them, when that differs
+	Owner      bool
+	Client     *plex.Client
 }
 
 // MachineID returns (and caches) the Plex server's machine identifier.
@@ -84,6 +85,13 @@ func (e *Engine) loadPlexUsers(ctx context.Context) ([]PlexUser, error) {
 	}
 	shared, err := e.plex.SharedUsers(ctx, machine)
 	if err != nil {
+		e.secMu.Lock()
+		last := e.users
+		e.secMu.Unlock()
+		if len(last) > 1 { // a plex.tv outage doesn't mean nobody else is here
+			e.log.Warn("plex.tv shared users: using the last answer", "err", err)
+			return last, nil
+		}
 		e.log.Warn("plex.tv shared users (only the owner will be covered)", "err", err)
 		return users, nil
 	}
@@ -99,7 +107,11 @@ func (e *Engine) loadPlexUsers(ctx context.Context) ([]PlexUser, error) {
 		if name == "" {
 			continue
 		}
-		users = append(users, PlexUser{Name: name, Client: e.plex.As(s.Token)})
+		u := PlexUser{Name: name, Client: e.plex.As(s.Token)}
+		if n := acc[s.UserID]; !strings.EqualFold(n, name) {
+			u.ServerName = n
+		}
+		users = append(users, u)
 	}
 	return users, nil
 }

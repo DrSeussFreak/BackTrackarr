@@ -31,10 +31,8 @@ func (e *Engine) userClient(ctx context.Context, name string) (*PlexUser, error)
 	if err != nil {
 		return nil, err
 	}
-	for i := range users {
-		if strings.EqualFold(users[i].Name, name) {
-			return &users[i], nil
-		}
+	if u, ok := e.plexByName(ctx, users)[strings.ToLower(name)]; ok {
+		return &u, nil
 	}
 	return nil, fmt.Errorf("no Plex user named %q (shared users need PLEX_ALL_USERS=true)", name)
 }
