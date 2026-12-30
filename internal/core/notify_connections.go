@@ -263,7 +263,7 @@ func (e *Engine) connectionsFor(set NotifySettings, n Notice) []NotifyConnection
 
 func (e *Engine) wantedBy(set NotifySettings, n Notice) []NotifyConnection {
 	key := noticeKind(n)
-	if key == "" || n.Event == "noop" || set.Muted[key] {
+	if key == "" || key == frontarrKind || n.Event == "noop" || set.Muted[key] { // Frontarr picks its own channel
 		return nil
 	}
 	if ev, ok := strings.CutPrefix(key, "event|"); ok { // "Only for" holds everywhere

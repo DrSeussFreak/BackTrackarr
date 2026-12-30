@@ -56,7 +56,14 @@ func (e *Engine) loadNoticeLog(ctx context.Context) {
 	if v, _ := e.st.GetKV(ctx, noticeLogKey); v != "" {
 		_ = json.Unmarshal([]byte(v), &e.notes.log)
 	}
-	for _, l := range e.notes.log {
+	var senders []AppSender
+	for i, l := range e.notes.log {
+		if l.Mute == "" {
+			if senders == nil {
+				senders = e.AppSenders(ctx)
+			}
+			e.notes.log[i].Mute = oldKind(l, senders)
+		}
 		e.notes.logSeq = max(e.notes.logSeq, l.ID)
 	}
 }
@@ -94,15 +101,12 @@ func (e *Engine) logNotice(ctx context.Context, n Notice, channel, status, why s
 		}
 	}
 	e.notes.logSeq++
-	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: n.mute,
+	l := NoticeLog{ID: e.notes.logSeq, At: now, Title: cut(n.Title, 160), From: from, Channel: channel, Status: status, Why: why, Mute: noticeKind(n),
 		Description: cut(n.Description, 1500), URL: n.URL, Link: n.Link, Silent: n.silent, Critical: n.critical, Place: place, Lines: lines}
 	for _, f := range n.Fields {
 		if f[1] != "" && len(l.Fields) < 12 {
 			l.Fields = append(l.Fields, [2]string{cut(f[0], 80), cut(f[1], 300)})
 		}
-	}
-	if l.Mute == "" && n.Channel == "" && n.Event != "" {
-		l.Mute = "event|" + n.Event // one of BackTrackarr's own kinds
 	}
 	if status != "waiting" {
 		l.Done = now
@@ -134,9 +138,20 @@ func (e *Engine) updateNotice(ctx context.Context, id int64, status, why string)
 
 // noteSkipped records a message from an app that was received and not
 // announced, with the reason.
-func (e *Engine) noteSkipped(ctx context.Context, from, title, why string) {
-	e.logNotice(ctx, Notice{Title: title, From: from}, "", "not sent", why)
+func (e *Engine) noteSkipped(ctx context.Context, from AppSender, title, why string) {
+	n := Notice{Title: title, From: from.Name, mute: from.Key() + "|" + emptyTrigger}
+	if q, ok := e.kindQuiet(ctx, n.mute); ok && q.pausedAt(time.Now()) {
+		e.logNotice(ctx, n, "", "paused", "Paused "+q.untilText())
+		return
+	}
+	e.logNotice(ctx, n, "", "not sent", why)
 }
+
+// The titles of messages with nothing in them.
+const (
+	emptyTitle         = "A message with no title or text"
+	tautulliEmptyTitle = "Tautulli sent a message with nothing in it"
+)
 
 // RecentNotices is the latest notices, newest first.
 func (e *Engine) RecentNotices(ctx context.Context) []NoticeLog {

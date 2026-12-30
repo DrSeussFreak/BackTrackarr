@@ -27,12 +27,11 @@ func (e *Engine) MuteInfo(ctx context.Context, mute string) (label string, muted
 		}
 		return "", false, false
 	}
-	for _, t := range e.SenderTriggers(ctx, kind) {
-		if t.ID == id {
-			return t.Label, set.Muted[mute] || !set.discordWants(mute) && !set.elsewhere(mute), true
-		}
+	t, ok := e.kindTrigger(ctx, mute)
+	if !ok {
+		return "", false, false
 	}
-	return "", false, false
+	return t.Label, set.Muted[mute] || !onlyMuted(mute) && !set.discordWants(mute) && !set.elsewhere(mute), true
 }
 
 // KindMuted says whether a kind is off everywhere, so its notices are not

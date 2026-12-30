@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,6 +37,9 @@ const noticeQuietKey = "notify|quiet"
 func noticeKind(n Notice) string {
 	if n.mute != "" {
 		return n.mute
+	}
+	if n.Event == "frontarr" {
+		return frontarrKind
 	}
 	if n.Event != "" && n.Channel == "" {
 		return "event|" + n.Event
@@ -162,13 +167,10 @@ func (e *Engine) KindInfo(ctx context.Context, key string) (KindState, bool) {
 			}
 		}
 	} else {
-		for _, t := range e.SenderTriggers(ctx, from) {
-			if t.ID == id {
-				k.Help = t.Help
-			}
-		}
+		t, _ := e.kindTrigger(ctx, key)
+		k.Help = t.Help
 		set := e.NotifySettings(ctx)
-		k.AppOff = len(set.Channels) > 0 && !set.Arr[from].On
+		k.AppOff = len(set.Channels) > 0 && !set.Arr[from].On && !onlyMuted(key)
 	}
 	if q, ok := e.kindQuiet(ctx, key); ok {
 		k.Silent = q.Silent
@@ -193,6 +195,9 @@ func (e *Engine) KindApp(ctx context.Context, key string) string {
 			if a.ID == id {
 				return a.Name
 			}
+		}
+		if key == frontarrKind {
+			return "Frontarr"
 		}
 		return id
 	}
@@ -243,7 +248,32 @@ func (e *Engine) NoticeKinds(ctx context.Context) []NoticeApp {
 		add(in.Name, in.Name, ids(TriggersFor(in.Kind)))
 	}
 	for _, a := range e.AppSenders(ctx) {
-		add(a.Name, a.Key(), ids(a.Triggers))
+		list := ids(a.Triggers)
+		if a.ID != "plex" { // Plex's own webhook is read for what it knows
+			list = append(list, emptyTrigger)
+		}
+		add(a.Name, a.Key(), list)
+	}
+	add("Frontarr", AppKeyPrefix+"frontarr", []string{frontarrInfo.ID})
+	// A muted kind of an app that isn't set up any more, or that the app
+	// doesn't list, can still be turned back on.
+	listed := map[string]bool{}
+	for _, g := range out {
+		for _, k := range g.Kinds {
+			listed[k.Key] = true
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(e.NotifySettings(ctx).Muted)) {
+		k, ok := e.KindInfo(ctx, key)
+		if !ok || !k.Muted || listed[key] {
+			continue
+		}
+		i := slices.IndexFunc(out, func(g NoticeApp) bool { return g.Key == k.AppKey })
+		if i < 0 {
+			out = append(out, NoticeApp{App: k.App, Key: k.AppKey})
+			i = len(out) - 1
+		}
+		out[i].Kinds = append(out[i].Kinds, k)
 	}
 	return out
 }

@@ -148,7 +148,7 @@ func (e *Engine) AppEventAs(ctx context.Context, name string, body []byte, actio
 			}
 			return "announced"
 		}
-		e.noteSkipped(ctx, sender.Name, "Tautulli sent a message with nothing in it",
+		e.noteSkipped(ctx, sender, tautulliEmptyTitle,
 			"It didn't say which trigger it was. Tautulli does that for its Test button, and for a trigger whose Data box is empty. Press Connect it again beside Tautulli on Notifications so every trigger says what happened")
 		return "received, but empty: press Connect it beside Tautulli on Notifications so it says what happened"
 	}
@@ -164,7 +164,7 @@ func (e *Engine) AppEventAs(ctx context.Context, name string, body []byte, actio
 	}
 	if !ok || trigger == "other" {
 		if n, ok = plainNotice(sender.Name, body); !ok {
-			e.noteSkipped(ctx, sender.Name, "A message with no title or text", "There was nothing in it to announce")
+			e.noteSkipped(ctx, sender, emptyTitle, "There was nothing in it to announce")
 			return "received, nothing to announce"
 		}
 		trigger = "other"

@@ -244,7 +244,12 @@ func (e *Engine) Notify(n Notice) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	conns := e.connectionsFor(e.NotifySettings(ctx), n)
+	set := e.NotifySettings(ctx)
+	if key := noticeKind(n); key == frontarrKind && set.Muted[key] {
+		e.logNotice(ctx, n, "", "not sent", "You muted Frontarr's messages")
+		return
+	}
+	conns := e.connectionsFor(set, n)
 	var ch *NotifyChannel
 	why := ""
 	if !n.noMain {
@@ -386,7 +391,7 @@ func (e *Engine) offSinceQueued(n Notice) string {
 		return ""
 	}
 	set := e.NotifySettings(e.ctx)
-	muted := kindOff(set, key, false)
+	muted := set.Muted[key] || !onlyMuted(key) && kindOff(set, key, false)
 	if n.to != "" {
 		c, _ := e.connection(e.ctx, n.to)
 		muted = set.Muted[key] || !c.wants(set, key)

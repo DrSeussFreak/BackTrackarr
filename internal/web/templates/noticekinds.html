@@ -2,7 +2,7 @@
 <p class="small"><a href="/notices">&larr; Notification center</a></p>
 <div class="head"><h1>Notices by app</h1>{{template "guide" "Notifications"}}</div>
 <p class="muted">Open an app to silence, pause or mute one kind of notice. Where notices go is on <a href="/notifications">Notifications</a>.</p>
-<details class="help"><summary>What silent, paused and muted do</summary><p><b>Silent</b> still arrives, without a sound. <b>Paused</b> is listed but not sent, and comes back by itself. <b>Muted</b> is not sent until you turn it back on.</p></details>
+<details class="help"><summary>What silent, paused and muted do</summary><p><b>Silent</b> still arrives, without a sound. <b>Paused</b> is listed but not sent, and comes back by itself. <b>Muted</b> is not sent or shown until you turn it back on, unless something is critical.</p></details>
 {{range .Apps}}{{$g := .}}
 <details class="panel" id="k-{{.Key}}">{{$m := false}}{{$p := false}}{{$q := false}}{{range .Kinds}}{{if eq .State "muted"}}{{$m = true}}{{else if eq .State "paused"}}{{$p = true}}{{else if eq .State "silent"}}{{$q = true}}{{end}}{{end}}
   <summary><b>{{.App}}</b> <span class="small {{if or $m $p}}warn{{else}}muted{{end}}">{{len .Kinds}} {{if eq (len .Kinds) 1}}kind{{else}}kinds{{end}}{{if $m}}, some muted{{end}}{{if $p}}, some paused{{end}}{{if $q}}, some silent{{end}}</span></summary>
