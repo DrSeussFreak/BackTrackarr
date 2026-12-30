@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -58,6 +59,9 @@ func (e *Engine) loadNoticeLog(ctx context.Context) {
 	}
 	var senders []AppSender
 	for i, l := range e.notes.log {
+		if !strings.HasPrefix(l.Mute, "event|") {
+			e.notes.log[i].Critical = false // apps' health errors were, for a day
+		}
 		if l.Mute == "" {
 			if senders == nil {
 				senders = e.AppSenders(ctx)

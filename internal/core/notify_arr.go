@@ -323,7 +323,6 @@ func arrNotice(instance string, body []byte) (n Notice, trigger string, ok bool)
 		add("Download client", p.DownloadClient)
 	case "health":
 		n.Title = "Health problem in " + instance
-		n.critical = strings.EqualFold(p.Level, "error") // the most serious of the app's levels: something stopped working
 		n.Description = p.Message
 		add("Level", p.Level)
 		add("More", p.WikiURL)

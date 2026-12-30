@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/DrSeussFreak/BackTrackarr/internal/config"
 )
 
 // Muting a kind stops all of it except what is critical: that reaches the
@@ -50,11 +52,16 @@ func TestCriticalGetsPastAMute(t *testing.T) {
 	}
 }
 
-func TestAppErrorsAreCritical(t *testing.T) {
-	for level, want := range map[string]bool{"warning": false, "error": true, "Error": true, "": false} {
-		n, trigger, ok := arrNotice("sonarr", []byte(`{"eventType":"Health","level":"`+level+`","message":"All indexers are down"}`))
-		if !ok || trigger != "health" || n.critical != want {
-			t.Errorf("level %q: critical %v, trigger %q", level, n.critical, trigger)
-		}
+// An app's own errors stay muted: a download client that is away for a minute
+// is an "error" to every app that uses it.
+func TestAppErrorsStayMuted(t *testing.T) {
+	ctx := context.Background()
+	e, _, _ := testEngine(t, newFakePlex("srvA"), &config.Config{More: config.MoreArrs{ProwlarrURL: "http://localhost:9696", ProwlarrKey: "k"}})
+	if err := e.SetMuted(ctx, "app:prowlarr|health", true); err != nil {
+		t.Fatal(err)
+	}
+	e.AppEvent(ctx, "prowlarr", []byte(`{"eventType":"Health","level":"error","message":"Can't reach the download client"}`))
+	if l := e.RecentNotices(ctx); len(l) != 1 || l[0].Critical || l[0].Status != "not sent" {
+		t.Fatalf("muted, but: %+v", l)
 	}
 }
