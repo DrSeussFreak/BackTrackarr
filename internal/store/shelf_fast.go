@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -27,6 +28,12 @@ func (s *Store) ShelfStatsNow(ctx context.Context, mediaType string) (st *ShelfS
 		}
 		s.shelfCost.Store(int64(statsBudget))
 	}
+	s.shelfMu.Lock()
+	if s.shelfWant == nil {
+		s.shelfWant = map[string]bool{}
+	}
+	s.shelfWant[mediaType] = true
+	s.shelfMu.Unlock()
 	s.WarmShelfStats()
 	if ok {
 		return c.st, true
@@ -45,10 +52,17 @@ func (s *Store) WarmShelfStats() {
 		ctx, cancel := context.WithTimeout(context.Background(), statsRebuildMax)
 		defer cancel()
 		start := time.Now()
-		kinds := []string{"", "game"}
+		// What a page is waiting for goes first, then the rest: books or
+		// audiobooks alone only once someone looked.
 		s.shelfMu.Lock()
-		for k := range s.shelfCache { // books or audiobooks alone, once someone looked
-			if k == "book" || k == "audiobook" {
+		var kinds []string
+		for k := range s.shelfWant {
+			kinds = append(kinds, k)
+		}
+		s.shelfWant = nil
+		for _, k := range []string{"", "game", "book", "audiobook"} {
+			_, looked := s.shelfCache[k]
+			if !slices.Contains(kinds, k) && (looked || k == "" || k == "game") {
 				kinds = append(kinds, k)
 			}
 		}

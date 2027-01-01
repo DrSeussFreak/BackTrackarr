@@ -82,6 +82,7 @@ type Store struct {
 	shelfGen   atomic.Int64
 	shelfMu    sync.Mutex
 	shelfCache map[string]cachedShelf
+	shelfWant  map[string]bool // kinds a page is waiting for
 	famMu      sync.Mutex
 	// Totals of the records kept from imports (imports.go).
 	extrasGen atomic.Int64

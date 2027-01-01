@@ -50,10 +50,12 @@ func (s *Server) shelfPage(w http.ResponseWriter, r *http.Request, covers string
 		s.fail(w, err)
 		return
 	}
-	// The last totals at once when working them out again is slow; only the
-	// first ever are waited for.
-	stats, _ := s.st.ShelfStatsNow(ctx, sq.Type)
-	if stats == nil {
+	// The last totals at once when working them out again is slow. With none
+	// yet, the page opens without and reloads until they are there; the apps
+	// have no such page, so they wait.
+	stats, updating := s.st.ShelfStatsNow(ctx, sq.Type)
+	if stats == nil && wantsJSON(r) {
+		updating = false
 		stats, err = s.st.ShelfStats(ctx, sq.Type)
 	}
 	tm.mark("totals")
@@ -83,7 +85,7 @@ func (s *Server) shelfPage(w http.ResponseWriter, r *http.Request, covers string
 	s.render(w, "shelf", M{"Title": title, "Nav": covers, "Path": "/" + covers, "IsGames": covers == "games", "Type": sq.Type,
 		"Stats": stats, "Items": items, "Recent": recent, "Sources": s.eng.ShelfSources(ctx, covers), "Statuses": statuses, "Q": sq,
 		"NextURL": "?" + next.Encode(), "HasMore": len(items) == 100, "Dir": dir, "Jobs": s.eng.Jobs.List(),
-		"Refresh": s.eng.Jobs.AnyRunning(), "Flash": takeFlash(w, r)})
+		"Refresh": stats == nil || s.eng.Jobs.AnyRunning(), "Updating": updating, "Flash": takeFlash(w, r)})
 }
 
 func (s *Server) shelfImport(w http.ResponseWriter, r *http.Request, covers string) {

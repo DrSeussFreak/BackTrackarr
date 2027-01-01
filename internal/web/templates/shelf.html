@@ -20,6 +20,8 @@
   <div class="card"><div class="k">{{if $games}}Time played{{else}}Time listened or read{{end}}</div><div class="v">{{hours .Seconds}}</div></div>
   <div class="card"><div class="k">Finished this year</div><div class="v">{{num .ThisYear}}</div></div>
 </section>
+{{if $.Updating}}<p class="muted small" role="status">Something changed, so these totals are being worked out again. Reload in a moment.</p>{{end}}
+{{else}}<p class="muted" role="status">Working out the totals. They appear here on their own.</p>
 {{end}}
 
 <div class="grid2">
