@@ -68,6 +68,25 @@ func TestOnlyRealChangesKeepAVersion(t *testing.T) {
 	}
 }
 
+// Colours, vote counts, cast photos and picture captions are Plex's own; who
+// is in the cast is not.
+func TestPlexsOwnDetailsAreNotChanges(t *testing.T) {
+	same := [2]string{
+		`{"title":"A","ratingCount":10,"UltraBlurColors":{"topLeft":"111111"},"Role":[{"tag":"Ann","role":"Cook","thumb":"https://example.com/1.jpg"}],"Director":[{"tag":"Bo","thumb":"x"}],"Image":[{"alt":"A","type":"coverPoster","url":"/library/metadata/1/thumb/5"}]}`,
+		`{"title":"A","ratingCount":99,"UltraBlurColors":{"topLeft":"222222"},"Role":[{"tag":"Ann","role":"Cook"}],"Director":[{"tag":"Bo","thumb":"y"}],"Image":[{"alt":"a","type":"coverPoster","url":"/library/metadata/1/thumb/6"}]}`,
+	}
+	if a, b := essence([]byte(same[0])), essence([]byte(same[1])); string(a) != string(b) {
+		t.Errorf("taken for a change:\n%s\n%s", a, b)
+	}
+	for _, c := range [][2]string{
+		{`"Ann"`, `"Cat"`}, {`"Cook"`, `"Thief"`}, {`"Bo"`, `"Di"`}, {`"title":"A"`, `"title":"B"`}, {"coverPoster", "background"},
+	} {
+		if string(essence([]byte(same[0]))) == string(essence([]byte(strings.Replace(same[0], c[0], c[1], 1)))) {
+			t.Errorf("%s to %s is a change", c[0], c[1])
+		}
+	}
+}
+
 func TestTidyVersionsKeepsEveryDifferentOne(t *testing.T) {
 	st, err := Open(t.TempDir())
 	if err != nil {

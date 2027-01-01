@@ -39,7 +39,11 @@ func (e *Engine) StartTidyVersions() bool {
 		r, err := e.st.TidyVersions(ctx, func(r store.TidyResult) {
 			report(fmt.Sprintf("%d looked at, %d duplicates removed", r.Looked, r.Removed))
 		})
-		report(fmt.Sprintf("%d looked at, %d duplicates removed (%s), %d different ones kept", r.Looked, r.Removed, mb(r.Bytes), r.Looked-r.Removed) + differText(r.Differ))
+		freed := ""
+		if r.Removed > 0 {
+			freed = " (" + mb(r.Bytes) + ")"
+		}
+		report(fmt.Sprintf("%d looked at, %d duplicates removed%s, %d different ones kept", r.Looked, r.Removed, freed, r.Looked-r.Removed) + differText(r.Differ))
 		return err
 	})
 	return true

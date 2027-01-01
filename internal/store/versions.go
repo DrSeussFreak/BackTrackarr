@@ -20,7 +20,12 @@ import (
 // touched are the fields of a Plex record that change without anyone
 // changing the title. Your own rating (userRating) is not one of them.
 var touched = []string{"updatedAt", "viewCount", "lastViewedAt", "viewOffset", "skipCount", "viewedLeafCount", "lastRatedAt", "OnDeck",
-	"rating", "audienceRating", "Rating"}
+	"rating", "audienceRating", "Rating", "ratingCount",
+	"UltraBlurColors"} // worked out from the poster
+
+// people are the parts of a record whose photos are links to an online
+// service, which changes them as it likes. Who they are still counts.
+var people = []string{"Role", "Director", "Writer", "Producer"}
 
 // pictureStamp is the time at the end of a picture's address, such as
 // /library/metadata/12/thumb/1766000000.
@@ -40,12 +45,26 @@ func essence(raw []byte) []byte {
 		for _, k := range touched {
 			delete(m, k)
 		}
+		for _, k := range people {
+			without(m[k], "thumb")
+		}
+		without(m["Image"], "alt") // the title again
 	}
 	b, err := json.Marshal(unstamp(v))
 	if err != nil {
 		return raw
 	}
 	return b
+}
+
+// without drops one field from everything in a list.
+func without(list any, field string) {
+	l, _ := list.([]any)
+	for _, x := range l {
+		if m, ok := x.(map[string]any); ok {
+			delete(m, field)
+		}
+	}
 }
 
 // unstamp drops the times from picture addresses and which audio or subtitle
