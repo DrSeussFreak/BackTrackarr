@@ -16,6 +16,7 @@ func (s *Server) routesHealth(admin *routeMux) {
 	admin.HandleFunc("GET /health", s.healthPage)
 	admin.HandleFunc("POST /health/check", s.healthCheckNow)
 	admin.HandleFunc("POST /health/backups/check", s.healthVerifyBackups)
+	admin.HandleFunc("POST /health/versions/tidy", s.healthTidyVersions)
 	admin.HandleFunc("POST /health/standard", s.healthStandard)
 	admin.HandleFunc("POST /health/backups/compress", s.healthCompressBackups)
 	admin.HandleFunc("POST /health/backups/parts", s.healthBackupParts)
@@ -60,6 +61,9 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups()),
 		"Parts": store.BackupParts, "Chosen": chosen, "Everything": len(choice) == 0, "ChoiceText": store.PartsText(choice)}
+	if n, err := s.st.VersionCount(ctx); err == nil && n > 0 {
+		data["Versions"] = n
+	}
 	if live := s.eng.PlexLive(); live.On {
 		data["PlexLive"] = live
 	}
@@ -88,6 +92,16 @@ func (s *Server) healthCheckNow(w http.ResponseWriter, r *http.Request) {
 		return s.eng.HealthCheck(ctx, true, report)
 	})
 	back(w, r, "/health")
+}
+
+// healthTidyVersions removes the earlier copies of Plex titles that hold
+// nothing different.
+func (s *Server) healthTidyVersions(w http.ResponseWriter, r *http.Request) {
+	if !s.eng.StartTidyVersions() {
+		s.flash(w, r, "/health", "Already running. Jobs shows how far it is.")
+		return
+	}
+	s.flash(w, r, "/health", "Removing duplicate copies. Jobs shows how far it is, and how many went.")
 }
 
 func (s *Server) healthCompressBackups(w http.ResponseWriter, r *http.Request) {

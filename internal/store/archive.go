@@ -129,7 +129,8 @@ func (s *Store) ItemSigs(ctx context.Context, serverID, sectionID string) (map[s
 }
 
 // SaveItem stores an item's current state. When its metadata differs from
-// what was stored, the previous version is kept in plex_versions first.
+// what was stored, the previous version is kept in plex_versions first,
+// unless Plex only touched it.
 // It reports whether anything changed.
 func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
 	now := time.Now().Unix()
@@ -157,7 +158,12 @@ func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
 	if id == 0 || changed {
 		ForgetPlexShows() // a new or changed recording can change which shows have one
 	}
-	if id != 0 && changed && len(oldData) > 0 {
+	keep := id != 0 && changed && len(oldData) > 0
+	if keep { // not when Plex only touched it (versions.go)
+		old, err := unpack(oldData)
+		keep = err != nil || !bytes.Equal(essence(old), essence(it.Data))
+	}
+	if keep {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plex_versions(kind,ref_id,captured_at,hash,data) VALUES('item',?,?,?,?)`,
 			id, now, oldHash, oldData); err != nil {
 			return false, err
@@ -421,11 +427,13 @@ func (s *Store) SaveList(ctx context.Context, l *PlexList) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		meta, _ := unpack(oldData)
-		snap, _ := json.Marshal(map[string]any{"list": json.RawMessage(nonEmptyJSON(meta)), "items": old})
-		if _, err := tx.ExecContext(ctx, `INSERT INTO plex_versions(kind,ref_id,captured_at,hash,data) VALUES(?,?,?,?,?)`,
-			l.Kind, id, now, oldHash, pack(snap)); err != nil {
-			return false, err
+		meta, metaErr := unpack(oldData)
+		if metaErr != nil || listEssence(meta, old) != listEssence(l.Data, l.Items) { // not when Plex only touched it (versions.go)
+			snap, _ := json.Marshal(map[string]any{"list": json.RawMessage(nonEmptyJSON(meta)), "items": old})
+			if _, err := tx.ExecContext(ctx, `INSERT INTO plex_versions(kind,ref_id,captured_at,hash,data) VALUES(?,?,?,?,?)`,
+				l.Kind, id, now, oldHash, pack(snap)); err != nil {
+				return false, err
+			}
 		}
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO plex_lists

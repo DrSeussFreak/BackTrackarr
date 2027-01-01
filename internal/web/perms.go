@@ -314,6 +314,7 @@ var routePerms = map[string]string{
 	"GET /health":                        "health",
 	"POST /health/check":                 "health",
 	"POST /health/standard":              "health",
+	"POST /health/versions/tidy":         "health",
 	"POST /health/backups/check":         "health",
 	"POST /health/backups/compress":      "health",
 	"POST /health/backups/parts":         "health",

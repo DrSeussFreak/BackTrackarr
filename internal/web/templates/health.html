@@ -36,6 +36,8 @@
   {{end}}
   <form method="post" action="/health/check" class="row"><button class="ghost">Check now</button>
     <span class="muted small">Runs every night, and a thorough check weekly.</span></form>
+  {{with .Versions}}<form method="post" action="/health/versions/tidy" class="row" onsubmit="return confirm('Remove the duplicate copies?\n\nEvery copy that holds something different stays. Nothing changes in Plex.')"><button class="ghost">Remove duplicate copies</button>
+    <span class="muted small">{{num .}} earlier cop{{if eq . 1}}y{{else}}ies{{end}} of Plex titles and playlists kept. This removes only the ones with nothing different in them but Plex's own times, online scores and last-picked tracks.</span></form>{{end}}
 </section>
 
 {{with .Others}}
