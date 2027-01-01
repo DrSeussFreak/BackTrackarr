@@ -44,6 +44,8 @@ var NotifyEvents = []NotifyEventInfo{
 	{"update_ready", "An app update is ready", "A new version of something Portainer runs, or of Portainer itself. Many at once share one notice. On unless you switch it off.", 0x58a6ff, false},
 	{"update_done", "An app was updated", "An update from App updates was applied, and the app is back. On unless you switch it off.", 0x3fb950, false},
 	{"update_failed", "An app update failed", "An update from App updates couldn't be applied, or the app hasn't come back. On unless you switch it off.", 0xf85149, false},
+	{"recorded", "A recording finished", "A DVR recording in Plex ended. Frontarr tells BackTrackarr, so this needs Frontarr.", 0x3fb950, false},
+	{"record_failed", "A recording failed", "Plex couldn't make a DVR recording. Frontarr tells BackTrackarr, so this needs Frontarr.", 0xf85149, false},
 	{"request", "Someone asked for something", "A request from someone you invited (a title, a download, more access), its answer, and someone joining. On unless you switch it off.", 0xe3b341, false},
 }
 
@@ -92,6 +94,9 @@ type NotifySettings struct {
 	Connections []NotifyConnection `json:"connections,omitempty"`
 	// Muted kinds go to no connection, whatever each one picked.
 	Muted map[string]bool `json:"muted,omitempty"`
+	// RecordKinds: the two kinds about recordings, which came later, were
+	// ticked once for BackTrackarr itself. Unticked after that, they stay so.
+	RecordKinds bool `json:"record_kinds,omitempty"`
 }
 
 const (

@@ -95,7 +95,8 @@ func (s *Server) frontarrBackups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"last_at": at, "last_good": good, "every_hours": s.cfg.BackupInterval().Hours()})
 }
 
-// frontarrNotify posts one message from Frontarr to a channel in the list.
+// frontarrNotify posts one message from Frontarr to a channel in the list,
+// or, with an event, announces it as one of BackTrackarr's own notices.
 func (s *Server) frontarrNotify(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Channel     string `json:"channel"`
@@ -104,6 +105,9 @@ func (s *Server) frontarrNotify(w http.ResponseWriter, r *http.Request) {
 		Link        string `json:"link"`
 		Mention     string `json:"mention"`
 		Color       int    `json:"color"`
+		Event       string `json:"event"` // recorded or record_failed, in place of a channel
+		Show        string `json:"show"`  // what was recorded, so it can be hidden from
+		Movie       string `json:"movie"` // those who may not see it
 		Fields      []struct {
 			Name  string `json:"name"`
 			Value string `json:"value"`
@@ -115,6 +119,20 @@ func (s *Server) frontarrNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(in.Title) == "" {
 		jsonFail(w, http.StatusBadRequest, "a message needs a title")
+		return
+	}
+	if in.Event != "" { // news for BackTrackarr to announce its own way
+		if in.Event != "recorded" && in.Event != "record_failed" {
+			jsonFail(w, http.StatusBadRequest, "no such event")
+			return
+		}
+		n := core.Notice{Event: in.Event, Title: in.Title, Description: in.Description, Dedupe: in.Title + "|" + in.Description}
+		if in.Show != "" {
+			n.About = &core.NoticeAbout{Kind: "show", Title: in.Show}
+		} else if in.Movie != "" {
+			n.About = &core.NoticeAbout{Kind: "movie", Title: in.Movie}
+		}
+		writeJSON(w, map[string]bool{"taken": s.eng.TakeRecording(r.Context(), n)})
 		return
 	}
 	known := false

@@ -176,7 +176,8 @@ func (c NotifyConnection) wants(set NotifySettings, key string) bool {
 
 // usualHere are BackTrackarr's own kinds its center shows until someone
 // picks: what needs a person, not every play. notifyOnByDefault adds more.
-var usualHere = map[string]bool{"backup_failed": true, "delete_failed": true, "alert": true, "job_failed": true}
+var usualHere = map[string]bool{"backup_failed": true, "delete_failed": true, "alert": true, "job_failed": true,
+	"recorded": true, "record_failed": true}
 
 // usual: does the center show this kind before anyone picked? A switch that
 // was already set by hand counts.
@@ -245,6 +246,16 @@ func (e *Engine) tidyConnections(ctx context.Context, set *NotifySettings) {
 		}
 		return c.Kind == ConnHere
 	}), here)
+	if !set.RecordKinds {
+		set.RecordKinds = true
+		if c := &set.Connections[len(set.Connections)-1]; c.Send == SendPick {
+			c.Kinds = maps.Clone(c.Kinds)
+			if c.Kinds == nil {
+				c.Kinds = map[string]bool{}
+			}
+			c.Kinds["event|recorded"], c.Kinds["event|record_failed"] = true, true
+		}
+	}
 }
 
 // connectionsFor lists where else a notice goes. A critical one always goes

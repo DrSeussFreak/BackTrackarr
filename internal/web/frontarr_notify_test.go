@@ -104,6 +104,16 @@ func TestDiscordThroughBackTrackarr(t *testing.T) {
 	if w := c.do("POST", "/api/frontarr/notify/channels", strings.NewReader(`{"discord_id":"nope"}`), js); w.Code != 400 {
 		t.Fatalf("unknown channel: %d", w.Code)
 	}
+	// Frontarr learns that notices are on, and hands over recordings.
+	if w := c.do("GET", "/api/me", nil, nil); !strings.Contains(w.Body.String(), `"notifies":true`) {
+		t.Fatalf("me: %s", w.Body)
+	}
+	if w := c.do("POST", "/api/frontarr/notify", strings.NewReader(`{"event":"recorded","title":"Recording finished","description":"Recorded News","show":"News"}`), js); w.Code != 200 || !strings.Contains(w.Body.String(), `"taken":true`) {
+		t.Fatalf("recording: %d %s", w.Code, w.Body)
+	}
+	if w := c.do("POST", "/api/frontarr/notify", strings.NewReader(`{"event":"alert","title":"x"}`), js); w.Code != 400 {
+		t.Fatalf("other events aren't Frontarr's to send: %d", w.Code)
+	}
 	// Sending: a known channel queues, an unknown one and a blank title don't.
 	for body, want := range map[string]int{
 		`{"channel":"` + ch.ID + `","title":"Now playing: Heat","link":"https://frontarr.example.com/#/title/1","fields":[{"name":"Who","value":"Gwen"}]}`: 200,

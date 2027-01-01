@@ -160,8 +160,11 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 			can = append(can, x.Key)
 		}
 	}
+	// Do notices reach this person? Then Frontarr leaves it to them.
+	set := s.eng.NotifySettings(r.Context())
+	notifies := p.can("notifications") && (set.NotifiesHere() || p.admin && set.Notifies())
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, M{"people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r)), "names": shownNames(),
+	writeJSON(w, M{"notifies": notifies, "people": people, "default": def, "version": model.Version, "hidden": hiddenList(s.hidden(r)), "names": shownNames(),
 		"user": p.user, "admin": p.admin, "can": can, "shown": p.shown, "hidden_libraries": p.hiddenLibList(), "unread_notices": s.unreadFor(r.Context(), p)})
 }
 
