@@ -138,6 +138,7 @@ func (s *Store) PurgeCounts(ctx context.Context, users []string, sections []stri
 // BackTrackarr's own database is touched.
 func (s *Store) Purge(ctx context.Context, users []string, sections []string, report func(string)) (map[string]int, error) {
 	defer s.forgetCounts()
+	defer s.forgetUsers(ctx)
 	who := s.purgeWho(ctx, users)
 	done := map[string]int{}
 	defer s.changed(ctx)

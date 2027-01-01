@@ -290,6 +290,7 @@ type RestoredParts struct {
 // table's restored rows must match the backup's count or nothing changes.
 func (s *Store) RestoreParts(ctx context.Context, path string, report func(string)) (RestoredParts, error) {
 	defer s.forgetCounts()
+	defer s.forgetUsers(ctx)
 	var res RestoredParts
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()

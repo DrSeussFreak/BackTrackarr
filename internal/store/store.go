@@ -94,8 +94,9 @@ type Store struct {
 	// change to those records (watching.go).
 	// Who has plays and how many, and how many plays came from each source:
 	// asked on many pages, and each reads every play (gencache.go).
-	usersC  genCache[[]NameCount]
-	hiddenC hiddenCache // totals less what is hidden from someone
+	usersC    genCache[[]NameCount]
+	usersOnce sync.Once   // the counts saved before the last restart are read once
+	hiddenC   hiddenCache // totals less what is hidden from someone
 
 	// followedC is FollowedTitles per person, for the calendar.
 	followedMu sync.Mutex
@@ -699,7 +700,9 @@ type NameCount struct {
 // Users lists everyone with plays, most plays first. Callers must not change
 // the result: it is shared (see genCache).
 func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
+	s.usersOnce.Do(func() { s.usersSaved(ctx) })
 	return s.usersC.get(ctx, s, func(ctx context.Context) ([]NameCount, error) {
+		start := time.Now()
 		rows, err := s.DB.QueryContext(ctx, `SELECT user, COUNT(*), MAX(watched_at) FROM plays GROUP BY user ORDER BY 2 DESC`)
 		if err != nil {
 			return nil, err
@@ -713,7 +716,14 @@ func (s *Store) Users(ctx context.Context) ([]NameCount, error) {
 			}
 			out = append(out, n)
 		}
-		return out, rows.Err()
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if time.Since(start) > slowAnswer {
+			s.saveUsers(ctx, out)
+		}
+		return out, nil
 	})
 }
 

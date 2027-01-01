@@ -19,7 +19,7 @@ import (
 // rebuildableKV are saved answers from other services (TMDB, OMDb, Comic
 // Vine, Google Books, AI model lists). Each is fetched again when it is
 // missing, so backups leave them out to stay small.
-var rebuildableKV = []string{
+var rebuildableKV = []string{usersKey,
 	"info2|",     // TMDB title details
 	"details2|",  // recommendation details
 	"providers|", // where a title streams
