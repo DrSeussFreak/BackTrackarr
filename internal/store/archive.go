@@ -133,14 +133,18 @@ func (s *Store) ItemSigs(ctx context.Context, serverID, sectionID string) (map[s
 // unless Plex only touched it.
 // It reports whether anything changed.
 func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
-	defer s.archGen.Add(1)
 	now := time.Now().Unix()
 	hash := digest(it.Data)
 	var id int64
 	var oldHash string
 	var oldData []byte
-	err := s.DB.QueryRowContext(ctx, `SELECT id, COALESCE(hash,''), data FROM plex_items WHERE server_id=? AND rating_key=?`,
-		it.ServerID, it.RatingKey).Scan(&id, &oldHash, &oldData)
+	var was struct { // what the library's counts go by
+		section, title, typ string
+		gone                bool
+	}
+	err := s.DB.QueryRowContext(ctx, `SELECT id, COALESCE(hash,''), data, COALESCE(section_id,''), COALESCE(section_title,''), type, deleted_at IS NOT NULL
+		FROM plex_items WHERE server_id=? AND rating_key=?`, it.ServerID, it.RatingKey).
+		Scan(&id, &oldHash, &oldData, &was.section, &was.title, &was.typ, &was.gone)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
@@ -163,6 +167,9 @@ func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
 	if keep { // not when Plex only touched it (versions.go)
 		old, err := unpack(oldData)
 		keep = err != nil || !bytes.Equal(essence(old), essence(it.Data))
+	}
+	if id == 0 || keep || was.gone || was.section != it.SectionID || was.title != it.SectionTitle || was.typ != it.Type {
+		defer s.archGen.Add(1) // after the commit
 	}
 	if keep {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plex_versions(kind,ref_id,captured_at,hash,data) VALUES('item',?,?,?,?)`,
@@ -223,13 +230,9 @@ func (s *Store) TouchItems(ctx context.Context, serverID string, keys []string) 
 // MarkItemsDeleted flags items of a section that a full sweep no longer saw.
 // Nothing is removed: the archive keeps deleted items forever.
 func (s *Store) MarkItemsDeleted(ctx context.Context, serverID, sectionID string, notSeenSince int64) (int64, error) {
-	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE plex_items SET deleted_at=? WHERE server_id=? AND section_id=?
 		AND seen_at < ? AND deleted_at IS NULL`, time.Now().Unix(), serverID, sectionID, notSeenSince)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.counted(res, err)
 }
 
 const itemCols = `id, server_id, rating_key, COALESCE(section_id,''), COALESCE(section_title,''), type, COALESCE(guid,''),
@@ -419,15 +422,15 @@ type PlexList struct {
 // SaveList stores a playlist or collection and its items, keeping the
 // previous version when anything changed.
 func (s *Store) SaveList(ctx context.Context, l *PlexList) (bool, error) {
-	defer s.archGen.Add(1)
 	now := time.Now().Unix()
 	itemsJSON, _ := json.Marshal(l.Items)
 	hash := digest(l.Data, itemsJSON)
 	var id int64
 	var oldHash string
 	var oldData []byte
-	err := s.DB.QueryRowContext(ctx, `SELECT id, COALESCE(hash,''), data FROM plex_lists WHERE server_id=? AND kind=? AND owner=? AND rating_key=?`,
-		l.ServerID, l.Kind, l.Owner, l.RatingKey).Scan(&id, &oldHash, &oldData)
+	var gone bool
+	err := s.DB.QueryRowContext(ctx, `SELECT id, COALESCE(hash,''), data, deleted_at IS NOT NULL FROM plex_lists WHERE server_id=? AND kind=? AND owner=? AND rating_key=?`,
+		l.ServerID, l.Kind, l.Owner, l.RatingKey).Scan(&id, &oldHash, &oldData, &gone)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
@@ -437,6 +440,9 @@ func (s *Store) SaveList(ctx context.Context, l *PlexList) (bool, error) {
 	}
 	defer tx.Rollback()
 	changed := oldHash != hash
+	if changed || gone {
+		defer s.archGen.Add(1) // after the commit
+	}
 	if id != 0 && changed {
 		old, err := s.listItemsTx(ctx, tx, id)
 		if err != nil {
@@ -512,13 +518,9 @@ func (s *Store) listItemsTx(ctx context.Context, q interface {
 // MarkListsDeleted flags lists of one owner (or one library, for collections)
 // that the latest sweep no longer saw.
 func (s *Store) MarkListsDeleted(ctx context.Context, serverID, kind, owner string, notSeenSince int64) (int64, error) {
-	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE plex_lists SET deleted_at=? WHERE server_id=? AND kind=? AND owner=?
 		AND seen_at < ? AND deleted_at IS NULL`, time.Now().Unix(), serverID, kind, owner, notSeenSince)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.counted(res, err)
 }
 
 const listCols = `id, server_id, kind, owner, rating_key, COALESCE(section_id,''), title, COALESCE(list_type,''), smart,
@@ -597,23 +599,62 @@ const arrCountsSQL = `SELECT instance, COUNT(*) FROM arr_items INDEXED BY arr_it
 // known to have changed.
 const summaryKept = 5 * time.Minute
 
+// While a long job changes things all the time, counts that took summarySlow
+// or more are kept for summaryHeld anyway.
+const (
+	summarySlow = 250 * time.Millisecond
+	summaryHeld = 10 * time.Second
+)
+
+// counted passes on how many rows a change touched, and has the library's
+// counts worked out again if there were any.
+func (s *Store) counted(res sql.Result, err error) (int64, error) {
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if n > 0 || err != nil {
+		s.archGen.Add(1)
+	}
+	return n, err
+}
+
+// forgetCounts has the next page count everything, whatever it costs.
+func (s *Store) forgetCounts() {
+	s.archGen.Add(1)
+	s.archMu.Lock()
+	s.archSum = nil
+	s.archMu.Unlock()
+}
+
+// summaryStands is whether counts made at generation gen, age ago, which took
+// cost to make, still do at generation now.
+func summaryStands(gen, now int64, age, cost time.Duration) bool {
+	if gen == now {
+		return age <= summaryKept
+	}
+	return cost >= summarySlow && age <= summaryHeld
+}
+
 // ArchiveSummary is kept until something it counts changes (archGen): the
-// counts go through every title, which took half a second on a real server.
+// counts go through every title, which took half a second on a real server,
+// and several while a long job was running.
 func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	gen := s.archGen.Load()
 	s.archMu.Lock()
 	kept := s.archSum
-	if kept != nil && (s.archSumGen != gen || time.Since(s.archSumAt) > summaryKept) {
+	if kept != nil && !summaryStands(s.archSumGen, gen, time.Since(s.archSumAt), s.archSumCost) {
 		kept = nil
 	}
 	s.archMu.Unlock()
 	if kept == nil {
 		var err error
+		start := time.Now()
 		if kept, err = s.archiveSummary(ctx); err != nil {
 			return nil, err
 		}
 		s.archMu.Lock()
-		s.archSum, s.archSumGen, s.archSumAt = kept, gen, time.Now()
+		s.archSum, s.archSumGen, s.archSumAt, s.archSumCost = kept, gen, time.Now(), time.Since(start)
 		s.archMu.Unlock()
 	}
 	out := *kept // a page takes hidden libraries out of its own copy
@@ -748,12 +789,15 @@ type ArrItem struct {
 // SaveArrItem stores one series/movie from an *arr instance. It reports
 // whether it was new or changed.
 func (s *Store) SaveArrItem(ctx context.Context, it ArrItem) (bool, error) {
-	defer s.archGen.Add(1)
 	hash := digest(it.Data)
 	var old string
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(hash,'') FROM arr_items WHERE instance=? AND arr_id=?`, it.Instance, it.ArrID).Scan(&old)
+	var gone bool
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(hash,''), deleted_at IS NOT NULL FROM arr_items WHERE instance=? AND arr_id=?`, it.Instance, it.ArrID).Scan(&old, &gone)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
+	}
+	if old != hash || gone {
+		defer s.archGen.Add(1)
 	}
 	now := time.Now().Unix()
 	if old == hash {
@@ -771,13 +815,9 @@ func (s *Store) SaveArrItem(ctx context.Context, it ArrItem) (bool, error) {
 }
 
 func (s *Store) MarkArrDeleted(ctx context.Context, instance string, notSeenSince int64) (int64, error) {
-	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND seen_at < ? AND deleted_at IS NULL`,
 		time.Now().Unix(), instance, notSeenSince)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.counted(res, err)
 }
 
 // ArrHashes is what the copy holds of an instance: each title's id, and a hash
@@ -805,9 +845,9 @@ func ArrHash(data []byte) string { return digest(data) }
 
 // MarkArrItemDeleted records that one series or movie left an instance.
 func (s *Store) MarkArrItemDeleted(ctx context.Context, instance string, arrID int64) error {
-	defer s.archGen.Add(1)
-	_, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND arr_id=? AND deleted_at IS NULL`,
+	res, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND arr_id=? AND deleted_at IS NULL`,
 		time.Now().Unix(), instance, arrID)
+	_, err = s.counted(res, err)
 	return err
 }
 
@@ -865,11 +905,7 @@ func NormTitle(s string) string {
 // MarkCollectionsDeleted flags collections of one library that the latest
 // sweep no longer saw.
 func (s *Store) MarkCollectionsDeleted(ctx context.Context, serverID, sectionID string, notSeenSince int64) (int64, error) {
-	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE plex_lists SET deleted_at=? WHERE server_id=? AND kind='collection' AND section_id=?
 		AND seen_at < ? AND deleted_at IS NULL`, time.Now().Unix(), serverID, sectionID, notSeenSince)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.counted(res, err)
 }

@@ -89,6 +89,88 @@ func TestKeptCountsFollowEveryChange(t *testing.T) {
 	}
 }
 
+// What changes nothing that is counted leaves the kept counts alone: the
+// nightly archive and the cleanup go through every title.
+func TestKeptCountsStayWhenNothingChanged(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	future := time.Now().Unix() + 100
+	save := func(title, data string) {
+		t.Helper()
+		if _, err := st.SaveItem(ctx, &PlexItem{ServerID: "s", RatingKey: "1", SectionID: "1", SectionTitle: "L", Type: "movie", Title: title, Data: []byte(data)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.SaveList(ctx, &PlexList{ServerID: "s", Kind: "playlist", Owner: "ann", RatingKey: "2", Title: "P", Data: []byte(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.SaveArrItem(ctx, ArrItem{Instance: "r", ArrID: 1, Kind: "movie", Title: "A", Data: []byte(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("T", `{"title":"T"}`)
+	save("U", `{"title":"U"}`) // keeps a copy
+	gen := st.archGen.Load()
+	save("U", `{"title":"U"}`)
+	save("U", `{"title":"U","viewCount":3}`) // Plex only touched it
+	if _, err := st.TidyVersions(ctx, func(TidyResult) {}); err != nil {
+		t.Fatal(err)
+	}
+	_, e1 := st.MarkItemsDeleted(ctx, "s", "1", 1)
+	_, e2 := st.MarkListsDeleted(ctx, "s", "playlist", "ann", 1)
+	_, e3 := st.MarkArrDeleted(ctx, "r", 1)
+	_, e4 := st.MarkCollectionsDeleted(ctx, "s", "1", future)
+	for _, err := range []error{e1, e2, e3, e4, st.MarkPlexItemGone(ctx, "99"), st.MarkPlexTreeGone(ctx, "s", "99"), st.MarkArrItemDeleted(ctx, "r", 99)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := st.archGen.Load(); n != gen {
+		t.Errorf("counted again %d times for nothing", n-gen)
+	}
+	// What was gone and comes back is counted again, though nothing else is new.
+	for _, gone := range []func() error{
+		func() error { return st.MarkPlexItemGone(ctx, "1") },
+		func() error { _, err := st.MarkListsDeleted(ctx, "s", "playlist", "ann", future); return err },
+		func() error { return st.MarkArrItemDeleted(ctx, "r", 1) },
+	} {
+		if err := gone(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.ArchiveSummary(ctx); err != nil {
+			t.Fatal(err)
+		}
+		save("U", `{"title":"U","viewCount":3}`)
+		got, _ := st.ArchiveSummary(ctx)
+		want, err := st.archiveSummary(ctx)
+		if err != nil || !reflect.DeepEqual(got, want) || got.Playlists != 1 || got.ArrItems["r"] != 1 || got.Sections[0].Counts["movie"] != 1 {
+			t.Errorf("back again: %+v, really %+v, %v", got, want, err)
+		}
+	}
+}
+
+func TestSummaryStands(t *testing.T) {
+	for _, c := range []struct {
+		same      bool
+		age, cost time.Duration
+		want      bool
+	}{
+		{true, time.Minute, 0, true}, {true, 6 * time.Minute, time.Second, false},
+		{false, 0, time.Millisecond, false}, {false, 5 * time.Second, time.Second, true}, {false, 11 * time.Second, time.Second, false},
+	} {
+		now := int64(1)
+		if !c.same {
+			now = 2
+		}
+		if got := summaryStands(1, now, c.age, c.cost); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
 // Someone with a hidden library doesn't hide it from everybody else.
 func TestKeptCountsAreNotShared(t *testing.T) {
 	st, err := Open(t.TempDir())

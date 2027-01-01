@@ -137,7 +137,7 @@ func (s *Store) PurgeCounts(ctx context.Context, users []string, sections []stri
 // and new plays aren't held up behind one huge delete. Nothing outside
 // BackTrackarr's own database is touched.
 func (s *Store) Purge(ctx context.Context, users []string, sections []string, report func(string)) (map[string]int, error) {
-	defer s.archGen.Add(1)
+	defer s.forgetCounts()
 	who := s.purgeWho(ctx, users)
 	done := map[string]int{}
 	defer s.changed(ctx)

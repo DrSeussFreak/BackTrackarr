@@ -108,11 +108,12 @@ type Store struct {
 	seenBusy map[string]bool // a watched set being rebuilt behind a page (famMu)
 
 	// The library page's counts, and what says they may have changed.
-	archGen    atomic.Int64
-	archMu     sync.Mutex
-	archSum    *ArchiveSummary
-	archSumGen int64
-	archSumAt  time.Time
+	archGen     atomic.Int64
+	archMu      sync.Mutex
+	archSum     *ArchiveSummary
+	archSumGen  int64
+	archSumAt   time.Time
+	archSumCost time.Duration
 
 	shelfBusy atomic.Bool
 	shelfCost atomic.Int64 // how long the last rebuild took, in nanoseconds
