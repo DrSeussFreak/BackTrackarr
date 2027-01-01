@@ -30,7 +30,13 @@ type ListVersion struct {
 
 // ListVersions returns the earlier versions of an archived list, newest first.
 func (e *Engine) ListVersions(ctx context.Context, l *store.PlexList) ([]ListVersion, error) {
-	vs, err := e.st.ItemVersions(ctx, l.Kind, l.ID)
+	return e.LatestListVersions(ctx, l, -1)
+}
+
+// LatestListVersions is ListVersions, only the newest few; all when limit is
+// negative. Each holds the whole list, so a page asks for what it shows.
+func (e *Engine) LatestListVersions(ctx context.Context, l *store.PlexList, limit int) ([]ListVersion, error) {
+	vs, err := e.st.LatestVersions(ctx, l.Kind, l.ID, limit)
 	if err != nil {
 		return nil, err
 	}

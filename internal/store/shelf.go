@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -496,22 +497,28 @@ func (s *Store) shelfEvents(ctx context.Context, itemID int64) ([]ShelfEvent, er
 
 // ShelfStatuses lists the status values present, for the page filter.
 func (s *Store) ShelfStatuses(ctx context.Context, mediaType string) ([]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT status FROM shelf_items WHERE status IS NOT NULL AND media_type IN `+shelfTypes(mediaType)+` ORDER BY 1`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	// Hops from one status to the next in the index: there are a handful, and
+	// thousands of titles.
 	var out []string
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(v) != "" {
-			out = append(out, v)
+	for _, t := range strings.Split(strings.Trim(shelfTypes(mediaType), "()"), ",") {
+		t = strings.Trim(t, "'")
+		last := ""
+		for {
+			var v sql.NullString
+			if err := s.DB.QueryRowContext(ctx, `SELECT MIN(status) FROM shelf_items WHERE media_type=? AND status>?`, t, last).Scan(&v); err != nil {
+				return nil, err
+			}
+			if !v.Valid {
+				break
+			}
+			last = v.String
+			if strings.TrimSpace(last) != "" && !slices.Contains(out, last) {
+				out = append(out, last)
+			}
 		}
 	}
-	return out, rows.Err()
+	slices.Sort(out)
+	return out, nil
 }
 
 // DropProgressFinishes removes finishes inferred from a progress percentage,

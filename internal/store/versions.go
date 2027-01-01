@@ -220,6 +220,7 @@ func (s *Store) TidyVersions(ctx context.Context, each func(TidyResult)) (TidyRe
 }
 
 func (s *Store) tidyOne(ctx context.Context, kind string, id int64, res *TidyResult) error {
+	defer s.archGen.Add(1)
 	after, err := s.essenceNow(ctx, kind, id)
 	if err != nil {
 		return err

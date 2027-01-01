@@ -172,6 +172,9 @@ func (s *Server) archiveArrNow(w http.ResponseWriter, r *http.Request) {
 	back(w, r, "/library")
 }
 
+// versionsShown is how many earlier versions a list's page shows at first.
+const versionsShown = 20
+
 func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -184,13 +187,28 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	versions, _ := s.eng.ListVersions(ctx, l)
+	// The newest few, unless all are asked for or an older one is open.
+	total, _ := s.st.ItemVersionCount(ctx, l.Kind, l.ID)
+	limit := versionsShown
+	if r.URL.Query().Get("all") == "1" {
+		limit = -1
+	}
+	versions, _ := s.eng.LatestListVersions(ctx, l, limit)
 	// ?v= shows an earlier version's items in place of the latest.
 	var showing *core.ListVersion
 	if v, _ := strconv.ParseInt(r.URL.Query().Get("v"), 10, 64); v > 0 {
 		for i := range versions {
 			if versions[i].At == v {
 				showing = &versions[i]
+			}
+		}
+		if showing == nil && limit > 0 && total > len(versions) {
+			limit = -1
+			versions, _ = s.eng.LatestListVersions(ctx, l, limit)
+			for i := range versions {
+				if versions[i].At == v {
+					showing = &versions[i]
+				}
 			}
 		}
 	}
@@ -220,7 +238,7 @@ func (s *Server) listPage(w http.ResponseWriter, r *http.Request) {
 		}
 		ms = append(ms, row)
 	}
-	s.render(w, "list", M{"Title": l.Title, "Nav": "library", "L": l, "Versions": len(versions), "VersionList": versions, "Showing": showing, "Items": items, "PlexUsers": plexUsers,
+	s.render(w, "list", M{"Title": l.Title, "Nav": "library", "L": l, "Versions": total, "MoreVersions": limit > 0 && total > len(versions), "VersionList": versions, "Showing": showing, "Items": items, "PlexUsers": plexUsers,
 		"MediaServers": ms, "Writes": s.cfg.PlexAllowWrites, "Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(),
 		"Flash": takeFlash(w, r)})
 }

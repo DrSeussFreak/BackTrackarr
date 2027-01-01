@@ -45,7 +45,15 @@ func (s *Store) WarmShelfStats() {
 		ctx, cancel := context.WithTimeout(context.Background(), statsRebuildMax)
 		defer cancel()
 		start := time.Now()
-		for _, mediaType := range []string{"", "game"} {
+		kinds := []string{"", "game"}
+		s.shelfMu.Lock()
+		for k := range s.shelfCache { // books or audiobooks alone, once someone looked
+			if k == "book" || k == "audiobook" {
+				kinds = append(kinds, k)
+			}
+		}
+		s.shelfMu.Unlock()
+		for _, mediaType := range kinds {
 			if _, err := s.ShelfStats(ctx, mediaType); err != nil {
 				return
 			}

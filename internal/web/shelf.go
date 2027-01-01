@@ -50,7 +50,12 @@ func (s *Server) shelfPage(w http.ResponseWriter, r *http.Request, covers string
 		s.fail(w, err)
 		return
 	}
-	stats, err := s.st.ShelfStats(ctx, sq.Type)
+	// The last totals at once when working them out again is slow; only the
+	// first ever are waited for.
+	stats, _ := s.st.ShelfStatsNow(ctx, sq.Type)
+	if stats == nil {
+		stats, err = s.st.ShelfStats(ctx, sq.Type)
+	}
 	tm.mark("totals")
 	if err != nil {
 		s.fail(w, err)

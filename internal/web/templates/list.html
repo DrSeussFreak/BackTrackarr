@@ -64,6 +64,7 @@
       <td>{{.Title}}{{if .Smart}} <span class="tag movie">smart</span>{{end}}</td><td class="mono">{{num (i64 (len .Items))}}</td>
       <td><a href="/library/lists/{{$.L.ID}}?v={{.At}}#versions">Open</a></td></tr>{{end}}</tbody>
   </table>
+  {{if .MoreVersions}}<p><a href="/library/lists/{{.L.ID}}?all=1#versions">Show all {{.Versions}}</a></p>{{end}}
 </section>
 {{end}}
 

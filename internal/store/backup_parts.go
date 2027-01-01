@@ -289,6 +289,7 @@ type RestoredParts struct {
 // opened and checked first, as the Health page's test does, and each
 // table's restored rows must match the backup's count or nothing changes.
 func (s *Store) RestoreParts(ctx context.Context, path string, report func(string)) (RestoredParts, error) {
+	defer s.archGen.Add(1)
 	var res RestoredParts
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()

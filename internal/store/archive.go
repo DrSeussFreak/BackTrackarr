@@ -133,6 +133,7 @@ func (s *Store) ItemSigs(ctx context.Context, serverID, sectionID string) (map[s
 // unless Plex only touched it.
 // It reports whether anything changed.
 func (s *Store) SaveItem(ctx context.Context, it *PlexItem) (bool, error) {
+	defer s.archGen.Add(1)
 	now := time.Now().Unix()
 	hash := digest(it.Data)
 	var id int64
@@ -222,6 +223,7 @@ func (s *Store) TouchItems(ctx context.Context, serverID string, keys []string) 
 // MarkItemsDeleted flags items of a section that a full sweep no longer saw.
 // Nothing is removed: the archive keeps deleted items forever.
 func (s *Store) MarkItemsDeleted(ctx context.Context, serverID, sectionID string, notSeenSince int64) (int64, error) {
+	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE plex_items SET deleted_at=? WHERE server_id=? AND section_id=?
 		AND seen_at < ? AND deleted_at IS NULL`, time.Now().Unix(), serverID, sectionID, notSeenSince)
 	if err != nil {
@@ -347,7 +349,19 @@ func (s *Store) Items(ctx context.Context, q ItemQuery) ([]*PlexItem, error) {
 
 // ItemVersions returns the earlier versions of one item, newest first.
 func (s *Store) ItemVersions(ctx context.Context, kind string, refID int64) ([]Version, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT captured_at, data FROM plex_versions WHERE kind=? AND ref_id=? ORDER BY captured_at DESC`, kind, refID)
+	return s.LatestVersions(ctx, kind, refID, -1)
+}
+
+// ItemVersionCount is how many earlier versions one item has.
+func (s *Store) ItemVersionCount(ctx context.Context, kind string, refID int64) (n int, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM plex_versions WHERE kind=? AND ref_id=?`, kind, refID).Scan(&n)
+	return n, err
+}
+
+// LatestVersions is ItemVersions, only the newest few; all when limit is
+// negative.
+func (s *Store) LatestVersions(ctx context.Context, kind string, refID int64, limit int) ([]Version, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT captured_at, data FROM plex_versions WHERE kind=? AND ref_id=? ORDER BY captured_at DESC LIMIT ?`, kind, refID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -405,6 +419,7 @@ type PlexList struct {
 // SaveList stores a playlist or collection and its items, keeping the
 // previous version when anything changed.
 func (s *Store) SaveList(ctx context.Context, l *PlexList) (bool, error) {
+	defer s.archGen.Add(1)
 	now := time.Now().Unix()
 	itemsJSON, _ := json.Marshal(l.Items)
 	hash := digest(l.Data, itemsJSON)
@@ -497,6 +512,7 @@ func (s *Store) listItemsTx(ctx context.Context, q interface {
 // MarkListsDeleted flags lists of one owner (or one library, for collections)
 // that the latest sweep no longer saw.
 func (s *Store) MarkListsDeleted(ctx context.Context, serverID, kind, owner string, notSeenSince int64) (int64, error) {
+	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE plex_lists SET deleted_at=? WHERE server_id=? AND kind=? AND owner=?
 		AND seen_at < ? AND deleted_at IS NULL`, time.Now().Unix(), serverID, kind, owner, notSeenSince)
 	if err != nil {
@@ -577,7 +593,35 @@ type ArchiveSummary struct {
 
 const arrCountsSQL = `SELECT instance, COUNT(*) FROM arr_items INDEXED BY arr_items_list WHERE deleted_at IS NULL GROUP BY 1`
 
+// summaryKept is how long ArchiveSummary is kept when nothing it counts is
+// known to have changed.
+const summaryKept = 5 * time.Minute
+
+// ArchiveSummary is kept until something it counts changes (archGen): the
+// counts go through every title, which took half a second on a real server.
 func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
+	gen := s.archGen.Load()
+	s.archMu.Lock()
+	kept := s.archSum
+	if kept != nil && (s.archSumGen != gen || time.Since(s.archSumAt) > summaryKept) {
+		kept = nil
+	}
+	s.archMu.Unlock()
+	if kept == nil {
+		var err error
+		if kept, err = s.archiveSummary(ctx); err != nil {
+			return nil, err
+		}
+		s.archMu.Lock()
+		s.archSum, s.archSumGen, s.archSumAt = kept, gen, time.Now()
+		s.archMu.Unlock()
+	}
+	out := *kept // a page takes hidden libraries out of its own copy
+	out.Sections = slices.Clone(kept.Sections)
+	return &out, nil
+}
+
+func (s *Store) archiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	sum := &ArchiveSummary{ArrItems: map[string]int64{}}
 	// Counted from an index that holds exactly these columns. Reading the
 	// items themselves would open every archived record, and a large library
@@ -704,6 +748,7 @@ type ArrItem struct {
 // SaveArrItem stores one series/movie from an *arr instance. It reports
 // whether it was new or changed.
 func (s *Store) SaveArrItem(ctx context.Context, it ArrItem) (bool, error) {
+	defer s.archGen.Add(1)
 	hash := digest(it.Data)
 	var old string
 	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(hash,'') FROM arr_items WHERE instance=? AND arr_id=?`, it.Instance, it.ArrID).Scan(&old)
@@ -726,6 +771,7 @@ func (s *Store) SaveArrItem(ctx context.Context, it ArrItem) (bool, error) {
 }
 
 func (s *Store) MarkArrDeleted(ctx context.Context, instance string, notSeenSince int64) (int64, error) {
+	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND seen_at < ? AND deleted_at IS NULL`,
 		time.Now().Unix(), instance, notSeenSince)
 	if err != nil {
@@ -759,6 +805,7 @@ func ArrHash(data []byte) string { return digest(data) }
 
 // MarkArrItemDeleted records that one series or movie left an instance.
 func (s *Store) MarkArrItemDeleted(ctx context.Context, instance string, arrID int64) error {
+	defer s.archGen.Add(1)
 	_, err := s.DB.ExecContext(ctx, `UPDATE arr_items SET deleted_at=? WHERE instance=? AND arr_id=? AND deleted_at IS NULL`,
 		time.Now().Unix(), instance, arrID)
 	return err
@@ -818,6 +865,7 @@ func NormTitle(s string) string {
 // MarkCollectionsDeleted flags collections of one library that the latest
 // sweep no longer saw.
 func (s *Store) MarkCollectionsDeleted(ctx context.Context, serverID, sectionID string, notSeenSince int64) (int64, error) {
+	defer s.archGen.Add(1)
 	res, err := s.DB.ExecContext(ctx, `UPDATE plex_lists SET deleted_at=? WHERE server_id=? AND kind='collection' AND section_id=?
 		AND seen_at < ? AND deleted_at IS NULL`, time.Now().Unix(), serverID, sectionID, notSeenSince)
 	if err != nil {

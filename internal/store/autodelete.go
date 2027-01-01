@@ -638,6 +638,7 @@ func (s *Store) PlexKeysByGuids(ctx context.Context, guids []string) (map[string
 // left to Plex naming it, or to the count after a scan: finding it here would
 // read every track.
 func (s *Store) MarkPlexTreeGone(ctx context.Context, serverID, ratingKey string) error {
+	defer s.archGen.Add(1)
 	var id int64
 	var typ, section, title, show string
 	err := s.DB.QueryRowContext(ctx, `SELECT id, type, COALESCE(section_id,''), COALESCE(title,''), COALESCE(parent_title,'') FROM plex_items
@@ -703,6 +704,7 @@ func (s *Store) PlexItemCount(ctx context.Context, serverID, section string) (n 
 // MarkPlexItemGone records that Plex no longer has an item, so nothing keeps
 // asking for it before the next full archive notices.
 func (s *Store) MarkPlexItemGone(ctx context.Context, ratingKey string) error {
+	defer s.archGen.Add(1)
 	_, err := s.DB.ExecContext(ctx, `UPDATE plex_items SET deleted_at=? WHERE rating_key=? AND deleted_at IS NULL`, time.Now().Unix(), ratingKey)
 	ForgetPlexShows()
 	return err

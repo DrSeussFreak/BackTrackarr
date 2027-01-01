@@ -73,7 +73,7 @@ func (s *Server) Warm(ctx context.Context) {
 	if ctx.Err() == nil {
 		s.st.WarmReports(ctx)
 	}
-	for _, kind := range []string{"", "game"} { // Books and Games totals
+	for _, kind := range []string{"", "game", "book", "audiobook"} { // Books and Games totals, and Books by kind
 		if ctx.Err() == nil {
 			_, _ = s.st.ShelfStats(ctx, kind)
 		}
