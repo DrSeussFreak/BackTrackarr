@@ -338,6 +338,13 @@ func (s *Store) DecideRequest(ctx context.Context, id int64, status, answer, by 
 	return n == 1, nil
 }
 
+// RenameRequest gives a request its title's name, with the link it was asked
+// by kept in the detail.
+func (s *Store) RenameRequest(ctx context.Context, id int64, title, detail string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE requests SET title=?, detail=? WHERE id=?`, title, detail, id)
+	return err
+}
+
 // CancelRequest lets a person take back their own waiting request.
 func (s *Store) CancelRequest(ctx context.Context, id int64, user string) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM requests WHERE id=? AND user=? AND status='waiting'`, id, user)

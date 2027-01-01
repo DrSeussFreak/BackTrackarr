@@ -369,9 +369,9 @@ class RecommendScreen(app: MainActivity, private var user: String, private val d
             val last = info.optLong("LastRun")
             val hours = info.optInt("RefreshHours")
             val next = info.optLong("NextRun")
-            val line = (if (last > 0) "Last added to ${Fmt.whenText(last)}." else "No recommendations yet.") + " " + when {
+            val line = (if (last > 0) "Last added to ${Fmt.whenIn(last)}." else "No recommendations yet.") + " " + when {
                 hours <= 0 -> "Automatic refresh is off."
-                next > 0 -> "Refreshes on its own every ${if (hours == 1) "hour" else "$hours hours"}, adding up to 25 titles. Next refresh: after ${Fmt.whenText(next)}."
+                next > 0 -> "Refreshes on its own every ${if (hours == 1) "hour" else "$hours hours"}, adding up to 25 titles. Next refresh: after ${Fmt.whenIn(next)}."
                 else -> "After the first set, they refresh on their own every ${if (hours == 1) "hour" else "$hours hours"}."
             }
             ui.add(page, ui.text(line, 13f, C.MUTED), 12)

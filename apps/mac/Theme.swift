@@ -715,6 +715,13 @@ enum Fmt {
         return dateTime.string(from: when(unix))
     }
 
+    /// `date` inside a sentence: "today at 20:20", not "Today at 20:20".
+    static func dateIn(_ unix: Int?) -> String {
+        let s = date(unix)
+        for w in ["Today", "Yesterday", "Tomorrow"] where s.hasPrefix(w) { return s.prefix(1).lowercased() + s.dropFirst() }
+        return s
+    }
+
     static func day(_ unix: Int?) -> String {
         guard let unix, unix > 0 else { return "" }
         return fullDay.string(from: when(unix))

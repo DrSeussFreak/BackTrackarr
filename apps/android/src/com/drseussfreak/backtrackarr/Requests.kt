@@ -83,9 +83,6 @@ class RequestsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
         return scroll
     }
 
-    /** "today", "yesterday" or the date, to sit inside a sentence. */
-    private fun day(unix: Long): String = Fmt.day(unix).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }
-
     /** One request: what, who (on Everyone's), when, its status and answer, and the buttons that fit. */
     private fun card(r: JSONObject): View {
         val box = ui.vbox().apply { setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(12)) }
@@ -104,7 +101,7 @@ class RequestsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
         val sub = listOf(
             kind,
             if (everyone && !r.optBoolean("mine")) "from " + r.optString("who") else if (everyone) "from you" else "",
-            "asked " + day(r.optLong("created_at"))).filter { it.isNotEmpty() }.joinToString(" · ")
+            "asked " + Fmt.dayIn(r.optLong("created_at"))).filter { it.isNotEmpty() }.joinToString(" · ")
         box.addView(ui.text(sub, 13f, C.MUTED).apply { setPadding(0, ui.dp(2), 0, 0) })
         r.optString("perm_label").takeIf { it.isNotEmpty() && it != what }?.let {
             box.addView(ui.text("Access to: $it", 14f, C.INK).apply { setPadding(0, ui.dp(6), 0, 0) })
@@ -114,7 +111,7 @@ class RequestsScreen(app: MainActivity) : DataScreen<JSONObject>(app) {
         }
         if (status != "waiting") {
             val by = r.optString("decided_by")
-            val whenText = r.optLong("decided_at").let { if (it > 0) day(it) else "" }
+            val whenText = r.optLong("decided_at").let { if (it > 0) Fmt.dayIn(it) else "" }
             val line = listOf(if (status == "approved") "Approved" else "Turned down",
                 when (by) { "" -> ""; "automatically" -> "automatically"; else -> "by " + Names.shown(app, by) }, whenText).filter { it.isNotEmpty() }.joinToString(" ")
             box.addView(ui.text(line, 13f, if (status == "approved") C.OK else C.BAD, true).apply { setPadding(0, ui.dp(6), 0, 0) })

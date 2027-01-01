@@ -284,8 +284,8 @@ struct YearView: View {
 
     private func facts(_ r: YearReview) -> some View {
         var lines: [String] = []
-        if let f = r.first, (f.at ?? 0) > 0 { lines.append("First: \(f.text), \(Fmt.date(f.at))") }
-        if let l = r.last, (l.at ?? 0) > 0 { lines.append("Last: \(l.text), \(Fmt.date(l.at))") }
+        if let f = r.first, (f.at ?? 0) > 0 { lines.append("First: \(f.text), \(Fmt.dateIn(f.at))") }
+        if let l = r.last, (l.at ?? 0) > 0 { lines.append("Last: \(l.text), \(Fmt.dateIn(l.at))") }
         if let b = r.busyDay, !b.isEmpty { lines.append("Busiest day: \(b), \(Fmt.plural(r.busyN, "play"))") }
         if let w = r.weekday, !w.isEmpty { lines.append("Most-watched weekday: \(w)") }
         if let u = r.untimed, u > 0 { lines.append("\(Fmt.plural(u, "play")) had no running time, so the hours are a little low.") }

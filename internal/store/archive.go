@@ -567,6 +567,8 @@ type ArchiveSummary struct {
 	ArrItems    map[string]int64
 }
 
+const arrCountsSQL = `SELECT instance, COUNT(*) FROM arr_items INDEXED BY arr_items_list WHERE deleted_at IS NULL GROUP BY 1`
+
 func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	sum := &ArchiveSummary{ArrItems: map[string]int64{}}
 	// Counted from an index that holds exactly these columns. Reading the
@@ -640,7 +642,9 @@ func (s *Store) ArchiveSummary(ctx context.Context) (*ArchiveSummary, error) {
 	if sum.Owners, err = s.strings(ctx, `SELECT DISTINCT owner FROM plex_lists WHERE kind='playlist' AND owner!='' ORDER BY 1`); err != nil {
 		return nil, err
 	}
-	r2, err := s.DB.QueryContext(ctx, `SELECT instance, COUNT(*) FROM arr_items WHERE deleted_at IS NULL GROUP BY 1`)
+	// Counted from the list index: in the table itself, whether an item is gone
+	// comes after its whole record, so every record was read to count them.
+	r2, err := s.DB.QueryContext(ctx, arrCountsSQL)
 	if err != nil {
 		return nil, err
 	}

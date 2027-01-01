@@ -113,24 +113,27 @@ func (s *Server) recsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	list = s.libFilterOf(r).recs(list)
 	tm.mark("list")
-	aside, err := s.st.IgnoredRecs(ctx, user)
+	// Set aside is for ignored titles only; watched ones are in the history.
+	// The list can run to thousands (an imported watchlist), so the page
+	// shows the latest ones, or those matching a search. Only a search reads
+	// them all.
+	ignored, ignoredTotal, err := s.st.IgnoredLatest(ctx, user, ignoredShown)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	// Set aside is for ignored titles only; watched ones are in the history.
-	// The list can run to thousands (an imported watchlist), so the page
-	// shows the latest ones, or those matching a search.
-	ignored := aside[:0:0]
-	ignoredTotal := 0
 	find := strings.ToLower(strings.TrimSpace(q.Get("ignored")))
-	for _, a := range aside {
-		if a.Watched {
-			continue
+	if find != "" {
+		aside, err := s.st.IgnoredRecs(ctx, user)
+		if err != nil {
+			s.fail(w, err)
+			return
 		}
-		ignoredTotal++
-		if len(ignored) < ignoredShown && (find == "" || strings.Contains(strings.ToLower(a.Title), find)) {
-			ignored = append(ignored, a)
+		ignored = nil
+		for _, a := range aside {
+			if !a.Watched && len(ignored) < ignoredShown && strings.Contains(strings.ToLower(a.Title), find) {
+				ignored = append(ignored, a)
+			}
 		}
 	}
 	tm.mark("ignored")

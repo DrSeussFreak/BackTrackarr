@@ -422,7 +422,7 @@ class ShowScreen(app: MainActivity, private val show: String) : DataScreen<JSONO
             val watched = s.optInt("watched")
             val total = s.optInt("total")
             val done = total > 0 && watched >= total
-            ui.row(Fmt.season(n), "$watched of $total watched" + s.optLong("last").let { if (it > 0) " · last " + Fmt.day(it) else "" },
+            ui.row(Fmt.season(n), "$watched of $total watched" + s.optLong("last").let { if (it > 0) " · last " + Fmt.dayIn(it) else "" },
                 if (done) "✓ Done" else null, C.OK) { app.push(SeasonScreen(app, show, n)) }
         }))
         val ratings = d.list("ratings")
@@ -478,7 +478,7 @@ class SeasonScreen(app: MainActivity, private val show: String, private val seas
             val plays = e.optInt("plays")
             val aired = e.optBoolean("aired")
             val mediaId = e.optLong("media_id")
-            val sub = listOf(e.optString("released"), e.optLong("last").let { if (it > 0) "watched " + Fmt.day(it) else "" })
+            val sub = listOf(e.optString("released"), e.optLong("last").let { if (it > 0) "watched " + Fmt.dayIn(it) else "" })
                 .filter { it.isNotEmpty() }.joinToString(" · ")
             val (note, color) = when {
                 plays > 0 -> (if (plays > 1) "✓ ×$plays" else "✓ Watched") to C.OK
@@ -636,7 +636,7 @@ class MarkScreen(app: MainActivity, private val t: MarkTarget) : Screen(app) {
 
         val whenText = when (mode) {
             "release" -> "on the day each one came out"
-            "at" -> at?.let { Fmt.whenText(it.timeInMillis / 1000) } ?: "now"
+            "at" -> at?.let { Fmt.whenIn(it.timeInMillis / 1000) } ?: "now"
             else -> "now"
         }
         card.addView(ui.text("For $person, watched $whenText.", 15f, C.MUTED))

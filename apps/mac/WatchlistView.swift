@@ -302,7 +302,7 @@ struct WatchlistView: View {
                     HStack {
                         Button(s.title) { state.open(.show(s.title)) }
                             .buttonStyle(TextLinkButtonStyle(color: Theme.ink)).font(.system(size: 13, weight: .semibold))
-                        Text("dropped " + Fmt.date(s.droppedAt)).font(.system(size: 12)).foregroundColor(Theme.muted)
+                        Text("dropped " + Fmt.dateIn(s.droppedAt)).font(.system(size: 12)).foregroundColor(Theme.muted)
                         Spacer()
                         Button("Undrop") {
                             Task {

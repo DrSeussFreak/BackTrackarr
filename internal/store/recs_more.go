@@ -63,17 +63,46 @@ func (s *Store) IgnoredRecs(ctx context.Context, user string) ([]IgnoredRec, err
 	return out, rows.Err()
 }
 
+// IgnoredLatest returns the newest titles a person ignored, and how many there
+// are, leaving out the ones set aside because they were watched.
+func (s *Store) IgnoredLatest(ctx context.Context, user string, limit int) ([]IgnoredRec, int, error) {
+	var total int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM rec_ignores WHERE user=? AND COALESCE(reason,'')<>'watched'`, user).Scan(&total); err != nil || total == 0 {
+		return nil, 0, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind, title, norm, COALESCE(year,0), created_at FROM rec_ignores
+		WHERE user=? AND COALESCE(reason,'')<>'watched' ORDER BY created_at DESC LIMIT ?`, user, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []IgnoredRec
+	for rows.Next() {
+		var r IgnoredRec
+		if err := rows.Scan(&r.Kind, &r.Title, &r.Norm, &r.Year, &r.At); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}
+
 // IgnoredSet returns RecKey values a person has ignored.
 func (s *Store) IgnoredSet(ctx context.Context, user string) (map[string]bool, error) {
-	list, err := s.IgnoredRecs(ctx, user)
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind, norm FROM rec_ignores WHERE user=?`, user)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]bool, len(list))
-	for _, r := range list {
-		out[r.Kind+"|"+r.Norm] = true
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var kind, norm string
+		if err := rows.Scan(&kind, &norm); err != nil {
+			return nil, err
+		}
+		out[kind+"|"+norm] = true
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // ---------- refreshing ----------

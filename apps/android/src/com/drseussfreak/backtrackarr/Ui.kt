@@ -510,6 +510,15 @@ object Fmt {
 
     fun time(unix: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(unix * 1000))
 
+    /** [day] inside a sentence: "today", not "Today". Other dates stay as they are. */
+    fun dayIn(unix: Long): String = inline(day(unix))
+
+    /** [whenText] inside a sentence: "today 20:20". */
+    fun whenIn(unix: Long): String = inline(whenText(unix))
+
+    private fun inline(s: String): String =
+        if (s.startsWith("Today") || s.startsWith("Yesterday") || s.startsWith("Tomorrow")) s.replaceFirstChar { it.lowercase() } else s
+
     fun whenText(unix: Long): String = if (unix <= 0) "" else day(unix) + " " + time(unix)
 
     /** A rating as the site writes it: "8" or "7.5". */

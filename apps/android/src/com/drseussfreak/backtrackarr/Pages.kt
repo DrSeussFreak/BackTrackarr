@@ -233,11 +233,11 @@ class WatchlistScreen(app: MainActivity, private var listId: Long = 0) : PageScr
         val dropped = j.list("Dropped")
         if (listId == 0L && dropped.isNotEmpty()) {
             ui.add(page, ui.heading("Dropped shows"), 18)
-            page.addView(ui.muted("Shows ${app.display(j.optString("User"))} stopped watching. They stay out of Continue watching and the calendar."))
+            page.addView(ui.muted("Shows ${app.display(j.optString("User")).let { if (it == "Me") "you" else it }} stopped watching. They stay out of Continue watching and the calendar."))
             val who = j.optString("User").ifEmpty { app.userOne() }
             ui.add(page, ui.list(dropped.map { d ->
                 val show = d.optString("Title")
-                val r = ui.row(show, d.optLong("DroppedAt").let { if (it > 0) "dropped " + Fmt.day(it) else null }, null) { app.push(ShowScreen(app, show)) }
+                val r = ui.row(show, d.optLong("DroppedAt").let { if (it > 0) "dropped " + Fmt.dayIn(it) else null }, null) { app.push(ShowScreen(app, show)) }
                 val undrop = ui.button("Undrop", false) {}
                 undrop.setOnClickListener { app.dropShow(show, who, true) { now -> if (!now) load(true) } }
                 r.addView(undrop, r.childCount - 1, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = ui.dp(8) })
@@ -507,7 +507,7 @@ class YearScreen(app: MainActivity, private var year: Int = Calendar.getInstance
             val id = p.optLong("MediaID")
             val name: CharSequence = if (id > 0) link(p.optString("Title")) { app.push(TitleScreen(app, id)) } else p.optString("Title")
             val what = if (show.isNotEmpty()) TextUtils.concat(link(show) { app.openShow(show) }, " · ", name) else name
-            notes.add(TextUtils.concat("$label: ", what, " (${Fmt.day(p.optLong("At"))})"))
+            notes.add(TextUtils.concat("$label: ", what, " (${Fmt.dayIn(p.optLong("At"))})"))
         }
         firstLast("First play", y.optJSONObject("First"))
         firstLast("Last play", y.optJSONObject("Last"))
@@ -577,7 +577,7 @@ class StreamingScreen(app: MainActivity) : PageScreen(app) {
         ui.add(page, ui.heading("Trakt and Simkl"), 18)
         fun last(k: String, label: String) {
             val v = j.opt(k)?.toString()?.toLongOrNull() ?: 0L
-            page.addView(ui.muted("$label: " + if (v > 0) "last pulled " + Fmt.whenText(v) else "not pulled yet", 4))
+            page.addView(ui.muted("$label: " + if (v > 0) "last pulled " + Fmt.whenIn(v) else "not pulled yet", 4))
         }
         last("TraktPull", "Trakt")
         last("SimklPull", "Simkl")
@@ -670,8 +670,8 @@ class LibraryScreen(app: MainActivity) : PageScreen(app) {
         ui.add(page, ui.heading("Archive"), 18)
         val last = j.optLong("LastRun")
         val full = j.optLong("LastFull")
-        page.addView(ui.muted((if (last > 0) "Last archived " + Fmt.whenText(last) else "Not archived yet") +
-            if (full > 0) " · last full sweep " + Fmt.whenText(full) else ""))
+        page.addView(ui.muted((if (last > 0) "Last archived " + Fmt.whenIn(last) else "Not archived yet") +
+            if (full > 0) " · last full sweep " + Fmt.whenIn(full) else ""))
         if (j.optBoolean("HasPlex")) {
             val row = ui.flow().apply { setPadding(0, ui.dp(10), 0, 0) }
             val now = ui.button("Archive changes now", true) {}

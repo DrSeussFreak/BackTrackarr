@@ -735,6 +735,36 @@ func (s *Server) requestsPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "requests", data)
 }
 
+// nameFromLink turns a title given as a link into its name, and keeps the
+// link in the detail. Anything else comes back as it was.
+func (s *Server) nameFromLink(ctx context.Context, title, detail string) (string, string) {
+	name, link := s.eng.TitleFromLink(ctx, title)
+	if name == "" {
+		return title, detail
+	}
+	if !strings.Contains(detail, link) {
+		detail = cutText(strings.TrimSpace(detail+"\n"+link), 2000)
+	}
+	return cutText(name, 200), detail
+}
+
+// nameLinkRequests names the waiting requests that still show a bare link or
+// id: made before links were read, or while TMDB didn't answer.
+func (s *Server) nameLinkRequests(ctx context.Context) {
+	list, err := s.st.Requests(ctx, "", 200)
+	if err != nil {
+		return
+	}
+	for _, r := range list {
+		if r.Status != "waiting" || r.Kind == "access" {
+			continue
+		}
+		if title, detail := s.nameFromLink(ctx, r.Title, r.Detail); title != r.Title {
+			_ = s.st.RenameRequest(ctx, r.ID, title, detail)
+		}
+	}
+}
+
 func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var in struct {
@@ -770,12 +800,7 @@ func (s *Server) requestCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A link to IMDb, TMDB or TVDB (or their short ones) works as the name.
 	if in.Kind != "access" {
-		if name, link := s.eng.TitleFromLink(ctx, in.Title); name != "" {
-			in.Title = cutText(name, 200)
-			if !strings.Contains(in.Detail, link) {
-				in.Detail = cutText(strings.TrimSpace(in.Detail+"\n"+link), 2000)
-			}
-		}
+		in.Title, in.Detail = s.nameFromLink(ctx, in.Title, in.Detail)
 	}
 	if in.Title == "" {
 		msg := "Say what you'd like."

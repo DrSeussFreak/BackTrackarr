@@ -103,7 +103,7 @@ struct TitleView: View {
                 .gridCellColumns2()
             }
             ForEach(others, id: \.self) { r in
-                StatCard(label: "\(state.displayName(r.user))'s rating", value: score(r.rating), note: "of 10" + (r.at.map { ", rated " + Fmt.date($0) } ?? ""))
+                StatCard(label: "\(state.displayName(r.user))'s rating", value: score(r.rating), note: "of 10" + (r.at.map { ", rated " + Fmt.dateIn($0) } ?? ""))
             }
         }
     }

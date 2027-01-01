@@ -60,6 +60,7 @@ func (s *Server) Warm(ctx context.Context) {
 		return
 	case <-time.After(warmDelay):
 	}
+	s.nameLinkRequests(ctx)
 	start := time.Now()
 	users, _ := s.visibleUsers(ctx)
 	_, _ = s.st.SourceCounts(ctx)

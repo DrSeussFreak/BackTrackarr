@@ -253,7 +253,7 @@ private struct RecommendForm: View {
 
         if let problem { FlashLine(text: problem, bad: true) }
         if let p = page.problem, let e = p.error, !e.isEmpty {
-            Text("No new titles last time (\(Fmt.date(p.createdAt))): none of the AI services answered. It tries again at the next refresh.")
+            Text("No new titles last time (\(Fmt.dateIn(p.createdAt))): none of the AI services answered. It tries again at the next refresh.")
                 .font(.system(size: 12)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 .help(e)
         }
@@ -271,11 +271,11 @@ private struct RecommendForm: View {
     }
 
     private var lastLine: String {
-        var s = page.lastRun.map { $0 > 0 ? "Last added to \(Fmt.date($0))." : "" } ?? ""
+        var s = page.lastRun.map { $0 > 0 ? "Last added to \(Fmt.dateIn($0))." : "" } ?? ""
         if s.isEmpty { s = "No recommendations yet." }
         if let h = page.refreshHours, h > 0 {
             s += " Refreshes on its own every " + (h == 1 ? "hour" : "\(h) hours")
-            s += (page.nextRun ?? 0) > 0 ? ", adding up to 25 titles; next after \(Fmt.date(page.nextRun))." : "."
+            s += (page.nextRun ?? 0) > 0 ? ", adding up to 25 titles; next after \(Fmt.dateIn(page.nextRun))." : "."
         } else { s += " Automatic refresh is off." }
         return s
     }
@@ -372,7 +372,7 @@ struct IgnoredSheet: View {
                                 }
                                 .buttonStyle(TextLinkButtonStyle(color: Theme.ink))
                                 .help("Open \(r.title)")
-                                Text((r.watched == true ? "already watched " : "ignored ") + Fmt.date(r.at)).font(.system(size: 11)).foregroundColor(Theme.muted)
+                                Text((r.watched == true ? "already watched " : "ignored ") + Fmt.dateIn(r.at)).font(.system(size: 11)).foregroundColor(Theme.muted)
                                 Spacer()
                                 Button("Restore") { restore(r) }.buttonStyle(GhostButtonStyle())
                                     .help("Let it be recommended again")
