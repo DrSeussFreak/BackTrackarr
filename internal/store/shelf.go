@@ -297,18 +297,18 @@ func (s *Store) RecentShelfEvents(ctx context.Context, mediaType string, limit i
 	if limit <= 0 || limit > 200 {
 		limit = 20
 	}
-	// Goes by the item's number, so another kind's items aren't opened one by
-	// one to learn that they are.
-	// The CROSS JOIN starts at the latest activity and stops at the limit: left
-	// to choose, SQLite opened every book there is and sorted all their reads.
-	where := `e.item_id IN (SELECT id FROM shelf_items WHERE media_type IN ` + shelfTypes(mediaType) + `)`
+	// The latest are picked from the index alone, and only those are opened.
+	// Many share one time (hundreds of books marked finished at once), and
+	// SQLite otherwise opens every one of them to put them in order.
+	where := `item_id IN (SELECT id FROM shelf_items WHERE media_type IN ` + shelfTypes(mediaType) + `)`
 	if mediaType == "all" {
 		where = `1=1`
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT e.id, e.item_id, e.user, e.kind, e.ext_id, e.at, COALESCE(e.started_at,0), COALESCE(e.duration_s,0),
 		COALESCE(e.progress,0), COALESCE(e.device,''), e.source, i.media_type, i.title, COALESCE(i.creator,''), COALESCE(i.platform,'')
-		FROM shelf_events e CROSS JOIN shelf_items i ON i.id=e.item_id
-		WHERE e.at>0 AND e.kind<>'baseline' AND `+where+` ORDER BY e.at DESC, e.id DESC LIMIT ?`, limit)
+		FROM (SELECT id FROM shelf_events INDEXED BY shelf_events_recent WHERE at>0 AND kind<>'baseline' AND `+where+`
+			ORDER BY at DESC, id DESC LIMIT ?) l
+		CROSS JOIN shelf_events e ON e.id=l.id CROSS JOIN shelf_items i ON i.id=e.item_id ORDER BY e.at DESC, e.id DESC`, limit)
 	if err != nil {
 		return nil, err
 	}

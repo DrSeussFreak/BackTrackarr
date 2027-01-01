@@ -1,11 +1,29 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/DrSeussFreak/BackTrackarr/internal/store"
 )
+
+// differText names what the kept copies differ in most, by Plex's own names.
+func differText(d map[string]int) string {
+	names := slices.Collect(maps.Keys(d))
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(d[b]-d[a], strings.Compare(a, b)) })
+	var out []string
+	for _, n := range names[:min(len(names), 12)] {
+		out = append(out, fmt.Sprintf("%s (%d)", n, d[n]))
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return ". Titles kept differ most in: " + strings.Join(out, ", ")
+}
 
 const tidyJob = "remove duplicate Plex copies"
 
@@ -21,7 +39,7 @@ func (e *Engine) StartTidyVersions() bool {
 		r, err := e.st.TidyVersions(ctx, func(r store.TidyResult) {
 			report(fmt.Sprintf("%d looked at, %d duplicates removed", r.Looked, r.Removed))
 		})
-		report(fmt.Sprintf("%d looked at, %d duplicates removed (%s), %d different ones kept", r.Looked, r.Removed, mb(r.Bytes), r.Looked-r.Removed))
+		report(fmt.Sprintf("%d looked at, %d duplicates removed (%s), %d different ones kept", r.Looked, r.Removed, mb(r.Bytes), r.Looked-r.Removed) + differText(r.Differ))
 		return err
 	})
 	return true

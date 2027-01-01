@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"regexp"
 	"strings"
 )
@@ -107,6 +108,59 @@ func (s *Store) VersionCount(ctx context.Context) (n int64, err error) {
 // TidyResult is what TidyVersions did.
 type TidyResult struct {
 	Looked, Removed, Bytes int64
+	// Differ counts, for each detail of a Plex record ("Media.Part.file"), the
+	// kept versions of titles it differs in. It says what still fills the
+	// database when most versions stay.
+	Differ map[string]int
+}
+
+// differing names the details in which two records differ. Lists count as
+// one: "Role.tag" is any person's name.
+func differing(a, b any, at string, out map[string]bool) {
+	am, aok := a.(map[string]any)
+	bm, bok := b.(map[string]any)
+	if aok && bok {
+		for _, m := range []map[string]any{am, bm} {
+			for k := range m {
+				name := strings.TrimPrefix(at+"."+k, ".")
+				_, ina := am[k]
+				_, inb := bm[k]
+				switch {
+				case ina && inb:
+					differing(am[k], bm[k], name, out)
+				default:
+					out[name] = true
+				}
+			}
+		}
+		return
+	}
+	as, aok := a.([]any)
+	bs, bok := b.([]any)
+	if aok && bok {
+		if len(as) != len(bs) {
+			out[at] = true
+			return
+		}
+		for i := range as {
+			differing(as[i], bs[i], at, out)
+		}
+		return
+	}
+	if !reflect.DeepEqual(a, b) {
+		out[at] = true
+	}
+}
+
+// record is an item's essence, read.
+func record(packed []byte) any {
+	raw, err := unpack(packed)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var v any
+	_ = json.Unmarshal(essence(raw), &v)
+	return v
 }
 
 // TidyVersions removes the earlier versions that are the same as the one
@@ -151,6 +205,13 @@ func (s *Store) tidyOne(ctx context.Context, kind string, id int64, res *TidyRes
 	if err != nil {
 		return err
 	}
+	var next any // the version after, or the item as it is now
+	if kind == "item" {
+		var data []byte
+		if s.DB.QueryRowContext(ctx, `SELECT data FROM plex_items WHERE id=?`, id).Scan(&data) == nil {
+			next = record(data)
+		}
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, data FROM plex_versions WHERE kind=? AND ref_id=? ORDER BY captured_at DESC, id DESC`, kind, id)
 	if err != nil {
 		return err
@@ -168,6 +229,19 @@ func (s *Store) tidyOne(ctx context.Context, kind string, id int64, res *TidyRes
 		if e != "" && e == after {
 			drop = append(drop, v)
 			res.Bytes += int64(len(data))
+		} else if kind == "item" {
+			this := record(data)
+			if this != nil && next != nil {
+				fields := map[string]bool{}
+				differing(this, next, "", fields)
+				if res.Differ == nil {
+					res.Differ = map[string]int{}
+				}
+				for f := range fields {
+					res.Differ[f]++
+				}
+			}
+			next = this
 		}
 		after = e
 	}

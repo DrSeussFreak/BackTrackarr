@@ -35,11 +35,13 @@ func TestPageStepsReadOnlyWhatTheyShow(t *testing.T) {
 	for i := 1; i <= 900; i++ {
 		do(`INSERT INTO shelf_items(id,media_type,source,ext_key,title,norm_key,raw,first_seen,updated_at) VALUES(?,?,'csv',?,?,?,?,1,1)`,
 			i, kinds[i%3], fmt.Sprint(i), fmt.Sprint("Title ", i), fmt.Sprint(i), raw)
-		kind, at := "finish", 1000+i*7%901 // some share a time
+		kind, at := "finish", 1000+i*7%901
 		if i%10 == 0 {
 			kind = "baseline"
 		} else if i%11 == 0 {
 			at = 0
+		} else if i > 100 {
+			at = 5000 // hundreds marked finished at once
 		}
 		do(`INSERT INTO shelf_events(item_id,kind,ext_id,at,source) VALUES(?,?,'x',?,'csv')`, i, kind, at)
 		var gone any

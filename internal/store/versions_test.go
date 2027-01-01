@@ -112,6 +112,14 @@ func TestTidyVersionsKeepsEveryDifferentOne(t *testing.T) {
 	if err != nil || res.Looked != before || res.Removed != 6 || res.Bytes <= 0 || versions(t, st) != before-6 {
 		t.Fatalf("%+v, %v, from %d to %d", res, err, before, versions(t, st))
 	}
+	if len(res.Differ) != 1 || res.Differ["title"] != 3 {
+		t.Errorf("the kept ones differ in %v", res.Differ)
+	}
+	seen := map[string]bool{}
+	differing(record(pack(episode("A", "x", 1, 1, 0, "/a", true))), record(pack(episode("A", "x", 9, 2, 7, "/b", false))), "", seen)
+	if len(seen) != 2 || !seen["userRating"] || !seen["Media.Part.file"] {
+		t.Errorf("differing says %v", seen)
+	}
 	vs, _ := st.ItemVersions(ctx, "item", it.ID)
 	got := ""
 	for _, v := range vs {
