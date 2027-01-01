@@ -29,6 +29,9 @@
     {{if .HasWaste}}<tr><td>Empty space inside</td><td>{{.Wasted}}</td></tr>{{end}}
     <tr><td>Free disk space</td><td>{{.Free}}</td></tr>
   </table>
+  {{if .Space}}<details class="fold"><summary>What takes the space</summary>
+  <table class="kv">{{range .Space}}<tr><td>{{.Name}}</td><td>{{.Size}}{{with .Change}} <span class="muted small">({{.}})</span>{{end}}</td></tr>{{end}}</table>
+  <p class="muted small">About right, measured at the last check.{{with .SpaceSince}} Changes are since {{.}}.{{end}}</p></details>{{end}}
   {{with .Report}}
     {{range .Warnings}}<p class="bad small">⚠ {{.}}</p>{{end}}
     {{if .Did}}<h3>Done by the last check</h3><ul class="small">{{range .Did}}<li>{{.}}</li>{{end}}</ul>{{end}}

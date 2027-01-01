@@ -61,6 +61,9 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 		"Encrypted": s.st.Encrypted(), "Standard": s.st.StandardBackups(ctx), "Cfg": s.cfg, "LastGood": s.eng.LastGoodBackup(ctx),
 		"Jobs": s.eng.Jobs.List(), "Refresh": s.eng.Jobs.AnyRunning(), "OldBackups": len(s.st.OldUncompressedBackups()),
 		"Parts": store.BackupParts, "Chosen": chosen, "Everything": len(choice) == 0, "ChoiceText": store.PartsText(choice)}
+	if sp := s.eng.Space(ctx); sp != nil {
+		data["Space"], data["SpaceSince"] = spaceRows(sp), sp.Since
+	}
 	if n, err := s.st.VersionCount(ctx); err == nil && n > 0 {
 		data["Versions"] = n
 	}
@@ -85,6 +88,29 @@ func (s *Server) healthPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "health", data)
+}
+
+// spaceRow is one line of "What takes the space".
+type spaceRow struct{ Name, Size, Change string }
+
+// spaceRows words the sizes, leaving out what takes next to nothing and
+// changes too small to matter.
+func spaceRows(r *core.SpaceReport) (out []spaceRow) {
+	const small = 100 << 10
+	for _, p := range r.Rows {
+		if p.Bytes < small && max(p.Change, -p.Change) < small {
+			continue
+		}
+		row := spaceRow{Name: p.Name, Size: size(p.Bytes)}
+		switch {
+		case p.Change >= small:
+			row.Change = "+" + size(p.Change)
+		case p.Change <= -small:
+			row.Change = "−" + size(-p.Change)
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 func (s *Server) healthCheckNow(w http.ResponseWriter, r *http.Request) {

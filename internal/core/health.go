@@ -360,6 +360,10 @@ func (e *Engine) HealthCheck(ctx context.Context, deep bool, report func(string)
 
 	r.Stats, _ = e.st.DBStats(ctx)
 	r.Growth, r.GrowthDay = e.trackSize(ctx, now, r.Stats.Size)
+	report("measuring what takes the space")
+	if err := e.trackSpace(ctx, now); err != nil && ctx.Err() == nil {
+		e.log.Warn("health: measuring the database", "err", err)
+	}
 	if f := r.Stats.DiskFree; f >= 0 && f < max(lowDiskMinimum, 2*r.Stats.Size) {
 		r.Warnings = append(r.Warnings, "Only "+mb(f)+" of disk space is free. Backups and compacting need about twice the database's size.")
 	}
